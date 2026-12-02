@@ -1967,15 +1967,18 @@ func (f *DateValueDynamicDate) Type() string {
 // selected for SQL operations. If no override exists for a user, the workspace
 // default warehouse will be used.
 type DefaultWarehouseOverride struct {
-	// The ID component of the resource name (user ID).
+	// The numeric ID of the user that the override applies to. It is the last
+	// component of `name`.
 	DefaultWarehouseOverrideId string `json:"default_warehouse_override_id,omitempty"`
 	// The resource name of the default warehouse override. Format:
-	// default-warehouse-overrides/{default_warehouse_override_id}
+	// default-warehouse-overrides/{default_warehouse_override_id} Responses
+	// always contain the numeric user ID, even when the request used `me`.
 	Name string `json:"name,omitempty"`
 	// The type of override behavior.
 	Type DefaultWarehouseOverrideType `json:"type"`
-	// The specific warehouse ID when type is CUSTOM. Not set for LAST_SELECTED
-	// type.
+	// The ID of the SQL warehouse to preselect when `type` is `CUSTOM`. It is
+	// required for `CUSTOM` and must be a valid warehouse ID. It is ignored for
+	// `LAST_SELECTED` and is not returned for that type.
 	WarehouseId string `json:"warehouse_id,omitempty"`
 
 	ForceSendFields []string `json:"-" url:"-"`
@@ -6691,8 +6694,9 @@ func (s *UpdateAlertV2Request) UnmarshalJSON(b []byte) error {
 
 type UpdateDefaultWarehouseOverrideRequest struct {
 	// If set to true, and the override is not found, a new override will be
-	// created. In this situation, `update_mask` is ignored and all fields are
-	// applied. Defaults to false.
+	// created. Whenever `allow_missing` is true, `update_mask` is ignored and
+	// all fields are applied, whether or not the override already exists.
+	// Defaults to false.
 	AllowMissing bool `json:"-" url:"allow_missing,omitempty"`
 	// Required. The default warehouse override to update. The name field must
 	// be set in the format:
@@ -6701,7 +6705,8 @@ type UpdateDefaultWarehouseOverrideRequest struct {
 	// string "me" for the current user.
 	DefaultWarehouseOverride DefaultWarehouseOverride `json:"default_warehouse_override"`
 	// The resource name of the default warehouse override. Format:
-	// default-warehouse-overrides/{default_warehouse_override_id}
+	// default-warehouse-overrides/{default_warehouse_override_id} Responses
+	// always contain the numeric user ID, even when the request used `me`.
 	Name string `json:"-" url:"-"`
 	// Required. Field mask specifying which fields to update. Only the fields
 	// specified in the mask will be updated. Use "*" to update all fields. When
