@@ -5649,6 +5649,8 @@ type OnlineStoreConfig struct {
 	// schema name under the database. Quoting is handled by the backend where
 	// needed, do not pre-quote it.
 	SchemaName string `json:"schema_name"`
+	// Read optimizations for the online table.
+	ServingOptimizations *OnlineStoreConfigServingOptimizations `json:"serving_optimizations,omitempty"`
 	// Prefix for Unity Catalog table name. The materialized feature will be
 	// stored in a Lakebase table with this prefix and a generated postfix.
 	TableNamePrefix string `json:"table_name_prefix"`
@@ -5656,6 +5658,28 @@ type OnlineStoreConfig struct {
 
 func (s *OnlineStoreConfig) UnmarshalJSON(b []byte) error {
 	return marshal.Unmarshal(b, s)
+}
+
+// How the online table is tuned for the reads it will serve. Only supported for
+// streaming materializations.
+type OnlineStoreConfigServingOptimizations struct {
+	// Adds a covering index so SecondaryKeys Features can read all of an
+	// entity's rows from the index alone. The index holds every Feature value,
+	// so Postgres's index limits apply: at most 32 key and value columns in
+	// total, and Features with ARRAY, MAP, STRUCT, APPROX_COUNT_DISTINCT or
+	// APPROX_PERCENTILE values cannot be materialized to a table with this
+	// optimization.
+	SecondaryKeyIndex bool `json:"secondary_key_index,omitempty"`
+
+	ForceSendFields []string `json:"-" url:"-"`
+}
+
+func (s *OnlineStoreConfigServingOptimizations) UnmarshalJSON(b []byte) error {
+	return marshal.Unmarshal(b, s)
+}
+
+func (s OnlineStoreConfigServingOptimizations) MarshalJSON() ([]byte, error) {
+	return marshal.Marshal(s)
 }
 
 type OnlineStoreState string
@@ -6876,6 +6900,11 @@ func (s RunTag) MarshalJSON() ([]byte, error) {
 type SawtoothWindow struct {
 	// Delay is not currently supported for Sawtooth windows.
 	Delay *duration.Duration `json:"delay,omitempty"`
+	// How often the batch-computed part of the window refreshes. The served
+	// window covers between window_duration - step and window_duration of data.
+	// Must be one of 1h, 2h, 3h, 4h, 6h, 8h, 12h or 24h, and window_duration
+	// must be more than twice the step. Defaults to 24h.
+	Step *duration.Duration `json:"step,omitempty"`
 	// The duration of the window. Must be positive and span more than twice the
 	// step (two days at the default 24h step) when set, so that both the batch
 	// (N-1 day) and stale-path (N-2 day) partial aggregates are well defined.

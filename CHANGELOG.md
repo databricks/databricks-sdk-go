@@ -1,5 +1,13 @@
 # Version changelog
 
+## Release v0.206.0 (2026-12-02)
+
+### API Changes
+* Add `Service` field for [catalog.PolicyInfo](https://pkg.go.dev/github.com/databricks/databricks-sdk-go/service/catalog#PolicyInfo).
+* Add `ServingOptimizations` field for [ml.OnlineStoreConfig](https://pkg.go.dev/github.com/databricks/databricks-sdk-go/service/ml#OnlineStoreConfig).
+* Add `Step` field for [ml.SawtoothWindow](https://pkg.go.dev/github.com/databricks/databricks-sdk-go/service/ml#SawtoothWindow).
+* Add `PolicyTypeService` enum value for [catalog.PolicyType](https://pkg.go.dev/github.com/databricks/databricks-sdk-go/service/catalog#PolicyType).
+
 ## Release v0.205.0 (2026-12-02)
 
 ### API Changes
