@@ -2149,8 +2149,9 @@ type CreateSkillRequest struct {
 	// `{...}` component is capped at 255 characters individually.
 	Parent string `json:"-" url:"parent"`
 	// The skill to create. `comment` is the only accepted client input and may
-	// be omitted. Do not set `name`; the server derives it from `parent` and
-	// `skill_id`.
+	// be omitted. CreateSkill rejects `owner`; use UpdateSkill with `owner` in
+	// the `update_mask` to transfer ownership. Do not set `name`; the server
+	// derives it from `parent` and `skill_id`.
 	Skill Skill `json:"skill"`
 	// Name of the skill within the parent schema. The name must not contain
 	// periods, spaces, forward slashes, percent signs, or control characters,
@@ -5320,6 +5321,10 @@ func (s *GrantOptions) UnmarshalJSON(b []byte) error {
 // inference table. When this configuration is present, payload logging is
 // enabled by default.
 type InferenceTableConfig struct {
+	// Whether payload logging is disabled. Logging is enabled by default. Set
+	// this to `true` to pause logging without deleting the inference table or
+	// its configuration. `parent` remains required when logging is disabled.
+	Disabled bool `json:"disabled,omitempty"`
 	// Whether the referenced inference table has been deleted. The
 	// configuration remains visible so you can identify the broken dependency.
 	// Payload logging cannot continue until the table is restored or the
@@ -6536,10 +6541,9 @@ type ListSkillsRequest struct {
 	// Opaque pagination token from a previous request.
 	PageToken string `json:"-" url:"page_token,omitempty"`
 	// Name of the parent schema. Format: `schemas/{catalog}.{schema}`. Each
-	// `{...}` component is capped at 255 characters individually.
-	//
-	// Required: skill listing is schema-scoped, so `parent` must be set; an
-	// unset or empty `parent` is rejected with INVALID_PARAMETER_VALUE.
+	// `{...}` component is capped at 255 characters individually. Required:
+	// skill listing is schema-scoped, so `parent` must be set; an unset or
+	// empty `parent` is rejected with INVALID_PARAMETER_VALUE.
 	Parent string `json:"-" url:"parent"`
 
 	ForceSendFields []string `json:"-" url:"-"`
@@ -11666,10 +11670,11 @@ type UpdateModelProviderServiceRequest struct {
 	// `model_provider_service_id`; it is required and immutable on Update, Get,
 	// and Delete.
 	Name string `json:"-" url:"-"`
-	// Fields to update. Use `config` to replace the entire configuration. The
-	// replacement must include every required field; any optional field you
-	// omit is cleared. To preserve sibling fields, use one or more granular
-	// paths: `comment`; `config.provider` to replace the active
+	// Fields to update. Use `config` to replace the configuration's supported
+	// fields. The replacement must include every required field. Omitted
+	// optional fields in the published schema are cleared, except for the
+	// authentication binding described below. To preserve sibling fields, use
+	// granular paths: `comment`; `config.provider` to replace the active
 	// provider-specific value (for example, `config.openai`; the mask path
 	// remains `config.provider`); `config.allow_all_targets`, `config.targets`,
 	// `config.forward_headers`, `config.forward_query_parameters`,
@@ -11711,13 +11716,13 @@ type UpdateModelServiceRequest struct {
 	// the name on Create from `parent` and `model_service_id`; it is required
 	// and immutable on Update, Get, and Delete.
 	Name string `json:"-" url:"-"`
-	// Fields to update. Use `config` for a broad configuration replacement. The
-	// replacement must include every required field; optional fields in its
-	// replacement scope are cleared when omitted. To preserve sibling fields,
-	// use one or more granular paths: `comment`, `config.routing.destinations`,
-	// `config.routing.fallback.destinations`, `config.rate_limits`, or
-	// `config.inference_table`. Intermediate paths such as `config.routing` and
-	// `config.routing.fallback` are not supported.
+	// Fields to update. Use `config` to replace the configuration's supported
+	// fields. The replacement must include every required field. Omitted
+	// optional fields in the published schema are cleared. To preserve sibling
+	// fields, use one or more granular paths: `comment`,
+	// `config.routing.destinations`, `config.routing.fallback.destinations`,
+	// `config.rate_limits`, or `config.inference_table`. Intermediate paths
+	// such as `config.routing` and `config.routing.fallback` are not supported.
 	UpdateMask fieldmask.FieldMask `json:"-" url:"update_mask"`
 
 	ForceSendFields []string `json:"-" url:"-"`
@@ -12033,10 +12038,10 @@ type UpdateSecretRequest struct {
 	Secret Secret `json:"secret"`
 	// The field mask specifying which fields of the secret to update. - If
 	// **update_mask** is **"*"**, all fields specified in **secret** are
-	// updated. - If **update_mask** specifies one or more fields, only those
-	// fields are updated. Each specified field must be set in **secret**.
-	// Supported fields: **value**, **comment**, **owner**, **expire_time**. To
-	// change the secret name, delete and recreate the secret.
+	// updated. - To update individual fields, list them in **update_mask** and
+	// supply their values in **secret**. Supported fields: **value**,
+	// **comment**, **owner**, **expire_time**. To change the secret name,
+	// delete and recreate the secret.
 	UpdateMask fieldmask.FieldMask `json:"-" url:"update_mask"`
 }
 

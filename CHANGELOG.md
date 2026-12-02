@@ -1,5 +1,29 @@
 # Version changelog
 
+## Release v0.205.0 (2026-12-02)
+
+### API Changes
+* Add `BatchUpdateOperations` and `CheckEnrollments` methods for [w.BundleDeployments](https://pkg.go.dev/github.com/databricks/databricks-sdk-go/service/bundledeployments#BundleDeploymentsAPI) workspace-level service.
+* Add `SharingPolicy` and `SpaceType` fields for [apps.Space](https://pkg.go.dev/github.com/databricks/databricks-sdk-go/service/apps#Space).
+* Add `Disabled` field for [catalog.InferenceTableConfig](https://pkg.go.dev/github.com/databricks/databricks-sdk-go/service/catalog#InferenceTableConfig).
+* Add `IgnoreNulls` field for [ml.FirstDistinctFunction](https://pkg.go.dev/github.com/databricks/databricks-sdk-go/service/ml#FirstDistinctFunction).
+* Add `IgnoreNulls` field for [ml.FirstFunction](https://pkg.go.dev/github.com/databricks/databricks-sdk-go/service/ml#FirstFunction).
+* Add `IgnoreNulls` field for [ml.FirstNFunction](https://pkg.go.dev/github.com/databricks/databricks-sdk-go/service/ml#FirstNFunction).
+* Add `IgnoreNulls` field for [ml.LastDistinctFunction](https://pkg.go.dev/github.com/databricks/databricks-sdk-go/service/ml#LastDistinctFunction).
+* Add `IgnoreNulls` field for [ml.LastFunction](https://pkg.go.dev/github.com/databricks/databricks-sdk-go/service/ml#LastFunction).
+* Add `IgnoreNulls` field for [ml.LastNFunction](https://pkg.go.dev/github.com/databricks/databricks-sdk-go/service/ml#LastNFunction).
+* Add `Cpu` and `MemoryMib` fields for [sandbox.ComputeSpec](https://pkg.go.dev/github.com/databricks/databricks-sdk-go/service/sandbox#ComputeSpec).
+* Add `Storage` field for [sandbox.SandboxSpec](https://pkg.go.dev/github.com/databricks/databricks-sdk-go/service/sandbox#SandboxSpec).
+* Add `Asana` and `ServiceNow` fields for [settings.Config](https://pkg.go.dev/github.com/databricks/databricks-sdk-go/service/settings#Config).
+* Add `EffectiveRepoAllowlistPermission` and `RepoAllowlistPermission` fields for [settingsv2.Setting](https://pkg.go.dev/github.com/databricks/databricks-sdk-go/service/settingsv2#Setting).
+* Add `CanBuild` enum value for [apps.AppPermissionLevel](https://pkg.go.dev/github.com/databricks/databricks-sdk-go/service/apps#AppPermissionLevel).
+* Add `CanBuild` enum value for [iam.PermissionLevel](https://pkg.go.dev/github.com/databricks/databricks-sdk-go/service/iam#PermissionLevel).
+* Add `Asana` and `ServiceNow` enum values for [settings.DestinationType](https://pkg.go.dev/github.com/databricks/databricks-sdk-go/service/settings#DestinationType).
+* [Breaking] Remove `FinalAttemptOnly` field for [ml.MaterializationFailureNotification](https://pkg.go.dev/github.com/databricks/databricks-sdk-go/service/ml#MaterializationFailureNotification).
+* [Breaking] Remove `DestinationKindDesignerFile` enum value for [geniemigrate.DestinationKind](https://pkg.go.dev/github.com/databricks/databricks-sdk-go/service/geniemigrate#DestinationKind).
+* [Breaking] Remove `SourceDialectInformatica`, `SourceDialectSsis` and `SourceDialectAlteryx` enum values for [geniemigrate.SourceDialect](https://pkg.go.dev/github.com/databricks/databricks-sdk-go/service/geniemigrate#SourceDialect).
+* [Breaking] Remove `TargetFrameworkSparkDeclarativePipelines` and `TargetFrameworkDesigner` enum values for [geniemigrate.TargetFramework](https://pkg.go.dev/github.com/databricks/databricks-sdk-go/service/geniemigrate#TargetFramework).
+
 ## Release v0.204.0 (2026-11-25)
 
 ### Bug Fixes

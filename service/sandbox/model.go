@@ -40,10 +40,20 @@ func (s Command) MarshalJSON() ([]byte, error) {
 }
 
 type ComputeSpec struct {
+	// Requested vCPUs, for example 8. If this is unset and memory_mib is set,
+	// the sandbox gets one vCPU per 4096 MiB. Currently, CPU must be a whole
+	// number and CPU and memory must match a supported regional configuration
+	// at this ratio. Supported only for Lakebox MicroVM sandboxes. Cannot be
+	// combined with sandbox_size. Both fields are create-only. Reads return
+	// both resolved values for explicitly sized sandboxes.
+	Cpu float64 `json:"cpu,omitempty"`
 	// Idle time after which the sandbox is automatically stopped. Unset or 0
 	// disables inactivity auto-stop. Negative values are rejected. Can be
 	// changed on an existing sandbox with UpdateSandbox.
 	InactivityTimeout *duration.Duration `json:"inactivity_timeout,omitempty"`
+	// Requested memory in MiB. If this is unset and cpu is set, the sandbox
+	// gets 4096 MiB per vCPU. The same restrictions apply as for cpu.
+	MemoryMib int `json:"memory_mib,omitempty"`
 
 	ForceSendFields []string `json:"-" url:"-"`
 }
@@ -647,6 +657,8 @@ type SandboxSpec struct {
 	Environment *EnvironmentSpec `json:"environment,omitempty"`
 	// Network configuration requested for the sandbox.
 	Network *NetworkSpec `json:"network,omitempty"`
+	// Persistence configuration requested for the sandbox at creation time.
+	Storage *StorageSpec `json:"storage,omitempty"`
 }
 
 func (s *SandboxSpec) UnmarshalJSON(b []byte) error {
@@ -737,6 +749,26 @@ type StopSandboxRequest struct {
 
 func (s *StopSandboxRequest) UnmarshalJSON(b []byte) error {
 	return marshal.Unmarshal(b, s)
+}
+
+// Storage configuration for the sandbox.
+type StorageSpec struct {
+	// Whether sandbox files persist across stop and start. If omitted, the
+	// service selects a default for the workspace and sandbox creator. This
+	// setting is fixed when the sandbox is created. When false, no persistent
+	// volume is allocated, and StopSandbox and StartSandbox are unavailable.
+	// Use CreateSandbox and DeleteSandbox for these sandboxes.
+	PersistenceEnabled bool `json:"persistence_enabled,omitempty"`
+
+	ForceSendFields []string `json:"-" url:"-"`
+}
+
+func (s *StorageSpec) UnmarshalJSON(b []byte) error {
+	return marshal.Unmarshal(b, s)
+}
+
+func (s StorageSpec) MarshalJSON() ([]byte, error) {
+	return marshal.Marshal(s)
 }
 
 type UpdateSandboxRequest struct {
