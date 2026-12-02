@@ -67,7 +67,8 @@ type AppsInterface interface {
 	// Deletes an app and the dedicated service principal created for it.
 	DeleteByName(ctx context.Context, name string) (*App, error)
 
-	// Deletes the thumbnail for an app.
+	// Deletes the thumbnail for an app. Requires the CAN MANAGE permission on the
+	// app.
 	DeleteAppThumbnail(ctx context.Context, request DeleteAppThumbnailRequest) error
 
 	DeleteSpace(ctx context.Context, request DeleteSpaceRequest) (DeleteSpaceOperationInterface, error)
@@ -208,7 +209,9 @@ type AppsInterface interface {
 	// finding.
 	UpdateAppDeploymentScanFinding(ctx context.Context, request UpdateAppDeploymentScanFindingRequest) (*AppDeploymentScanFinding, error)
 
-	// Updates the thumbnail for an app.
+	// Sets or replaces the thumbnail for an app. Requires the CAN MANAGE permission
+	// on the app. The response is an empty object and does not include the stored
+	// image.
 	UpdateAppThumbnail(ctx context.Context, request UpdateAppThumbnailRequest) (*AppThumbnail, error)
 
 	// Updates the permissions on an app. Apps can inherit permissions from their

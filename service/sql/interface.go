@@ -698,7 +698,8 @@ type WarehousesService interface {
 	Create(ctx context.Context, request CreateWarehouseRequest) (*CreateWarehouseResponse, error)
 
 	// Creates a new default warehouse override for a user. Users can create
-	// their own override. Admins can create overrides for any user.
+	// their own override. Admins can create overrides for any user. If the user
+	// already has an override, the request fails with `ALREADY_EXISTS`.
 	CreateDefaultWarehouseOverride(ctx context.Context, request CreateDefaultWarehouseOverrideRequest) (*DefaultWarehouseOverride, error)
 
 	// Deletes a SQL warehouse.
@@ -716,8 +717,9 @@ type WarehousesService interface {
 	Get(ctx context.Context, request GetWarehouseRequest) (*GetWarehouseResponse, error)
 
 	// Returns the default warehouse override for a user. Users can fetch their
-	// own override. Admins can fetch overrides for any user. If no override
-	// exists, the UI will fallback to the workspace default warehouse.
+	// own override. Admins can fetch overrides for any user. If the user has no
+	// override, the request fails with `NOT_FOUND` and the workspace default
+	// warehouse is used.
 	GetDefaultWarehouseOverride(ctx context.Context, request GetDefaultWarehouseOverrideRequest) (*DefaultWarehouseOverride, error)
 
 	// Gets the permission levels that a user can have on an object.
@@ -754,7 +756,9 @@ type WarehousesService interface {
 	Stop(ctx context.Context, request StopRequest) error
 
 	// Updates an existing default warehouse override for a user. Users can
-	// update their own override. Admins can update overrides for any user.
+	// update their own override. Admins can update overrides for any user. If
+	// the user has no override, the request fails with `NOT_FOUND` unless
+	// `allow_missing` is true.
 	UpdateDefaultWarehouseOverride(ctx context.Context, request UpdateDefaultWarehouseOverrideRequest) (*DefaultWarehouseOverride, error)
 
 	// Updates the permissions on a SQL warehouse. SQL warehouses can inherit

@@ -1468,7 +1468,8 @@ type WarehousesInterface interface {
 	CreateAndWait(ctx context.Context, createWarehouseRequest CreateWarehouseRequest, options ...retries.Option[GetWarehouseResponse]) (*GetWarehouseResponse, error)
 
 	// Creates a new default warehouse override for a user. Users can create their
-	// own override. Admins can create overrides for any user.
+	// own override. Admins can create overrides for any user. If the user already
+	// has an override, the request fails with `ALREADY_EXISTS`.
 	CreateDefaultWarehouseOverride(ctx context.Context, request CreateDefaultWarehouseOverrideRequest) (*DefaultWarehouseOverride, error)
 
 	// Deletes a SQL warehouse.
@@ -1500,8 +1501,9 @@ type WarehousesInterface interface {
 	GetById(ctx context.Context, id string) (*GetWarehouseResponse, error)
 
 	// Returns the default warehouse override for a user. Users can fetch their own
-	// override. Admins can fetch overrides for any user. If no override exists, the
-	// UI will fallback to the workspace default warehouse.
+	// override. Admins can fetch overrides for any user. If the user has no
+	// override, the request fails with `NOT_FOUND` and the workspace default
+	// warehouse is used.
 	GetDefaultWarehouseOverride(ctx context.Context, request GetDefaultWarehouseOverrideRequest) (*DefaultWarehouseOverride, error)
 
 	// Gets the permission levels that a user can have on an object.
@@ -1594,7 +1596,9 @@ type WarehousesInterface interface {
 	StopAndWait(ctx context.Context, stopRequest StopRequest, options ...retries.Option[GetWarehouseResponse]) (*GetWarehouseResponse, error)
 
 	// Updates an existing default warehouse override for a user. Users can update
-	// their own override. Admins can update overrides for any user.
+	// their own override. Admins can update overrides for any user. If the user has
+	// no override, the request fails with `NOT_FOUND` unless `allow_missing` is
+	// true.
 	UpdateDefaultWarehouseOverride(ctx context.Context, request UpdateDefaultWarehouseOverrideRequest) (*DefaultWarehouseOverride, error)
 
 	// Updates the permissions on a SQL warehouse. SQL warehouses can inherit

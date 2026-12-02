@@ -907,6 +907,8 @@ func (s AppPermission) MarshalJSON() ([]byte, error) {
 // Permission level
 type AppPermissionLevel string
 
+const AppPermissionLevelCanBuild AppPermissionLevel = `CAN_BUILD`
+
 const AppPermissionLevelCanManage AppPermissionLevel = `CAN_MANAGE`
 
 const AppPermissionLevelCanUse AppPermissionLevel = `CAN_USE`
@@ -919,11 +921,11 @@ func (f *AppPermissionLevel) String() string {
 // Set raw string value and validate it against allowed values
 func (f *AppPermissionLevel) Set(v string) error {
 	switch v {
-	case `CAN_MANAGE`, `CAN_USE`:
+	case `CAN_BUILD`, `CAN_MANAGE`, `CAN_USE`:
 		*f = AppPermissionLevel(v)
 		return nil
 	default:
-		return fmt.Errorf(`value "%s" is not one of "CAN_MANAGE", "CAN_USE"`, v)
+		return fmt.Errorf(`value "%s" is not one of "CAN_BUILD", "CAN_MANAGE", "CAN_USE"`, v)
 	}
 }
 
@@ -932,6 +934,7 @@ func (f *AppPermissionLevel) Set(v string) error {
 // There is no guarantee on the order of the values in the slice.
 func (f *AppPermissionLevel) Values() []AppPermissionLevel {
 	return []AppPermissionLevel{
+		AppPermissionLevelCanBuild,
 		AppPermissionLevelCanManage,
 		AppPermissionLevelCanUse,
 	}
@@ -1621,7 +1624,10 @@ func (f *AppResourceUcSecurableUcSecurableType) Type() string {
 
 // The thumbnail for an app.
 type AppThumbnail struct {
-	// The thumbnail image bytes.
+	// The thumbnail image file, such as a PNG or JPEG image. In JSON the bytes
+	// are base64-encoded. An update request must include a non-empty image. The
+	// service stores the image as a PNG of at most 320x180 pixels and crops an
+	// image that is not 16:9, so use a 16:9 image.
 	Thumbnail string `json:"thumbnail,omitempty"`
 
 	ForceSendFields []string `json:"-" url:"-"`
@@ -1808,7 +1814,9 @@ type AsyncUpdateAppRequest struct {
 	// Comma-separated names of the `app` fields to update, such as
 	// `description` or `resources`. A field named in the mask but absent from
 	// `app` is cleared, except `compute_size`, which resets to `MEDIUM`. Sent
-	// in the request body together with `app`.
+	// in the request body together with `app`. A `*` mask does not include
+	// `custom_domains`; name it to set or clear them. Apps in a space can only
+	// update `description` and `resources`.
 	//
 	// The field mask must be a single string, with multiple fields separated by
 	// commas (no spaces). The field path is relative to the resource object,
@@ -2885,6 +2893,12 @@ type Space struct {
 	ServicePrincipalId int64 `json:"service_principal_id,omitempty"`
 	// Display name of the app space's service principal.
 	ServicePrincipalName string `json:"service_principal_name,omitempty"`
+	// Decides what the creator of an app in this space is granted on it. Set
+	// only at space creation.
+	SharingPolicy SpaceSharingPolicy `json:"sharing_policy,omitempty"`
+	// The kind of app space. A default space is available to every workspace
+	// user and can't be updated or deleted.
+	SpaceType SpaceType `json:"space_type,omitempty"`
 	// The status of the app space.
 	Status *SpaceStatus `json:"status,omitempty"`
 	// The update time of the app space. Formatted timestamp in ISO 8601.
@@ -2906,6 +2920,40 @@ func (s *Space) UnmarshalJSON(b []byte) error {
 
 func (s Space) MarshalJSON() ([]byte, error) {
 	return marshal.Marshal(s)
+}
+
+type SpaceSharingPolicy string
+
+const SpaceSharingPolicyCreatorCannotShare SpaceSharingPolicy = `CREATOR_CANNOT_SHARE`
+
+// String representation for [fmt.Print]
+func (f *SpaceSharingPolicy) String() string {
+	return string(*f)
+}
+
+// Set raw string value and validate it against allowed values
+func (f *SpaceSharingPolicy) Set(v string) error {
+	switch v {
+	case `CREATOR_CANNOT_SHARE`:
+		*f = SpaceSharingPolicy(v)
+		return nil
+	default:
+		return fmt.Errorf(`value "%s" is not one of "CREATOR_CANNOT_SHARE"`, v)
+	}
+}
+
+// Values returns all possible values for SpaceSharingPolicy.
+//
+// There is no guarantee on the order of the values in the slice.
+func (f *SpaceSharingPolicy) Values() []SpaceSharingPolicy {
+	return []SpaceSharingPolicy{
+		SpaceSharingPolicyCreatorCannotShare,
+	}
+}
+
+// Type always returns SpaceSharingPolicy to satisfy [pflag.Value] interface
+func (f *SpaceSharingPolicy) Type() string {
+	return "SpaceSharingPolicy"
 }
 
 type SpaceStatus struct {
@@ -2972,6 +3020,44 @@ func (f *SpaceStatusSpaceState) Values() []SpaceStatusSpaceState {
 // Type always returns SpaceStatusSpaceState to satisfy [pflag.Value] interface
 func (f *SpaceStatusSpaceState) Type() string {
 	return "SpaceStatusSpaceState"
+}
+
+// The kind of app space.
+type SpaceType string
+
+const SpaceTypeSpaceTypeDefault SpaceType = `SPACE_TYPE_DEFAULT`
+
+const SpaceTypeSpaceTypeStandard SpaceType = `SPACE_TYPE_STANDARD`
+
+// String representation for [fmt.Print]
+func (f *SpaceType) String() string {
+	return string(*f)
+}
+
+// Set raw string value and validate it against allowed values
+func (f *SpaceType) Set(v string) error {
+	switch v {
+	case `SPACE_TYPE_DEFAULT`, `SPACE_TYPE_STANDARD`:
+		*f = SpaceType(v)
+		return nil
+	default:
+		return fmt.Errorf(`value "%s" is not one of "SPACE_TYPE_DEFAULT", "SPACE_TYPE_STANDARD"`, v)
+	}
+}
+
+// Values returns all possible values for SpaceType.
+//
+// There is no guarantee on the order of the values in the slice.
+func (f *SpaceType) Values() []SpaceType {
+	return []SpaceType{
+		SpaceTypeSpaceTypeDefault,
+		SpaceTypeSpaceTypeStandard,
+	}
+}
+
+// Type always returns SpaceType to satisfy [pflag.Value] interface
+func (f *SpaceType) Type() string {
+	return "SpaceType"
 }
 
 // Tracks app space update information.
