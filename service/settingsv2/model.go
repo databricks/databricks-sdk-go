@@ -822,7 +822,7 @@ func (s *GetPublicAccountSettingRequest) UnmarshalJSON(b []byte) error {
 }
 
 type GetPublicAccountUserPreferenceRequest struct {
-	// User Setting name.
+	// Identifies the user preference to retrieve.
 	Name string `json:"-" url:"-"`
 	// User ID of the user whose setting is being retrieved.
 	UserId string `json:"-" url:"-"`
@@ -1014,6 +1014,8 @@ func (s *PatchPublicAccountSettingRequest) UnmarshalJSON(b []byte) error {
 }
 
 type PatchPublicAccountUserPreferenceRequest struct {
+	// Identifies the user preference to update. The request body's `name` and
+	// `user_id` are ignored; the path parameters select the preference.
 	Name string `json:"-" url:"-"`
 
 	Setting UserPreference `json:"setting"`
@@ -1139,6 +1141,54 @@ func (f *PreviewPhase) Values() []PreviewPhase {
 // Type always returns PreviewPhase to satisfy [pflag.Value] interface
 func (f *PreviewPhase) Type() string {
 	return "PreviewPhase"
+}
+
+type ReposAllowListPermissionMessage struct {
+	Permission ReposAllowListPermissionMessagePermission `json:"permission"`
+}
+
+func (s *ReposAllowListPermissionMessage) UnmarshalJSON(b []byte) error {
+	return marshal.Unmarshal(b, s)
+}
+
+type ReposAllowListPermissionMessagePermission string
+
+const ReposAllowListPermissionMessagePermissionAllowlistedCloneCommitPush ReposAllowListPermissionMessagePermission = `ALLOWLISTED_CLONE_COMMIT_PUSH`
+
+const ReposAllowListPermissionMessagePermissionAllowlistedCommitPush ReposAllowListPermissionMessagePermission = `ALLOWLISTED_COMMIT_PUSH`
+
+const ReposAllowListPermissionMessagePermissionAllRepos ReposAllowListPermissionMessagePermission = `ALL_REPOS`
+
+// String representation for [fmt.Print]
+func (f *ReposAllowListPermissionMessagePermission) String() string {
+	return string(*f)
+}
+
+// Set raw string value and validate it against allowed values
+func (f *ReposAllowListPermissionMessagePermission) Set(v string) error {
+	switch v {
+	case `ALLOWLISTED_CLONE_COMMIT_PUSH`, `ALLOWLISTED_COMMIT_PUSH`, `ALL_REPOS`:
+		*f = ReposAllowListPermissionMessagePermission(v)
+		return nil
+	default:
+		return fmt.Errorf(`value "%s" is not one of "ALLOWLISTED_CLONE_COMMIT_PUSH", "ALLOWLISTED_COMMIT_PUSH", "ALL_REPOS"`, v)
+	}
+}
+
+// Values returns all possible values for ReposAllowListPermissionMessagePermission.
+//
+// There is no guarantee on the order of the values in the slice.
+func (f *ReposAllowListPermissionMessagePermission) Values() []ReposAllowListPermissionMessagePermission {
+	return []ReposAllowListPermissionMessagePermission{
+		ReposAllowListPermissionMessagePermissionAllowlistedCloneCommitPush,
+		ReposAllowListPermissionMessagePermissionAllowlistedCommitPush,
+		ReposAllowListPermissionMessagePermissionAllRepos,
+	}
+}
+
+// Type always returns ReposAllowListPermissionMessagePermission to satisfy [pflag.Value] interface
+func (f *ReposAllowListPermissionMessagePermission) Type() string {
+	return "ReposAllowListPermissionMessagePermission"
 }
 
 type RestrictWorkspaceAdminsMessage struct {
@@ -1270,6 +1320,9 @@ type Setting struct {
 	// Effective setting value for personal_compute setting. This is the final
 	// effective value of setting. To set a value use personal_compute.
 	EffectivePersonalCompute *PersonalComputeMessage `json:"effective_personal_compute,omitempty"`
+	// Evaluated Git folder allowlist permission. To set a value, use
+	// repo_allowlist_permission.
+	EffectiveRepoAllowlistPermission *ReposAllowListPermissionMessage `json:"effective_repo_allowlist_permission,omitempty"`
 	// Effective setting value for restrict_workspace_admins setting. This is
 	// the final effective value of setting. To set a value use
 	// restrict_workspace_admins.
@@ -1297,6 +1350,9 @@ type Setting struct {
 	// Setting value for personal_compute setting. This is the setting value set
 	// by consumers, check effective_personal_compute for final setting value.
 	PersonalCompute *PersonalComputeMessage `json:"personal_compute,omitempty"`
+	// Saved Git folder allowlist permission. Check
+	// effective_repo_allowlist_permission for the evaluated value.
+	RepoAllowlistPermission *ReposAllowListPermissionMessage `json:"repo_allowlist_permission,omitempty"`
 	// Setting value for restrict_workspace_admins setting. This is the setting
 	// value set by consumers, check effective_restrict_workspace_admins for
 	// final setting value.
@@ -1371,16 +1427,26 @@ func (s StringMessage) MarshalJSON() ([]byte, error) {
 // all users, user preferences allow personal customization (e.g., UI theme,
 // editor preferences) without affecting other users.
 type UserPreference struct {
+	// Holds the value that the user set for a boolean preference. Each
+	// preference uses either `boolean_val` or `string_val`, depending on its
+	// type. Responses omit the user-set value when the user has not set one.
 	BooleanVal *BooleanMessage `json:"boolean_val,omitempty"`
-
+	// Holds the value that takes effect for a boolean preference. The server
+	// evaluates it from the user-set value and the preference's policy, so it
+	// can differ from `boolean_val`. When the user has not set a value, it
+	// reflects the preference's default.
 	EffectiveBooleanVal *BooleanMessage `json:"effective_boolean_val,omitempty"`
-
+	// Holds the value that takes effect for a string preference, as evaluated
+	// by the server.
 	EffectiveStringVal *StringMessage `json:"effective_string_val,omitempty"`
-	// Name of the setting.
+	// Identifies the user preference. The "List user preferences and their
+	// metadata" method returns the valid names.
 	Name string `json:"name,omitempty"`
-
+	// Holds the value that the user set for a string preference.
 	StringVal *StringMessage `json:"string_val,omitempty"`
-	// User ID of the user.
+	// Identifies the user that the preference belongs to. The value is the
+	// numeric account user ID that the Account Users API
+	// (https://docs.databricks.com/api/account/accountusersv2/list) returns.
 	UserId string `json:"user_id,omitempty"`
 
 	ForceSendFields []string `json:"-" url:"-"`
