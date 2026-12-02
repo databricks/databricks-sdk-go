@@ -5,6 +5,7 @@ package catalog
 import (
 	"fmt"
 
+	"github.com/databricks/databricks-sdk-go/common/types/duration"
 	"github.com/databricks/databricks-sdk-go/common/types/fieldmask"
 	"github.com/databricks/databricks-sdk-go/common/types/time"
 	"github.com/databricks/databricks-sdk-go/marshal"
@@ -9124,6 +9125,11 @@ type PolicyInfo struct {
 	// specified on update, the new options will replace the existing options as
 	// a whole.
 	RowFilter *RowFilterOptions `json:"row_filter,omitempty"`
+	// Options for service policies. Valid only if `policy_type` is
+	// `POLICY_TYPE_SERVICE`. Required on create and optional on update. When
+	// specified on update, the new options will replace the existing options as
+	// a whole.
+	Service *ServiceOptions `json:"service,omitempty"`
 	// List of user or group names that the policy applies to. Required on
 	// create and optional on update.
 	ToPrincipals []string `json:"to_principals"`
@@ -9156,6 +9162,8 @@ const PolicyTypePolicyTypeGrant PolicyType = `POLICY_TYPE_GRANT`
 
 const PolicyTypePolicyTypeRowFilter PolicyType = `POLICY_TYPE_ROW_FILTER`
 
+const PolicyTypePolicyTypeService PolicyType = `POLICY_TYPE_SERVICE`
+
 // String representation for [fmt.Print]
 func (f *PolicyType) String() string {
 	return string(*f)
@@ -9164,11 +9172,11 @@ func (f *PolicyType) String() string {
 // Set raw string value and validate it against allowed values
 func (f *PolicyType) Set(v string) error {
 	switch v {
-	case `POLICY_TYPE_COLUMN_MASK`, `POLICY_TYPE_DENY`, `POLICY_TYPE_GRANT`, `POLICY_TYPE_ROW_FILTER`:
+	case `POLICY_TYPE_COLUMN_MASK`, `POLICY_TYPE_DENY`, `POLICY_TYPE_GRANT`, `POLICY_TYPE_ROW_FILTER`, `POLICY_TYPE_SERVICE`:
 		*f = PolicyType(v)
 		return nil
 	default:
-		return fmt.Errorf(`value "%s" is not one of "POLICY_TYPE_COLUMN_MASK", "POLICY_TYPE_DENY", "POLICY_TYPE_GRANT", "POLICY_TYPE_ROW_FILTER"`, v)
+		return fmt.Errorf(`value "%s" is not one of "POLICY_TYPE_COLUMN_MASK", "POLICY_TYPE_DENY", "POLICY_TYPE_GRANT", "POLICY_TYPE_ROW_FILTER", "POLICY_TYPE_SERVICE"`, v)
 	}
 }
 
@@ -9181,6 +9189,7 @@ func (f *PolicyType) Values() []PolicyType {
 		PolicyTypePolicyTypeDeny,
 		PolicyTypePolicyTypeGrant,
 		PolicyTypePolicyTypeRowFilter,
+		PolicyTypePolicyTypeService,
 	}
 }
 
@@ -10381,6 +10390,453 @@ func (f *SecurableType) Values() []SecurableType {
 // Type always returns SecurableType to satisfy [pflag.Value] interface
 func (f *SecurableType) Type() string {
 	return "SecurableType"
+}
+
+// LINT.IfChange(service_policy_limits) Configuration of a service policy, which
+// evaluates requests to and responses from model services, model provider
+// services, and MCP services. Exactly one of `builtin`, `custom`, or `external`
+// is required.
+type ServiceOptions struct {
+	// A Databricks-provided policy.
+	Builtin *ServiceOptionsBuiltin `json:"builtin,omitempty"`
+	// Conversation history supplied to the policy evaluator. Supported only for
+	// policies on model services and model provider services, and requires the
+	// PRE_CALL phase unless the policy is external. Not supported for
+	// sensitive-data or HALLUCINATION policies. If unset, the entire
+	// conversation is supplied.
+	ConversationWindow *ServiceOptionsConversationWindow `json:"conversation_window,omitempty"`
+	// A user-defined policy, such as a Unity Catalog function or an LLM judge
+	// with your prompt.
+	Custom *ServiceOptionsCustom `json:"custom,omitempty"`
+	// A policy evaluated by a partner or another external provider.
+	External *ServiceOptionsExternal `json:"external,omitempty"`
+	// Whether policy outcomes are enforced or only recorded.
+	Mode ServiceOptionsMode `json:"mode"`
+	// Invocation phases in which the policy runs. SQL and Python function
+	// policies must specify both PRE_CALL and POST_CALL; the function
+	// distinguishes them with `event.type`.
+	Phases []ServiceOptionsExecutionPhase `json:"phases"`
+	// Order in which policies that apply to the same invocation run, from 1 to
+	// 100. Lower ranks run first on the request and last on the response. If
+	// unset, the policy runs after all ranked policies on the request and
+	// before them on the response.
+	Rank int `json:"rank,omitempty"`
+	// How POST_CALL policies are evaluated on streamed responses. If unset,
+	// responses use windowed synchronous evaluation. Applies when the policy
+	// and request support streaming evaluation. Not supported for policies on
+	// MCP services.
+	StreamMode ServiceOptionsStreamMode `json:"stream_mode,omitempty"`
+
+	ForceSendFields []string `json:"-" url:"-"`
+}
+
+func (s *ServiceOptions) UnmarshalJSON(b []byte) error {
+	return marshal.Unmarshal(b, s)
+}
+
+func (s ServiceOptions) MarshalJSON() ([]byte, error) {
+	return marshal.Marshal(s)
+}
+
+// Action taken when a service policy detects a violation.
+type ServiceOptionsAction string
+
+const ServiceOptionsActionAsk ServiceOptionsAction = `ASK`
+
+const ServiceOptionsActionBlock ServiceOptionsAction = `BLOCK`
+
+const ServiceOptionsActionMask ServiceOptionsAction = `MASK`
+
+// String representation for [fmt.Print]
+func (f *ServiceOptionsAction) String() string {
+	return string(*f)
+}
+
+// Set raw string value and validate it against allowed values
+func (f *ServiceOptionsAction) Set(v string) error {
+	switch v {
+	case `ASK`, `BLOCK`, `MASK`:
+		*f = ServiceOptionsAction(v)
+		return nil
+	default:
+		return fmt.Errorf(`value "%s" is not one of "ASK", "BLOCK", "MASK"`, v)
+	}
+}
+
+// Values returns all possible values for ServiceOptionsAction.
+//
+// There is no guarantee on the order of the values in the slice.
+func (f *ServiceOptionsAction) Values() []ServiceOptionsAction {
+	return []ServiceOptionsAction{
+		ServiceOptionsActionAsk,
+		ServiceOptionsActionBlock,
+		ServiceOptionsActionMask,
+	}
+}
+
+// Type always returns ServiceOptionsAction to satisfy [pflag.Value] interface
+func (f *ServiceOptionsAction) Type() string {
+	return "ServiceOptionsAction"
+}
+
+// A Databricks-provided policy. Exactly one option is required.
+type ServiceOptionsBuiltin struct {
+	// A Databricks-provided LLM judge.
+	LlmJudge *ServiceOptionsBuiltinLlmJudge `json:"llm_judge,omitempty"`
+	// Deterministic sensitive-data detection.
+	SensitiveData *ServiceOptionsBuiltinSensitiveData `json:"sensitive_data,omitempty"`
+}
+
+func (s *ServiceOptionsBuiltin) UnmarshalJSON(b []byte) error {
+	return marshal.Unmarshal(b, s)
+}
+
+// A Databricks-provided LLM judge that checks requests or responses for a
+// guardrail.
+type ServiceOptionsBuiltinLlmJudge struct {
+	// Databricks-provided guardrail to run.
+	Guardrail ServiceOptionsBuiltinLlmJudgeGuardrail `json:"guardrail"`
+	// Whether the referenced model service has been deleted or can no longer be
+	// found. If its name can no longer be determined, `model_service_name` is
+	// empty.
+	IsDeleted bool `json:"is_deleted,omitempty"`
+	// Resource name of the model service that evaluates the request or
+	// response, in the form
+	// `model-services/{catalog}.{schema}.{model_service}`.
+	ModelServiceName string `json:"model_service_name"`
+
+	ForceSendFields []string `json:"-" url:"-"`
+}
+
+func (s *ServiceOptionsBuiltinLlmJudge) UnmarshalJSON(b []byte) error {
+	return marshal.Unmarshal(b, s)
+}
+
+func (s ServiceOptionsBuiltinLlmJudge) MarshalJSON() ([]byte, error) {
+	return marshal.Marshal(s)
+}
+
+// Databricks-provided guardrails.
+type ServiceOptionsBuiltinLlmJudgeGuardrail string
+
+const ServiceOptionsBuiltinLlmJudgeGuardrailHallucination ServiceOptionsBuiltinLlmJudgeGuardrail = `HALLUCINATION`
+
+const ServiceOptionsBuiltinLlmJudgeGuardrailJailbreak ServiceOptionsBuiltinLlmJudgeGuardrail = `JAILBREAK`
+
+const ServiceOptionsBuiltinLlmJudgeGuardrailUnsafeContent ServiceOptionsBuiltinLlmJudgeGuardrail = `UNSAFE_CONTENT`
+
+// String representation for [fmt.Print]
+func (f *ServiceOptionsBuiltinLlmJudgeGuardrail) String() string {
+	return string(*f)
+}
+
+// Set raw string value and validate it against allowed values
+func (f *ServiceOptionsBuiltinLlmJudgeGuardrail) Set(v string) error {
+	switch v {
+	case `HALLUCINATION`, `JAILBREAK`, `UNSAFE_CONTENT`:
+		*f = ServiceOptionsBuiltinLlmJudgeGuardrail(v)
+		return nil
+	default:
+		return fmt.Errorf(`value "%s" is not one of "HALLUCINATION", "JAILBREAK", "UNSAFE_CONTENT"`, v)
+	}
+}
+
+// Values returns all possible values for ServiceOptionsBuiltinLlmJudgeGuardrail.
+//
+// There is no guarantee on the order of the values in the slice.
+func (f *ServiceOptionsBuiltinLlmJudgeGuardrail) Values() []ServiceOptionsBuiltinLlmJudgeGuardrail {
+	return []ServiceOptionsBuiltinLlmJudgeGuardrail{
+		ServiceOptionsBuiltinLlmJudgeGuardrailHallucination,
+		ServiceOptionsBuiltinLlmJudgeGuardrailJailbreak,
+		ServiceOptionsBuiltinLlmJudgeGuardrailUnsafeContent,
+	}
+}
+
+// Type always returns ServiceOptionsBuiltinLlmJudgeGuardrail to satisfy [pflag.Value] interface
+func (f *ServiceOptionsBuiltinLlmJudgeGuardrail) Type() string {
+	return "ServiceOptionsBuiltinLlmJudgeGuardrail"
+}
+
+// Detects selected categories of sensitive data in requests or responses.
+type ServiceOptionsBuiltinSensitiveData struct {
+	// Action taken when a selected data category is detected: BLOCK, MASK, or
+	// ASK. ASK is supported only for MCP services and only in the PRE_CALL
+	// phase.
+	Action ServiceOptionsAction `json:"action"`
+	// One to 15 data classifiers to apply. Classifier names must be unique. A
+	// PATCH request that selects only `service.builtin.sensitive_data.action`
+	// in the update mask can omit this field. The policy keeps its stored
+	// classifiers.
+	Classifiers []ServiceOptionsBuiltinSensitiveDataClassifier `json:"classifiers"`
+}
+
+func (s *ServiceOptionsBuiltinSensitiveData) UnmarshalJSON(b []byte) error {
+	return marshal.Unmarshal(b, s)
+}
+
+// A data classifier that detects one category of sensitive data.
+type ServiceOptionsBuiltinSensitiveDataClassifier struct {
+	// Resource name of a built-in data classifier, in the form
+	// `classifiers/system.data_classification.{classifier}`, such as
+	// `classifiers/system.data_classification.us_ssn`. The classifier name must
+	// be lowercase.
+	ClassifierName string `json:"classifier_name"`
+}
+
+func (s *ServiceOptionsBuiltinSensitiveDataClassifier) UnmarshalJSON(b []byte) error {
+	return marshal.Unmarshal(b, s)
+}
+
+// Limits the conversation history supplied to the policy evaluator.
+type ServiceOptionsConversationWindow struct {
+	// Maximum number of recent conversation turns made available to the
+	// evaluator, from 1 to 100. Unset means the entire conversation.
+	MaxTurns int `json:"max_turns,omitempty"`
+
+	ForceSendFields []string `json:"-" url:"-"`
+}
+
+func (s *ServiceOptionsConversationWindow) UnmarshalJSON(b []byte) error {
+	return marshal.Unmarshal(b, s)
+}
+
+func (s ServiceOptionsConversationWindow) MarshalJSON() ([]byte, error) {
+	return marshal.Marshal(s)
+}
+
+// A user-defined policy. Exactly one of `llm_judge`, `sql_function`, or
+// `python_function` is required.
+type ServiceOptionsCustom struct {
+	// A Unity Catalog model service that evaluates requests or responses
+	// against your prompt.
+	LlmJudge *ServiceOptionsCustomLlmJudge `json:"llm_judge,omitempty"`
+	// A Python Unity Catalog function.
+	PythonFunction *ServiceOptionsCustomPythonFunction `json:"python_function,omitempty"`
+	// A SQL Unity Catalog function.
+	SqlFunction *ServiceOptionsCustomSqlFunction `json:"sql_function,omitempty"`
+}
+
+func (s *ServiceOptionsCustom) UnmarshalJSON(b []byte) error {
+	return marshal.Unmarshal(b, s)
+}
+
+// A Unity Catalog model service that evaluates requests or responses against
+// your prompt.
+type ServiceOptionsCustomLlmJudge struct {
+	// Action taken when the judge detects a violation: BLOCK or ASK. ASK is
+	// supported only for MCP services and only in the PRE_CALL phase.
+	Action ServiceOptionsAction `json:"action"`
+	// Whether the referenced model service has been deleted or can no longer be
+	// found. If its name can no longer be determined, `model_service_name` is
+	// empty.
+	IsDeleted bool `json:"is_deleted,omitempty"`
+	// Resource name of the model service that evaluates the request or
+	// response, in the form
+	// `model-services/{catalog}.{schema}.{model_service}`.
+	ModelServiceName string `json:"model_service_name"`
+	// Policy prompt evaluated by the LLM judge. Must not exceed 8 KiB.
+	Prompt string `json:"prompt"`
+
+	ForceSendFields []string `json:"-" url:"-"`
+}
+
+func (s *ServiceOptionsCustomLlmJudge) UnmarshalJSON(b []byte) error {
+	return marshal.Unmarshal(b, s)
+}
+
+func (s ServiceOptionsCustomLlmJudge) MarshalJSON() ([]byte, error) {
+	return marshal.Marshal(s)
+}
+
+// A Python Unity Catalog function that evaluates the policy event.
+type ServiceOptionsCustomPythonFunction struct {
+	// Configuration supplied to the Python function as its `config` argument.
+	// Up to 32 entries with keys of up to 256 characters; the serialized
+	// configuration must not exceed 8 KiB.
+	Config map[string]string `json:"config,omitempty"`
+	// Resource name of the existing Python Unity Catalog function, in the form
+	// `functions/{catalog}.{schema}.{function}`.
+	FunctionName string `json:"function_name"`
+	// Whether the referenced function has been deleted or can no longer be
+	// found. If its name can no longer be determined, `function_name` is empty.
+	IsDeleted bool `json:"is_deleted,omitempty"`
+
+	ForceSendFields []string `json:"-" url:"-"`
+}
+
+func (s *ServiceOptionsCustomPythonFunction) UnmarshalJSON(b []byte) error {
+	return marshal.Unmarshal(b, s)
+}
+
+func (s ServiceOptionsCustomPythonFunction) MarshalJSON() ([]byte, error) {
+	return marshal.Marshal(s)
+}
+
+// A SQL Unity Catalog function that evaluates the policy event. Model-service
+// events expose `context.message`; MCP-service events expose `context.tool`.
+type ServiceOptionsCustomSqlFunction struct {
+	// Resource name of the existing Unity Catalog function, in the form
+	// `functions/{catalog}.{schema}.{function}`. The function must take one
+	// VARIANT parameter (`event`) or two (`event`, `config`) and return VARIANT
+	// or STRUCT.
+	FunctionName string `json:"function_name"`
+	// Whether the referenced function has been deleted or can no longer be
+	// found. If its name can no longer be determined, `function_name` is empty.
+	IsDeleted bool `json:"is_deleted,omitempty"`
+
+	ForceSendFields []string `json:"-" url:"-"`
+}
+
+func (s *ServiceOptionsCustomSqlFunction) UnmarshalJSON(b []byte) error {
+	return marshal.Unmarshal(b, s)
+}
+
+func (s ServiceOptionsCustomSqlFunction) MarshalJSON() ([]byte, error) {
+	return marshal.Marshal(s)
+}
+
+// Point in the service invocation at which the policy runs.
+type ServiceOptionsExecutionPhase string
+
+const ServiceOptionsExecutionPhasePostCall ServiceOptionsExecutionPhase = `POST_CALL`
+
+const ServiceOptionsExecutionPhasePreCall ServiceOptionsExecutionPhase = `PRE_CALL`
+
+// String representation for [fmt.Print]
+func (f *ServiceOptionsExecutionPhase) String() string {
+	return string(*f)
+}
+
+// Set raw string value and validate it against allowed values
+func (f *ServiceOptionsExecutionPhase) Set(v string) error {
+	switch v {
+	case `POST_CALL`, `PRE_CALL`:
+		*f = ServiceOptionsExecutionPhase(v)
+		return nil
+	default:
+		return fmt.Errorf(`value "%s" is not one of "POST_CALL", "PRE_CALL"`, v)
+	}
+}
+
+// Values returns all possible values for ServiceOptionsExecutionPhase.
+//
+// There is no guarantee on the order of the values in the slice.
+func (f *ServiceOptionsExecutionPhase) Values() []ServiceOptionsExecutionPhase {
+	return []ServiceOptionsExecutionPhase{
+		ServiceOptionsExecutionPhasePostCall,
+		ServiceOptionsExecutionPhasePreCall,
+	}
+}
+
+// Type always returns ServiceOptionsExecutionPhase to satisfy [pflag.Value] interface
+func (f *ServiceOptionsExecutionPhase) Type() string {
+	return "ServiceOptionsExecutionPhase"
+}
+
+// A policy evaluated by an external provider, called through a Unity Catalog
+// connection.
+type ServiceOptionsExternal struct {
+	// Resource name of the Unity Catalog connection used to call the external
+	// provider, in the form `connections/{catalog}.{schema}.{connection}`.
+	ConnectionName string `json:"connection_name"`
+	// Whether the referenced connection has been deleted or can no longer be
+	// found. If its name can no longer be determined, `connection_name` is
+	// empty.
+	IsDeleted bool `json:"is_deleted,omitempty"`
+	// Subpath appended to the connection's base URL. If unset, `/` is used.
+	Path string `json:"path,omitempty"`
+	// Provider-specific configuration supplied on every evaluation, as a JSON
+	// object.
+	PolicyConfig string `json:"policy_config,omitempty"`
+	// Maximum external evaluation time, from 1ms to 10s. If unset, 5 seconds is
+	// used.
+	Timeout *duration.Duration `json:"timeout,omitempty"`
+
+	ForceSendFields []string `json:"-" url:"-"`
+}
+
+func (s *ServiceOptionsExternal) UnmarshalJSON(b []byte) error {
+	return marshal.Unmarshal(b, s)
+}
+
+func (s ServiceOptionsExternal) MarshalJSON() ([]byte, error) {
+	return marshal.Marshal(s)
+}
+
+// Whether policy outcomes affect the invocation or are only recorded.
+type ServiceOptionsMode string
+
+const ServiceOptionsModeEnforce ServiceOptionsMode = `ENFORCE`
+
+const ServiceOptionsModeLog ServiceOptionsMode = `LOG`
+
+// String representation for [fmt.Print]
+func (f *ServiceOptionsMode) String() string {
+	return string(*f)
+}
+
+// Set raw string value and validate it against allowed values
+func (f *ServiceOptionsMode) Set(v string) error {
+	switch v {
+	case `ENFORCE`, `LOG`:
+		*f = ServiceOptionsMode(v)
+		return nil
+	default:
+		return fmt.Errorf(`value "%s" is not one of "ENFORCE", "LOG"`, v)
+	}
+}
+
+// Values returns all possible values for ServiceOptionsMode.
+//
+// There is no guarantee on the order of the values in the slice.
+func (f *ServiceOptionsMode) Values() []ServiceOptionsMode {
+	return []ServiceOptionsMode{
+		ServiceOptionsModeEnforce,
+		ServiceOptionsModeLog,
+	}
+}
+
+// Type always returns ServiceOptionsMode to satisfy [pflag.Value] interface
+func (f *ServiceOptionsMode) Type() string {
+	return "ServiceOptionsMode"
+}
+
+// Streaming evaluation modes for POST_CALL policies.
+type ServiceOptionsStreamMode string
+
+const ServiceOptionsStreamModeFullyBuffered ServiceOptionsStreamMode = `FULLY_BUFFERED`
+
+const ServiceOptionsStreamModeWindowedSync ServiceOptionsStreamMode = `WINDOWED_SYNC`
+
+// String representation for [fmt.Print]
+func (f *ServiceOptionsStreamMode) String() string {
+	return string(*f)
+}
+
+// Set raw string value and validate it against allowed values
+func (f *ServiceOptionsStreamMode) Set(v string) error {
+	switch v {
+	case `FULLY_BUFFERED`, `WINDOWED_SYNC`:
+		*f = ServiceOptionsStreamMode(v)
+		return nil
+	default:
+		return fmt.Errorf(`value "%s" is not one of "FULLY_BUFFERED", "WINDOWED_SYNC"`, v)
+	}
+}
+
+// Values returns all possible values for ServiceOptionsStreamMode.
+//
+// There is no guarantee on the order of the values in the slice.
+func (f *ServiceOptionsStreamMode) Values() []ServiceOptionsStreamMode {
+	return []ServiceOptionsStreamMode{
+		ServiceOptionsStreamModeFullyBuffered,
+		ServiceOptionsStreamModeWindowedSync,
+	}
+}
+
+// Type always returns ServiceOptionsStreamMode to satisfy [pflag.Value] interface
+func (f *ServiceOptionsStreamMode) Type() string {
+	return "ServiceOptionsStreamMode"
 }
 
 type SetArtifactAllowlist struct {
