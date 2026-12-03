@@ -10422,9 +10422,9 @@ type ServiceOptions struct {
 	// before them on the response.
 	Rank int `json:"rank,omitempty"`
 	// How POST_CALL policies are evaluated on streamed responses. If unset,
-	// responses use windowed synchronous evaluation. Applies when the policy
-	// and request support streaming evaluation. Not supported for policies on
-	// MCP services.
+	// responses use full response evaluation (FULLY_BUFFERED) and do not
+	// stream. Applies when the policy and request support streaming evaluation.
+	// Not supported for policies on MCP services.
 	StreamMode ServiceOptionsStreamMode `json:"stream_mode,omitempty"`
 
 	ForceSendFields []string `json:"-" url:"-"`

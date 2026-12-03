@@ -1,5 +1,16 @@
 # Version changelog
 
+## Release v0.207.0 (2026-12-03)
+
+### API Changes
+* Add `GetMe`, `GetMeTransitiveParentGroup` and `ListMeTransitiveParentGroups` methods for [a.AccountIamV2](https://pkg.go.dev/github.com/databricks/databricks-sdk-go/service/iamv2#AccountIamV2API) account-level service.
+* Add `Gpu1xRtx6000` enum value for [jobs.ComputeSpecAcceleratorType](https://pkg.go.dev/github.com/databricks/databricks-sdk-go/service/jobs#ComputeSpecAcceleratorType).
+* Change `SourceDialect` field for [geniemigrate.ProjectConfig](https://pkg.go.dev/github.com/databricks/databricks-sdk-go/service/geniemigrate#ProjectConfig) to be required.
+* [Breaking] Change `SourceDialect` field for [geniemigrate.ProjectConfig](https://pkg.go.dev/github.com/databricks/databricks-sdk-go/service/geniemigrate#ProjectConfig) to be required.
+* [Breaking] Remove `SharingPolicy` field for [apps.Space](https://pkg.go.dev/github.com/databricks/databricks-sdk-go/service/apps#Space).
+* [Breaking] Remove `CanBuild` enum value for [apps.AppPermissionLevel](https://pkg.go.dev/github.com/databricks/databricks-sdk-go/service/apps#AppPermissionLevel).
+* [Breaking] Remove `CanBuild` enum value for [iam.PermissionLevel](https://pkg.go.dev/github.com/databricks/databricks-sdk-go/service/iam#PermissionLevel).
+
 ## Release v0.206.0 (2026-12-02)
 
 ### API Changes

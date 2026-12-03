@@ -3670,8 +3670,9 @@ type ScheduleCadence struct {
 	// Take a snapshot once per month.
 	MonthlySchedule *MonthlySchedule `json:"monthly_schedule,omitempty"`
 	// How long snapshots from this cadence are kept before automatic deletion.
-	// Must be at least 1 hour. Applied when a snapshot is taken; not
-	// retroactive, so changing it affects only later snapshots.
+	// The retention must be between 1 hour and 35 days. It is applied when a
+	// snapshot is taken and is not retroactive, so changing it affects only
+	// later snapshots.
 	Retention duration.Duration `json:"retention"`
 	// Take a snapshot once per week.
 	WeeklySchedule *WeeklySchedule `json:"weekly_schedule,omitempty"`

@@ -133,7 +133,9 @@ type PostgresInterface interface {
 	GetSnapshot(ctx context.Context, request GetSnapshotRequest) (*Snapshot, error)
 
 	// Retrieves the snapshot schedule for a branch. A branch with no configured
-	// schedule returns an empty schedule (not NOT_FOUND).
+	// schedule returns an empty schedule (not NOT_FOUND). Snapshots that the
+	// schedule takes are returned by List Snapshots along with the project's other
+	// snapshots.
 	GetSnapshotSchedule(ctx context.Context, request GetSnapshotScheduleRequest) (*SnapshotSchedule, error)
 
 	// Get a Synced Table.
