@@ -190,7 +190,9 @@ type PostgresService interface {
 	GetSnapshot(ctx context.Context, request GetSnapshotRequest) (*Snapshot, error)
 
 	// Retrieves the snapshot schedule for a branch. A branch with no configured
-	// schedule returns an empty schedule (not NOT_FOUND).
+	// schedule returns an empty schedule (not NOT_FOUND). Snapshots that the
+	// schedule takes are returned by List Snapshots along with the project's
+	// other snapshots.
 	GetSnapshotSchedule(ctx context.Context, request GetSnapshotScheduleRequest) (*SnapshotSchedule, error)
 
 	// Get a Synced Table.
@@ -287,6 +289,7 @@ type PostgresService interface {
 	UpdateRole(ctx context.Context, request UpdateRoleRequest) (*Operation, error)
 
 	// Sets the snapshot schedule for a branch. The `schedule` field is replaced
-	// wholesale; an empty schedule disables automatic snapshots.
+	// wholesale; an empty schedule disables automatic snapshots. The caller
+	// needs CAN_MANAGE permission on the project.
 	UpdateSnapshotSchedule(ctx context.Context, request UpdateSnapshotScheduleRequest) (*Operation, error)
 }

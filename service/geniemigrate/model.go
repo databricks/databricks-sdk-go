@@ -875,9 +875,10 @@ type ProjectConfig struct {
 	// Optional. To clear it, include `project_config.lineage_location` in
 	// `update_mask` and leave this field unset.
 	LineageLocation *Location `json:"lineage_location,omitempty"`
-	// The dialect of the project's source files. Can't be changed when
+	// The dialect of the project's source files. Required on create, and can't
+	// be `SOURCE_DIALECT_UNSPECIFIED`. Can't be changed when
 	// `Project.changes_locked` is `true`.
-	SourceDialect SourceDialect `json:"source_dialect,omitempty"`
+	SourceDialect SourceDialect `json:"source_dialect"`
 	// The framework that source files are converted to. Required on create, and
 	// can't be `TARGET_FRAMEWORK_UNSPECIFIED`. Can't be changed when
 	// `Project.changes_locked` is `true`.

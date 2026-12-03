@@ -1123,6 +1123,8 @@ const ComputeSpecAcceleratorTypeGpu1xA10 ComputeSpecAcceleratorType = `GPU_1xA10
 
 const ComputeSpecAcceleratorTypeGpu1xH100 ComputeSpecAcceleratorType = `GPU_1xH100`
 
+const ComputeSpecAcceleratorTypeGpu1xRtx6000 ComputeSpecAcceleratorType = `GPU_1xRTX6000`
+
 const ComputeSpecAcceleratorTypeGpu8xB300 ComputeSpecAcceleratorType = `GPU_8xB300`
 
 const ComputeSpecAcceleratorTypeGpu8xH100 ComputeSpecAcceleratorType = `GPU_8xH100`
@@ -1135,11 +1137,11 @@ func (f *ComputeSpecAcceleratorType) String() string {
 // Set raw string value and validate it against allowed values
 func (f *ComputeSpecAcceleratorType) Set(v string) error {
 	switch v {
-	case `GPU_1xA10`, `GPU_1xH100`, `GPU_8xB300`, `GPU_8xH100`:
+	case `GPU_1xA10`, `GPU_1xH100`, `GPU_1xRTX6000`, `GPU_8xB300`, `GPU_8xH100`:
 		*f = ComputeSpecAcceleratorType(v)
 		return nil
 	default:
-		return fmt.Errorf(`value "%s" is not one of "GPU_1xA10", "GPU_1xH100", "GPU_8xB300", "GPU_8xH100"`, v)
+		return fmt.Errorf(`value "%s" is not one of "GPU_1xA10", "GPU_1xH100", "GPU_1xRTX6000", "GPU_8xB300", "GPU_8xH100"`, v)
 	}
 }
 
@@ -1150,6 +1152,7 @@ func (f *ComputeSpecAcceleratorType) Values() []ComputeSpecAcceleratorType {
 	return []ComputeSpecAcceleratorType{
 		ComputeSpecAcceleratorTypeGpu1xA10,
 		ComputeSpecAcceleratorTypeGpu1xH100,
+		ComputeSpecAcceleratorTypeGpu1xRtx6000,
 		ComputeSpecAcceleratorTypeGpu8xB300,
 		ComputeSpecAcceleratorTypeGpu8xH100,
 	}
