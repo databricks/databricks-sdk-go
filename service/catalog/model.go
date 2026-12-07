@@ -1169,6 +1169,8 @@ const ConnectionTypeConfluence ConnectionType = `CONFLUENCE`
 
 const ConnectionTypeDatabricks ConnectionType = `DATABRICKS`
 
+const ConnectionTypeDbtPlatform ConnectionType = `DBT_PLATFORM`
+
 const ConnectionTypeDynamics365 ConnectionType = `DYNAMICS365`
 
 const ConnectionTypeGa4RawData ConnectionType = `GA4_RAW_DATA`
@@ -1235,11 +1237,11 @@ func (f *ConnectionType) String() string {
 // Set raw string value and validate it against allowed values
 func (f *ConnectionType) Set(v string) error {
 	switch v {
-	case `AWS_SECRETS_MANAGER`, `AZURE_KEY_VAULT`, `BIGQUERY`, `CONFLUENCE`, `DATABRICKS`, `DYNAMICS365`, `GA4_RAW_DATA`, `GITHUB`, `GLUE`, `GOOGLE_ADS`, `HIVE_METASTORE`, `HTTP`, `HUBSPOT`, `JDBC`, `META_MARKETING`, `MYSQL`, `NETSUITE`, `ORACLE`, `OUTLOOK`, `POSTGRESQL`, `POWER_BI`, `REDSHIFT`, `SALESFORCE`, `SALESFORCE_DATA_CLOUD`, `SERVICENOW`, `SMARTSHEET`, `SNOWFLAKE`, `SQLDW`, `SQLSERVER`, `TERADATA`, `TIKTOK_ADS`, `UNKNOWN_CONNECTION_TYPE`, `WORKDAY_RAAS`, `ZENDESK`:
+	case `AWS_SECRETS_MANAGER`, `AZURE_KEY_VAULT`, `BIGQUERY`, `CONFLUENCE`, `DATABRICKS`, `DBT_PLATFORM`, `DYNAMICS365`, `GA4_RAW_DATA`, `GITHUB`, `GLUE`, `GOOGLE_ADS`, `HIVE_METASTORE`, `HTTP`, `HUBSPOT`, `JDBC`, `META_MARKETING`, `MYSQL`, `NETSUITE`, `ORACLE`, `OUTLOOK`, `POSTGRESQL`, `POWER_BI`, `REDSHIFT`, `SALESFORCE`, `SALESFORCE_DATA_CLOUD`, `SERVICENOW`, `SMARTSHEET`, `SNOWFLAKE`, `SQLDW`, `SQLSERVER`, `TERADATA`, `TIKTOK_ADS`, `UNKNOWN_CONNECTION_TYPE`, `WORKDAY_RAAS`, `ZENDESK`:
 		*f = ConnectionType(v)
 		return nil
 	default:
-		return fmt.Errorf(`value "%s" is not one of "AWS_SECRETS_MANAGER", "AZURE_KEY_VAULT", "BIGQUERY", "CONFLUENCE", "DATABRICKS", "DYNAMICS365", "GA4_RAW_DATA", "GITHUB", "GLUE", "GOOGLE_ADS", "HIVE_METASTORE", "HTTP", "HUBSPOT", "JDBC", "META_MARKETING", "MYSQL", "NETSUITE", "ORACLE", "OUTLOOK", "POSTGRESQL", "POWER_BI", "REDSHIFT", "SALESFORCE", "SALESFORCE_DATA_CLOUD", "SERVICENOW", "SMARTSHEET", "SNOWFLAKE", "SQLDW", "SQLSERVER", "TERADATA", "TIKTOK_ADS", "UNKNOWN_CONNECTION_TYPE", "WORKDAY_RAAS", "ZENDESK"`, v)
+		return fmt.Errorf(`value "%s" is not one of "AWS_SECRETS_MANAGER", "AZURE_KEY_VAULT", "BIGQUERY", "CONFLUENCE", "DATABRICKS", "DBT_PLATFORM", "DYNAMICS365", "GA4_RAW_DATA", "GITHUB", "GLUE", "GOOGLE_ADS", "HIVE_METASTORE", "HTTP", "HUBSPOT", "JDBC", "META_MARKETING", "MYSQL", "NETSUITE", "ORACLE", "OUTLOOK", "POSTGRESQL", "POWER_BI", "REDSHIFT", "SALESFORCE", "SALESFORCE_DATA_CLOUD", "SERVICENOW", "SMARTSHEET", "SNOWFLAKE", "SQLDW", "SQLSERVER", "TERADATA", "TIKTOK_ADS", "UNKNOWN_CONNECTION_TYPE", "WORKDAY_RAAS", "ZENDESK"`, v)
 	}
 }
 
@@ -1253,6 +1255,7 @@ func (f *ConnectionType) Values() []ConnectionType {
 		ConnectionTypeBigquery,
 		ConnectionTypeConfluence,
 		ConnectionTypeDatabricks,
+		ConnectionTypeDbtPlatform,
 		ConnectionTypeDynamics365,
 		ConnectionTypeGa4RawData,
 		ConnectionTypeGithub,
@@ -2115,6 +2118,23 @@ type CreateSchema struct {
 	Name string `json:"name"`
 	// A map of key-value properties attached to the securable.
 	Properties map[string]string `json:"properties,omitempty"`
+	// Secret storage for a schema directly under a catalog. Create returns the
+	// resolved storage, defaulting to managed when omitted. Nested schemas
+	// reject this setting and omit it on Create. A full GetSchema returns the
+	// external binding or a recorded explicit MANAGED selection. It omits an
+	// implicit managed default.
+	//
+	// On update, omitting this field preserves the binding. An empty object or
+	// STORAGE_TYPE_UNSPECIFIED without a connection name resets storage to the
+	// managed default. To request managed storage explicitly, set storage_type
+	// to STORAGE_TYPE_MANAGED. Switching from managed to external checks that
+	// the schema's secret store is empty. After switching between external
+	// connections, earlier imports can remain visible until reconciliation.
+	// Switching to managed hides imported Unity Catalog entries. Reads can
+	// remove those entries, and remaining entries can prevent switching back.
+	// Reimport creates new entries with new IDs, so direct grants must be
+	// reapplied. Values remain in the external secret manager.
+	SecretStorage *SchemaInfoSchemaSecretStorage `json:"secret_storage,omitempty"`
 	// Managed tables and volumes in the schema are stored under this storage
 	// root URL. The path must be inside an external location on which the
 	// caller has the CREATE MANAGED STORAGE privilege. If omitted, managed data
@@ -2200,8 +2220,11 @@ func (s CreateStorageCredential) MarshalJSON() ([]byte, error) {
 }
 
 type CreateTableConstraint struct {
+	// The constraint to create. Set either `primary_key_constraint` or
+	// `foreign_key_constraint`.
 	Constraint TableConstraint `json:"constraint"`
-	// The full name of the table referenced by the constraint.
+	// The full name of the table to declare the constraint on, in the form
+	// `catalog.schema.table`.
 	FullNameArg string `json:"full_name_arg"`
 }
 
@@ -2768,7 +2791,9 @@ func (s DeleteCredentialRequest) MarshalJSON() ([]byte, error) {
 type DeleteEntityTagAssignmentRequest struct {
 	// The fully qualified name of the entity to which the tag is assigned
 	EntityName string `json:"-" url:"-"`
-	// The type of the entity to which the tag is assigned.
+	// The type of the entity to which the tag is assigned. Canonical values are
+	// plural, kebab-case strings, e.g. "catalogs", "schemas", "tables",
+	// "volumes", "model-versions", "model-services", "mcp-services".
 	EntityType string `json:"-" url:"-"`
 	// Required. The key of the tag to delete
 	TagKey string `json:"-" url:"-"`
@@ -3103,7 +3128,8 @@ type DeleteTableConstraintRequest struct {
 	Cascade bool `json:"-" url:"cascade"`
 	// The name of the constraint to delete.
 	ConstraintName string `json:"-" url:"constraint_name"`
-	// Full name of the table referenced by the constraint.
+	// The full name of the table that the constraint is declared on, in the
+	// form `catalog.schema.table`.
 	FullName string `json:"-" url:"-"`
 }
 
@@ -3491,7 +3517,9 @@ func (s EncryptionSettings) MarshalJSON() ([]byte, error) {
 type EntityTagAssignment struct {
 	// The fully qualified name of the entity to which the tag is assigned
 	EntityName string `json:"entity_name"`
-	// The type of the entity to which the tag is assigned.
+	// The type of the entity to which the tag is assigned. Canonical values are
+	// plural, kebab-case strings, e.g. "catalogs", "schemas", "tables",
+	// "volumes", "model-versions", "model-services", "mcp-services".
 	EntityType string `json:"entity_type"`
 	// The source type of the tag assignment, e.g., user-assigned or
 	// system-assigned
@@ -3990,15 +4018,20 @@ func (s *FinalizeSkillRequest) UnmarshalJSON(b []byte) error {
 }
 
 type ForeignKeyConstraint struct {
-	// Column names for this constraint.
+	// The names of the columns in this table that reference the parent table.
 	ChildColumns []string `json:"child_columns"`
 	// The name of the constraint.
 	Name string `json:"name"`
-	// Column names for this constraint.
+	// The names of the referenced columns in the parent table, matched by
+	// position to `child_columns`. Each parent column must have the same type
+	// as its child column.
 	ParentColumns []string `json:"parent_columns"`
-	// The full name of the parent constraint.
+	// The full name of the parent table that the foreign key references, in the
+	// form `catalog.schema.table`.
 	ParentTable string `json:"parent_table"`
-	// True if the constraint is RELY, false or unset if NORELY.
+	// True if the constraint is RELY, false or unset if NORELY. With RELY, the
+	// query optimizer can assume that the constraint holds and use it to
+	// rewrite queries.
 	Rely bool `json:"rely,omitempty"`
 
 	ForceSendFields []string `json:"-" url:"-"`
@@ -4849,7 +4882,9 @@ func (s GetEffectiveRequest) MarshalJSON() ([]byte, error) {
 type GetEntityTagAssignmentRequest struct {
 	// The fully qualified name of the entity to which the tag is assigned
 	EntityName string `json:"-" url:"-"`
-	// The type of the entity to which the tag is assigned.
+	// The type of the entity to which the tag is assigned. Canonical values are
+	// plural, kebab-case strings, e.g. "catalogs", "schemas", "tables",
+	// "volumes", "model-versions", "model-services", "mcp-services".
 	EntityType string `json:"-" url:"-"`
 	// Required. The key of the tag
 	TagKey string `json:"-" url:"-"`
@@ -5665,7 +5700,9 @@ func (s ListEffectivePrivilegeAssignmentsResponse) MarshalJSON() ([]byte, error)
 type ListEntityTagAssignmentsRequest struct {
 	// The fully qualified name of the entity to which the tag is assigned
 	EntityName string `json:"-" url:"-"`
-	// The type of the entity to which the tag is assigned.
+	// The type of the entity to which the tag is assigned. Canonical values are
+	// plural, kebab-case strings, e.g. "catalogs", "schemas", "tables",
+	// "volumes", "model-versions", "model-services", "mcp-services".
 	EntityType string `json:"-" url:"-"`
 	// Optional. Maximum number of tag assignments to return in a single page
 	MaxResults int `json:"-" url:"max_results,omitempty"`
@@ -6964,11 +7001,21 @@ type McpServiceConfigSourceConnection struct {
 	// Resource name of the Unity Catalog connection used to access the MCP
 	// server, in the form `connections/{catalog}.{schema}.{connection}`.
 	Name string `json:"name"`
-	// Options needed to build the U2M authorize request, returned as a flat
-	// map. When set, it includes: `authorization_endpoint` (OAuth authorize
-	// URL), `token_endpoint` (token-exchange URL), `oauth_scope`
-	// (space-separated scopes to request), `client_id` (OAuth client id), and
-	// `oauth_provider` (the OAuth provider).
+	// Read-only, non-secret connection options returned as a flat map. May
+	// include `authorization_endpoint` (OAuth authorize URL), `token_endpoint`
+	// (token-exchange URL), `oauth_scope` (space-separated scopes), `client_id`
+	// (OAuth client ID), and `oauth_provider` (the OAuth provider) for the U2M
+	// authorize request. Enterprise-managed authorization (EMA) also uses these
+	// keys: - `ema_enabled`: saved enablement, as the string `"true"` or
+	// `"false"`. - `aud_tenant`: configured enterprise audience. -
+	// `idp_connection_id`: UUID of the identity provider bound to a live
+	// backing connection. - `idp_connection_name`: current public name of that
+	// IdP; omitted if the IdP is deleted or its name cannot be resolved, even
+	// when its UUID remains. - `ema_supported`: `"true"` when a non-browse
+	// GetMcpService reports EMA as available; omitted from other responses and
+	// when EMA is unavailable. Unset or inapplicable keys are omitted.
+	// Configure EMA through the UC Connection API; these options are read-only
+	// on MCP services.
 	Options map[string]string `json:"options,omitempty"`
 
 	ForceSendFields []string `json:"-" url:"-"`
@@ -9115,8 +9162,14 @@ type PolicyInfo struct {
 	// Full name of the securable on which the policy is defined. Required on
 	// create.
 	OnSecurableFullname string `json:"on_securable_fullname,omitempty"`
-	// Type of the securable on which the policy is defined. Only `CATALOG`,
-	// `SCHEMA` and `TABLE` are supported at this moment. Required on create.
+	// Type of the securable on which the policy is defined. Supported types
+	// depend on `policy_type`: - Row filter and column mask policies support
+	// `METASTORE`, `CATALOG`, `SCHEMA` and `TABLE`. - Grant and deny policies
+	// support `METASTORE`, `CATALOG`, `SCHEMA`, `MODEL`, `MODEL_SERVICE`,
+	// `MODEL_PROVIDER_SERVICE`, `MCP_SERVICE`, `AGENT_SERVICE` and `SKILL`. -
+	// Service policies support `METASTORE`, `CATALOG`, `SCHEMA`,
+	// `MODEL_SERVICE`, `MODEL_PROVIDER_SERVICE` and `MCP_SERVICE`. Required on
+	// create.
 	OnSecurableType SecurableType `json:"on_securable_type,omitempty"`
 	// Type of the policy. Required on create.
 	PolicyType PolicyType `json:"policy_type"`
@@ -9199,13 +9252,19 @@ func (f *PolicyType) Type() string {
 }
 
 type PrimaryKeyConstraint struct {
-	// Column names for this constraint.
+	// The names of the primary key columns, in key order. Each column must
+	// exist in the table and must not be nullable.
 	ChildColumns []string `json:"child_columns"`
 	// The name of the constraint.
 	Name string `json:"name"`
-	// True if the constraint is RELY, false or unset if NORELY.
+	// True if the constraint is RELY, false or unset if NORELY. With RELY, the
+	// query optimizer can assume that the constraint holds and use it to
+	// rewrite queries.
 	Rely bool `json:"rely,omitempty"`
-	// Column names that represent a timeseries.
+	// The primary key column that orders the rows as a time series, as declared
+	// with the `TIMESERIES` keyword in SQL. At most one column is allowed. It
+	// must be one of `child_columns` and have type `BIGINT`, `DATE`,
+	// `TIMESTAMP` or `STRING`.
 	TimeseriesColumns []string `json:"timeseries_columns,omitempty"`
 
 	ForceSendFields []string `json:"-" url:"-"`
@@ -9921,6 +9980,23 @@ type SchemaInfo struct {
 	// The unique identifier (UUID) that the server assigns to the schema when
 	// it is created.
 	SchemaId string `json:"schema_id,omitempty"`
+	// Secret storage for a schema directly under a catalog. Create returns the
+	// resolved storage, defaulting to managed when omitted. Nested schemas
+	// reject this setting and omit it on Create. A full GetSchema returns the
+	// external binding or a recorded explicit MANAGED selection. It omits an
+	// implicit managed default.
+	//
+	// On update, omitting this field preserves the binding. An empty object or
+	// STORAGE_TYPE_UNSPECIFIED without a connection name resets storage to the
+	// managed default. To request managed storage explicitly, set storage_type
+	// to STORAGE_TYPE_MANAGED. Switching from managed to external checks that
+	// the schema's secret store is empty. After switching between external
+	// connections, earlier imports can remain visible until reconciliation.
+	// Switching to managed hides imported Unity Catalog entries. Reads can
+	// remove those entries, and remaining entries can prevent switching back.
+	// Reimport creates new entries with new IDs, so direct grants must be
+	// reapplied. Values remain in the external secret manager.
+	SecretStorage *SchemaInfoSchemaSecretStorage `json:"secret_storage,omitempty"`
 	// The server derives this full storage location URL for managed tables and
 	// volumes within the schema from storage_root and the schema ID. It is
 	// absent when the schema has no storage root of its own.
@@ -9947,6 +10023,66 @@ func (s *SchemaInfo) UnmarshalJSON(b []byte) error {
 
 func (s SchemaInfo) MarshalJSON() ([]byte, error) {
 	return marshal.Marshal(s)
+}
+
+// Configures how secrets in a schema are stored.
+type SchemaInfoSchemaSecretStorage struct {
+	// To bind external storage, set storage_type to STORAGE_TYPE_EXTERNAL and
+	// supply the secret-manager connection name. Omit the name for managed
+	// storage. Reads return the connection's current name when available.
+	// Updates resolve a supplied name at update time.
+	ConnectionName string `json:"connection_name,omitempty"`
+	// Whether secrets are managed by Databricks or imported from an external
+	// secret manager.
+	StorageType SchemaInfoSchemaSecretStorageStorageType `json:"storage_type,omitempty"`
+
+	ForceSendFields []string `json:"-" url:"-"`
+}
+
+func (s *SchemaInfoSchemaSecretStorage) UnmarshalJSON(b []byte) error {
+	return marshal.Unmarshal(b, s)
+}
+
+func (s SchemaInfoSchemaSecretStorage) MarshalJSON() ([]byte, error) {
+	return marshal.Marshal(s)
+}
+
+// Identifies where the schema's secrets are stored.
+type SchemaInfoSchemaSecretStorageStorageType string
+
+const SchemaInfoSchemaSecretStorageStorageTypeStorageTypeExternal SchemaInfoSchemaSecretStorageStorageType = `STORAGE_TYPE_EXTERNAL`
+
+const SchemaInfoSchemaSecretStorageStorageTypeStorageTypeManaged SchemaInfoSchemaSecretStorageStorageType = `STORAGE_TYPE_MANAGED`
+
+// String representation for [fmt.Print]
+func (f *SchemaInfoSchemaSecretStorageStorageType) String() string {
+	return string(*f)
+}
+
+// Set raw string value and validate it against allowed values
+func (f *SchemaInfoSchemaSecretStorageStorageType) Set(v string) error {
+	switch v {
+	case `STORAGE_TYPE_EXTERNAL`, `STORAGE_TYPE_MANAGED`:
+		*f = SchemaInfoSchemaSecretStorageStorageType(v)
+		return nil
+	default:
+		return fmt.Errorf(`value "%s" is not one of "STORAGE_TYPE_EXTERNAL", "STORAGE_TYPE_MANAGED"`, v)
+	}
+}
+
+// Values returns all possible values for SchemaInfoSchemaSecretStorageStorageType.
+//
+// There is no guarantee on the order of the values in the slice.
+func (f *SchemaInfoSchemaSecretStorageStorageType) Values() []SchemaInfoSchemaSecretStorageStorageType {
+	return []SchemaInfoSchemaSecretStorageStorageType{
+		SchemaInfoSchemaSecretStorageStorageTypeStorageTypeExternal,
+		SchemaInfoSchemaSecretStorageStorageTypeStorageTypeManaged,
+	}
+}
+
+// Type always returns SchemaInfoSchemaSecretStorageStorageType to satisfy [pflag.Value] interface
+func (f *SchemaInfoSchemaSecretStorageStorageType) Type() string {
+	return "SchemaInfoSchemaSecretStorageStorageType"
 }
 
 // A secret stored in Unity Catalog. Secrets are three-level namespace objects
@@ -10399,11 +10535,20 @@ func (f *SecurableType) Type() string {
 type ServiceOptions struct {
 	// A Databricks-provided policy.
 	Builtin *ServiceOptionsBuiltin `json:"builtin,omitempty"`
-	// Conversation history supplied to the policy evaluator. Supported only for
-	// policies on model services and model provider services, and requires the
-	// PRE_CALL phase unless the policy is external. Not supported for
-	// sensitive-data or HALLUCINATION policies. If unset, the entire
-	// conversation is supplied.
+	// Conversation history made available to the policy evaluator. Supported
+	// only for policies on model services and model provider services, and
+	// requires the PRE_CALL phase unless the policy is external. Not supported
+	// for sensitive-data or HALLUCINATION policies.
+	//
+	// How the window applies depends on the policy: - LLM judges (built-in and
+	// custom) evaluate the windowed conversation in PRE_CALL. In POST_CALL they
+	// evaluate only the response. - External policies receive the model request
+	// trimmed to the window, in both phases. - SQL and Python functions receive
+	// the windowed conversation in `event.context.conversation`, in both
+	// phases. The rest of `event` is not trimmed.
+	//
+	// If unset, the entire conversation is made available, the same as an empty
+	// window.
 	ConversationWindow *ServiceOptionsConversationWindow `json:"conversation_window,omitempty"`
 	// A user-defined policy, such as a Unity Catalog function or an LLM judge
 	// with your prompt.
@@ -10412,10 +10557,11 @@ type ServiceOptions struct {
 	External *ServiceOptionsExternal `json:"external,omitempty"`
 	// Whether policy outcomes are enforced or only recorded.
 	Mode ServiceOptionsMode `json:"mode"`
-	// Invocation phases in which the policy runs. SQL and Python function
-	// policies must specify both PRE_CALL and POST_CALL; the function
-	// distinguishes them with `event.type`.
-	Phases []ServiceOptionsExecutionPhase `json:"phases"`
+	// Invocation phases in which the policy runs. Required for every policy
+	// except SQL and Python function policies, which always run in both
+	// PRE_CALL and POST_CALL and distinguish them with `event.type`; for those,
+	// leave it unset or specify both.
+	Phases []ServiceOptionsExecutionPhase `json:"phases,omitempty"`
 	// Order in which policies that apply to the same invocation run, from 1 to
 	// 100. Lower ranks run first on the request and last on the response. If
 	// unset, the policy runs after all ranked policies on the request and
@@ -11234,12 +11380,15 @@ func (f *SystemType) Type() string {
 
 // A table constraint, as defined by *one* of the following fields being set:
 // __primary_key_constraint__, __foreign_key_constraint__,
-// __named_table_constraint__.
+// __named_table_constraint__. Constraints are informational: Databricks stores
+// them as table metadata and does not enforce them on the data. A constraint
+// name must be unique among the constraints in the table's schema.
 type TableConstraint struct {
+	// A foreign key constraint that references a key of a parent table.
 	ForeignKeyConstraint *ForeignKeyConstraint `json:"foreign_key_constraint,omitempty"`
-
+	// A constraint that is identified only by its name.
 	NamedTableConstraint *NamedTableConstraint `json:"named_table_constraint,omitempty"`
-
+	// A primary key constraint. A table can have at most one primary key.
 	PrimaryKeyConstraint *PrimaryKeyConstraint `json:"primary_key_constraint,omitempty"`
 }
 
@@ -11884,7 +12033,9 @@ func (s UpdateCredentialRequest) MarshalJSON() ([]byte, error) {
 type UpdateEntityTagAssignmentRequest struct {
 	// The fully qualified name of the entity to which the tag is assigned
 	EntityName string `json:"-" url:"-"`
-	// The type of the entity to which the tag is assigned.
+	// The type of the entity to which the tag is assigned. Canonical values are
+	// plural, kebab-case strings, e.g. "catalogs", "schemas", "tables",
+	// "volumes", "model-versions", "model-services", "mcp-services".
 	EntityType string `json:"-" url:"-"`
 
 	TagAssignment EntityTagAssignment `json:"tag_assignment"`
@@ -12129,13 +12280,13 @@ type UpdateModelProviderServiceRequest struct {
 	// Fields to update. Use `config` to replace the configuration's supported
 	// fields. The replacement must include every required field. Omitted
 	// optional fields in the published schema are cleared, except for the
-	// authentication binding described below. To preserve sibling fields, use
-	// granular paths: `comment`; `config.provider` to replace the active
-	// provider-specific value (for example, `config.openai`; the mask path
-	// remains `config.provider`); `config.allow_all_targets`, `config.targets`,
-	// `config.forward_headers`, `config.forward_query_parameters`,
-	// `config.forward_unmanaged_paths`, `config.rate_limits`,
-	// `config.pricing.default_discount_basis_points`, or
+	// authentication binding behavior described below. To preserve sibling
+	// fields, use granular paths: `comment`; `config.provider` to replace the
+	// active provider-specific value (for example, `config.openai`; the mask
+	// path remains `config.provider`); `config.allow_all_targets`,
+	// `config.targets`, `config.forward_headers`,
+	// `config.forward_query_parameters`, `config.forward_unmanaged_paths`,
+	// `config.rate_limits`, `config.pricing.default_discount_basis_points`, or
 	// `config.inference_table`. For a pricing update, an explicitly empty
 	// `pricing` object clears the discount but retains the object; omitting
 	// `pricing` clears it. `config.pricing` is not a supported mask path. The
@@ -12473,6 +12624,23 @@ type UpdateSchema struct {
 	Owner string `json:"owner,omitempty"`
 	// A map of key-value properties attached to the securable.
 	Properties map[string]string `json:"properties,omitempty"`
+	// Secret storage for a schema directly under a catalog. Create returns the
+	// resolved storage, defaulting to managed when omitted. Nested schemas
+	// reject this setting and omit it on Create. A full GetSchema returns the
+	// external binding or a recorded explicit MANAGED selection. It omits an
+	// implicit managed default.
+	//
+	// On update, omitting this field preserves the binding. An empty object or
+	// STORAGE_TYPE_UNSPECIFIED without a connection name resets storage to the
+	// managed default. To request managed storage explicitly, set storage_type
+	// to STORAGE_TYPE_MANAGED. Switching from managed to external checks that
+	// the schema's secret store is empty. After switching between external
+	// connections, earlier imports can remain visible until reconciliation.
+	// Switching to managed hides imported Unity Catalog entries. Reads can
+	// remove those entries, and remaining entries can prevent switching back.
+	// Reimport creates new entries with new IDs, so direct grants must be
+	// reapplied. Values remain in the external secret manager.
+	SecretStorage *SchemaInfoSchemaSecretStorage `json:"secret_storage,omitempty"`
 
 	ForceSendFields []string `json:"-" url:"-"`
 }

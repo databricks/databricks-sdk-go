@@ -224,10 +224,10 @@ type AppDeployment struct {
 	// deployment hit the per-deployment findings cap. Non-zero means the listed
 	// findings are incomplete.
 	ScanOmittedFindingsCount int `json:"scan_omitted_findings_count,omitempty"`
-	// The security scan outcome for this deployment. UNSPECIFIED means no scan
-	// result has been recorded: the scan may still be in flight, or it ended
-	// without recording one, so don't wait indefinitely for it to change. The
-	// other values are terminal.
+	// The security scan outcome for this deployment. Unset means no scan result
+	// has been recorded: the scan may still be in flight, or it ended without
+	// recording one, so don't wait indefinitely for it to change. The other
+	// values are terminal.
 	ScanStatus AppDeploymentScanStatus `json:"scan_status,omitempty"`
 	// The workspace file system path of the source code used to create the app
 	// deployment. This is different from
@@ -328,9 +328,11 @@ type AppDeploymentScanFinding struct {
 	Name string `json:"name"`
 	// The scanner rule that produced the finding.
 	RuleId string `json:"rule_id,omitempty"`
-	// The scanner that produced the finding.
+	// The scanner that produced the finding. Unset when the scanner is not
+	// recognized.
 	ScannerType ScanFindingScannerType `json:"scanner_type,omitempty"`
-	// The severity reported by the scanner.
+	// The severity reported by the scanner. Unset when the scanner did not
+	// report a recognized severity.
 	Severity ScanFindingSeverity `json:"severity,omitempty"`
 	// The triage status of the finding. This is the only client-writable field;
 	// set it to resolve or ignore a finding.

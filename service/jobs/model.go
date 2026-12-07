@@ -1095,6 +1095,12 @@ type ComputeSpec struct {
 	// For example, `GPU_8xH100` with `accelerator_count: 16` allocates 2 nodes
 	// (8 GPUs per node).
 	AcceleratorCount int `json:"accelerator_count"`
+	// ID of the GPU Pool to use for this deployment. The pool must be
+	// accessible in the workspace and support the requested accelerator type.
+	// An invalid or inaccessible pool is rejected and the workload will not
+	// fall back to on-demand capacity. When omitted, the workspace's default
+	// capacity selection applies.
+	AcceleratorPoolId string `json:"accelerator_pool_id,omitempty"`
 	// Hardware accelerator type (for example, `GPU_1xA10` or `GPU_8xH100`). The
 	// number of accelerators per node is encoded in the enum value —
 	// `GPU_8xH100` means 8 H100 GPUs per node.
@@ -5935,7 +5941,8 @@ type RunTask struct {
 	// Task type for dbt cloud, deprecated in favor of the new name
 	// dbt_platform_task
 	DbtCloudTask *DbtCloudTask `json:"dbt_cloud_task,omitempty"`
-
+	// The task triggers a dbt platform job when the `dbt_platform_task` field
+	// is present.
 	DbtPlatformTask *DbtPlatformTask `json:"dbt_platform_task,omitempty"`
 	// The task runs one or more dbt commands when the `dbt_task` field is
 	// present. The dbt task requires both Databricks SQL and the ability to use
@@ -6381,6 +6388,10 @@ func (f *SqlAlertState) Type() string {
 }
 
 type SqlConditionConfiguration struct {
+	// A SQL file to evaluate as the trigger condition. The file is read at
+	// every evaluation, as the job's run-as identity, and must contain exactly
+	// one SQL statement. Exactly one of `sql_query_id` or `file` must be set.
+	File *SqlConditionFile `json:"file,omitempty"`
 	// The ID of the SQL query to evaluate as the trigger condition. Exactly one
 	// of `sql_query_id` or `file` must be set.
 	SqlQueryId string `json:"sql_query_id,omitempty"`
@@ -6404,6 +6415,24 @@ func (s *SqlConditionConfiguration) UnmarshalJSON(b []byte) error {
 
 func (s SqlConditionConfiguration) MarshalJSON() ([]byte, error) {
 	return marshal.Marshal(s)
+}
+
+// A SQL file used as a trigger condition.
+type SqlConditionFile struct {
+	// Absolute path of the SQL file in the workspace, for example
+	// `/Workspace/Users/someone@example.com/conditions/orders_ready.sql`. The
+	// path must start with `/Workspace/`.
+	Path string `json:"path"`
+	// Where the SQL file is stored. Only `WORKSPACE` is supported. When unset,
+	// `WORKSPACE` is used.
+	//
+	// * `WORKSPACE`: SQL file is located in the Databricks workspace. * `GIT`:
+	// Not supported for SQL conditions.
+	Source Source `json:"source,omitempty"`
+}
+
+func (s *SqlConditionFile) UnmarshalJSON(b []byte) error {
+	return marshal.Unmarshal(b, s)
 }
 
 // SQL condition evaluation details captured at the time the run was triggered
@@ -7038,7 +7067,8 @@ type SubmitTask struct {
 	// Task type for dbt cloud, deprecated in favor of the new name
 	// dbt_platform_task
 	DbtCloudTask *DbtCloudTask `json:"dbt_cloud_task,omitempty"`
-
+	// The task triggers a dbt platform job when the `dbt_platform_task` field
+	// is present.
 	DbtPlatformTask *DbtPlatformTask `json:"dbt_platform_task,omitempty"`
 	// The task runs one or more dbt commands when the `dbt_task` field is
 	// present. The dbt task requires both Databricks SQL and the ability to use
@@ -7458,7 +7488,8 @@ type Task struct {
 	// Task type for dbt cloud, deprecated in favor of the new name
 	// dbt_platform_task
 	DbtCloudTask *DbtCloudTask `json:"dbt_cloud_task,omitempty"`
-
+	// The task triggers a dbt platform job when the `dbt_platform_task` field
+	// is present.
 	DbtPlatformTask *DbtPlatformTask `json:"dbt_platform_task,omitempty"`
 	// The task runs one or more dbt commands when the `dbt_task` field is
 	// present. The dbt task requires both Databricks SQL and the ability to use
