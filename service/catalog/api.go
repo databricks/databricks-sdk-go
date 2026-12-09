@@ -2628,7 +2628,7 @@ func NewResourceQuotas(client *client.DatabricksClient) *ResourceQuotasAPI {
 // usage and limits. For more information on resource quotas see the [Unity
 // Catalog documentation].
 //
-// [Unity Catalog documentation]: https://docs.databricks.com/en/data-governance/unity-catalog/index.html#resource-quotas
+// [Unity Catalog documentation]: https://docs.databricks.com/aws/en/resources/manage-resource-quotas
 type ResourceQuotasAPI struct {
 	resourceQuotasImpl
 }

@@ -3689,7 +3689,8 @@ type EventDetails struct {
 	PreviousDiskSize int64 `json:"previous_disk_size,omitempty"`
 	// A termination reason: * On a TERMINATED event, this is the reason of the
 	// termination. * On a RESIZE_COMPLETE event, this indicates the reason that
-	// we failed to acquire some nodes.
+	// we failed to acquire some nodes. * On a RESTARTING event, this is the
+	// reason of a restart initiated by Databricks, if any.
 	Reason *TerminationReason `json:"reason,omitempty"`
 	// The targeted number of vCPUs in the cluster.
 	TargetNumVcpus int `json:"target_num_vcpus,omitempty"`

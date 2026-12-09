@@ -1306,7 +1306,7 @@ type RegisteredModelsService interface {
 //
 // Deprecated: Do not use this interface, it will be removed in a future version of the SDK.
 //
-// [Unity Catalog documentation]: https://docs.databricks.com/en/data-governance/unity-catalog/index.html#resource-quotas
+// [Unity Catalog documentation]: https://docs.databricks.com/aws/en/resources/manage-resource-quotas
 type ResourceQuotasService interface {
 
 	// The GetQuota API returns usage information for a single resource quota,

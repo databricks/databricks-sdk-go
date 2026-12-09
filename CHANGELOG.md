@@ -1,5 +1,14 @@
 # Version changelog
 
+## Release v0.209.0 (2026-12-09)
+
+### API Changes
+* Add `ClientSecretExpireTime` and `PrincipalId` fields for [oauth2.CreateCustomAppIntegrationOutput](https://pkg.go.dev/github.com/databricks/databricks-sdk-go/service/oauth2#CreateCustomAppIntegrationOutput).
+* Add `PrincipalId` field for [oauth2.GetCustomAppIntegrationOutput](https://pkg.go.dev/github.com/databricks/databricks-sdk-go/service/oauth2#GetCustomAppIntegrationOutput).
+* Add `CanEdit` enum value for [jobs.JobPermissionLevel](https://pkg.go.dev/github.com/databricks/databricks-sdk-go/service/jobs#JobPermissionLevel).
+* Add `CanEdit` enum value for [pipelines.PipelinePermissionLevel](https://pkg.go.dev/github.com/databricks/databricks-sdk-go/service/pipelines#PipelinePermissionLevel).
+* [Breaking] Remove `Step` field for [ml.SawtoothWindow](https://pkg.go.dev/github.com/databricks/databricks-sdk-go/service/ml#SawtoothWindow).
+
 ## Release v0.208.0 (2026-12-07)
 
 ### API Changes
