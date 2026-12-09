@@ -3147,6 +3147,8 @@ func (s JobPermission) MarshalJSON() ([]byte, error) {
 // Permission level
 type JobPermissionLevel string
 
+const JobPermissionLevelCanEdit JobPermissionLevel = `CAN_EDIT`
+
 const JobPermissionLevelCanManage JobPermissionLevel = `CAN_MANAGE`
 
 const JobPermissionLevelCanManageRun JobPermissionLevel = `CAN_MANAGE_RUN`
@@ -3163,11 +3165,11 @@ func (f *JobPermissionLevel) String() string {
 // Set raw string value and validate it against allowed values
 func (f *JobPermissionLevel) Set(v string) error {
 	switch v {
-	case `CAN_MANAGE`, `CAN_MANAGE_RUN`, `CAN_VIEW`, `IS_OWNER`:
+	case `CAN_EDIT`, `CAN_MANAGE`, `CAN_MANAGE_RUN`, `CAN_VIEW`, `IS_OWNER`:
 		*f = JobPermissionLevel(v)
 		return nil
 	default:
-		return fmt.Errorf(`value "%s" is not one of "CAN_MANAGE", "CAN_MANAGE_RUN", "CAN_VIEW", "IS_OWNER"`, v)
+		return fmt.Errorf(`value "%s" is not one of "CAN_EDIT", "CAN_MANAGE", "CAN_MANAGE_RUN", "CAN_VIEW", "IS_OWNER"`, v)
 	}
 }
 
@@ -3176,6 +3178,7 @@ func (f *JobPermissionLevel) Set(v string) error {
 // There is no guarantee on the order of the values in the slice.
 func (f *JobPermissionLevel) Values() []JobPermissionLevel {
 	return []JobPermissionLevel{
+		JobPermissionLevelCanEdit,
 		JobPermissionLevelCanManage,
 		JobPermissionLevelCanManageRun,
 		JobPermissionLevelCanView,
