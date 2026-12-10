@@ -263,6 +263,7 @@ experimental/mocks/service/workspace/mock_git_credentials_interface.go linguist-
 experimental/mocks/service/workspace/mock_repos_interface.go linguist-generated=true
 experimental/mocks/service/workspace/mock_secrets_interface.go linguist-generated=true
 experimental/mocks/service/workspace/mock_workspace_interface.go linguist-generated=true
+experimental/mocks/service/workspacefilesv2/mock_workspace_files_v2_interface.go linguist-generated=true
 internal/generatedtests/http_call_test.go linguist-generated=true
 internal/generatedtests/idempotency_call_test.go linguist-generated=true
 internal/generatedtests/json_marshall_test.go linguist-generated=true
@@ -464,4 +465,8 @@ service/workspace/api.go linguist-generated=true
 service/workspace/impl.go linguist-generated=true
 service/workspace/interface.go linguist-generated=true
 service/workspace/model.go linguist-generated=true
+service/workspacefilesv2/api.go linguist-generated=true
+service/workspacefilesv2/impl.go linguist-generated=true
+service/workspacefilesv2/interface.go linguist-generated=true
+service/workspacefilesv2/model.go linguist-generated=true
 workspace_client.go linguist-generated=true

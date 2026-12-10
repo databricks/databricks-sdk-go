@@ -107,7 +107,10 @@ type AutoLoader struct {
 	// notifications. Set it to discover new files through the queue. If unset,
 	// new files are discovered through the file events of the source's Unity
 	// Catalog external location when it has them configured, and by directory
-	// listing otherwise. Cannot be changed after creation.
+	// listing otherwise. A datasource that reads content appended to files it
+	// has already ingested uses directory listing when this field is unset,
+	// since appends raise no file events; a set queue is still used. Cannot be
+	// changed after creation.
 	QueueUrl string `json:"queue_url,omitempty"`
 	// Table that stores the raw data before parsers schematize it. Every Auto
 	// Loader datasource writes its raw rows to this table before any parser
@@ -750,6 +753,28 @@ func (s *ExportConfig) UnmarshalJSON(b []byte) error {
 }
 
 func (s ExportConfig) MarshalJSON() ([]byte, error) {
+	return marshal.Marshal(s)
+}
+
+// Timing for a datasource schedule that runs when new files arrive at the
+// datasource's location.
+type FileArrivalSchedule struct {
+	// Minimum time since the trigger last fired before it starts another run,
+	// as a duration string (e.g. `10m`). Must be at least `1m`.
+	MinTimeBetweenTriggers string `json:"min_time_between_triggers"`
+	// How long no new files must arrive before a run starts, as a duration
+	// string (e.g. `5m`). Each new file restarts the wait. Must be at least
+	// `1m` when set; unset means no wait.
+	WaitAfterLastChange string `json:"wait_after_last_change,omitempty"`
+
+	ForceSendFields []string `json:"-" url:"-"`
+}
+
+func (s *FileArrivalSchedule) UnmarshalJSON(b []byte) error {
+	return marshal.Unmarshal(b, s)
+}
+
+func (s FileArrivalSchedule) MarshalJSON() ([]byte, error) {
 	return marshal.Marshal(s)
 }
 
@@ -2042,6 +2067,9 @@ type Schedule struct {
 	CronExpression string `json:"cron_expression,omitempty"`
 	// Whether the job is scheduled to run. Defaults to true.
 	Enabled bool `json:"enabled,omitempty"`
+	// Run when new files arrive at the datasource's location. Only datasource
+	// schedules accept this timing.
+	FileArrival *FileArrivalSchedule `json:"file_arrival,omitempty"`
 
 	ForceSendFields []string `json:"-" url:"-"`
 }

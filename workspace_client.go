@@ -49,6 +49,7 @@ import (
 	"github.com/databricks/databricks-sdk-go/service/tags"
 	"github.com/databricks/databricks-sdk-go/service/vectorsearch"
 	"github.com/databricks/databricks-sdk-go/service/workspace"
+	"github.com/databricks/databricks-sdk-go/service/workspacefilesv2"
 )
 
 type WorkspaceClient struct {
@@ -1473,6 +1474,9 @@ type WorkspaceClient struct {
 	// Manage tag assignments on workspace-scoped objects.
 	WorkspaceEntityTagAssignments tags.WorkspaceEntityTagAssignmentsInterface
 
+	// Lists the objects in a workspace directory, one page at a time.
+	WorkspaceFilesV2 workspacefilesv2.WorkspaceFilesV2Interface
+
 	// These APIs are used to manage identities and the workspace access of
 	// these identities in Databricks.
 	WorkspaceIamV2 iamv2.WorkspaceIamV2Interface
@@ -1689,6 +1693,7 @@ func NewWorkspaceClient(c ...*Config) (*WorkspaceClient, error) {
 		WorkspaceBindings:                   catalog.NewWorkspaceBindings(databricksClient),
 		WorkspaceConf:                       settings.NewWorkspaceConf(databricksClient),
 		WorkspaceEntityTagAssignments:       tags.NewWorkspaceEntityTagAssignments(databricksClient),
+		WorkspaceFilesV2:                    workspacefilesv2.NewWorkspaceFilesV2(databricksClient),
 		WorkspaceIamV2:                      iamv2.NewWorkspaceIamV2(databricksClient),
 		WorkspaceSettingsV2:                 settingsv2.NewWorkspaceSettingsV2(databricksClient),
 		Groups:                              iam.NewGroups(databricksClient),

@@ -7166,6 +7166,18 @@ func (s RunTag) MarshalJSON() ([]byte, error) {
 type SawtoothWindow struct {
 	// Delay is not currently supported for Sawtooth windows.
 	Delay *duration.Duration `json:"delay,omitempty"`
+	// The step in use, resolved when the feature was created. Always populated
+	// on read. Features created before this field existed report their
+	// step_duration, or 24 hours when that is unset.
+	EffectiveStepDuration *duration.Duration `json:"effective_step_duration,omitempty"`
+	// How often the batch-computed part of the window refreshes. The served
+	// window covers between window_duration - step_duration and window_duration
+	// of data. Must be one of 1h, 2h, 3h, 4h, 6h, 8h, 12h or 24h, and
+	// window_duration must be more than twice the step. Defaults to 24h.
+	StepDuration *duration.Duration `json:"step_duration,omitempty"`
+	// How the step is chosen. The value is returned exactly as it was sent at
+	// creation.
+	StepPolicy SawtoothWindowStepPolicy `json:"step_policy,omitempty"`
 	// The duration of the window. Must be positive and span more than twice the
 	// step (two days at the default 24h step) when set, so that both the batch
 	// (N-1 day) and stale-path (N-2 day) partial aggregates are well defined.
@@ -7183,6 +7195,41 @@ func (s *SawtoothWindow) UnmarshalJSON(b []byte) error {
 
 func (s SawtoothWindow) MarshalJSON() ([]byte, error) {
 	return marshal.Marshal(s)
+}
+
+// Controls how the sawtooth window's refresh step is selected.
+type SawtoothWindowStepPolicy string
+
+const SawtoothWindowStepPolicyAuto SawtoothWindowStepPolicy = `AUTO`
+
+// String representation for [fmt.Print]
+func (f *SawtoothWindowStepPolicy) String() string {
+	return string(*f)
+}
+
+// Set raw string value and validate it against allowed values
+func (f *SawtoothWindowStepPolicy) Set(v string) error {
+	switch v {
+	case `AUTO`:
+		*f = SawtoothWindowStepPolicy(v)
+		return nil
+	default:
+		return fmt.Errorf(`value "%s" is not one of "AUTO"`, v)
+	}
+}
+
+// Values returns all possible values for SawtoothWindowStepPolicy.
+//
+// There is no guarantee on the order of the values in the slice.
+func (f *SawtoothWindowStepPolicy) Values() []SawtoothWindowStepPolicy {
+	return []SawtoothWindowStepPolicy{
+		SawtoothWindowStepPolicyAuto,
+	}
+}
+
+// Type always returns SawtoothWindowStepPolicy to satisfy [pflag.Value] interface
+func (f *SawtoothWindowStepPolicy) Type() string {
+	return "SawtoothWindowStepPolicy"
 }
 
 // Scalar data types for request-time field definitions. Only flat (non-nested)

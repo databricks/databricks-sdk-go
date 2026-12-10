@@ -1,5 +1,13 @@
 # Version changelog
 
+## Release v0.210.0 (2026-12-10)
+
+### API Changes
+* Add [workspacefilesv2](https://pkg.go.dev/github.com/databricks/databricks-sdk-go/service/workspacefilesv2) package.
+* Add [w.WorkspaceFilesV2](https://pkg.go.dev/github.com/databricks/databricks-sdk-go/service/workspacefilesv2#WorkspaceFilesV2API) workspace-level service.
+* Add `FileArrival` field for [lakewatch.Schedule](https://pkg.go.dev/github.com/databricks/databricks-sdk-go/service/lakewatch#Schedule).
+* Add `EffectiveStepDuration`, `StepDuration` and `StepPolicy` fields for [ml.SawtoothWindow](https://pkg.go.dev/github.com/databricks/databricks-sdk-go/service/ml#SawtoothWindow).
+
 ## Release v0.209.0 (2026-12-09)
 
 ### API Changes
