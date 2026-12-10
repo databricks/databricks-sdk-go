@@ -553,6 +553,12 @@ func (s ListServicePrincipalFederationPoliciesRequest) MarshalJSON() ([]byte, er
 }
 
 type ListServicePrincipalSecretsRequest struct {
+	// The maximum number of secrets to return in one page of an account-wide
+	// (`-`) listing. Omitted or zero selects the default of 100, and values
+	// above 1000 are reduced to 1000. A negative value is rejected with
+	// INVALID_PARAMETER_VALUE. A page may hold fewer secrets than this, even
+	// none, while more pages remain. A single service principal's listing
+	// ignores it.
 	PageSize int `json:"-" url:"page_size,omitempty"`
 	// An opaque page token which was the `next_page_token` in the response of
 	// the previous request to list the secrets for this service principal.
@@ -562,9 +568,13 @@ type ListServicePrincipalSecretsRequest struct {
 	// principal, it is necessary to continue requesting pages of entries until
 	// the response contains no `next_page_token`. Note that the number of
 	// entries returned must not be used to determine when the listing is
-	// complete.
+	// complete. Pagination applies only when `service_principal` is `-`. A
+	// request for a single service principal rejects a page token.
 	PageToken string `json:"-" url:"page_token,omitempty"`
-	// The service principal ID.
+	// The service principal ID. On the account endpoint, `-` lists the secrets
+	// of every service principal in the account; that form is account-admin
+	// only and returns each secret with service_principal_id set to its owner.
+	// The workspace endpoint does not support `-`.
 	ServicePrincipalId string `json:"-" url:"-"`
 
 	ForceSendFields []string `json:"-" url:"-"`

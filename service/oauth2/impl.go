@@ -474,7 +474,9 @@ func (a *servicePrincipalSecretsImpl) Delete(ctx context.Context, request Delete
 
 // List all secrets associated with the given service principal. This operation
 // only returns information about the secrets themselves and does not include
-// the secret values.
+// the secret values. On the account endpoint, pass `-` as the service principal
+// to list the secrets of every service principal in the account (account admins
+// only). The workspace endpoint does not support `-`.
 func (a *servicePrincipalSecretsImpl) List(ctx context.Context, request ListServicePrincipalSecretsRequest) listing.Iterator[SecretInfo] {
 
 	getNextPage := func(ctx context.Context, req ListServicePrincipalSecretsRequest) (*ListServicePrincipalSecretsResponse, error) {
@@ -501,7 +503,9 @@ func (a *servicePrincipalSecretsImpl) List(ctx context.Context, request ListServ
 
 // List all secrets associated with the given service principal. This operation
 // only returns information about the secrets themselves and does not include
-// the secret values.
+// the secret values. On the account endpoint, pass `-` as the service principal
+// to list the secrets of every service principal in the account (account admins
+// only). The workspace endpoint does not support `-`.
 func (a *servicePrincipalSecretsImpl) ListAll(ctx context.Context, request ListServicePrincipalSecretsRequest) ([]SecretInfo, error) {
 	iterator := a.List(ctx, request)
 	return listing.ToSlice[SecretInfo](ctx, iterator)
@@ -552,7 +556,9 @@ func (a *servicePrincipalSecretsProxyImpl) Delete(ctx context.Context, request D
 
 // List all secrets associated with the given service principal. This operation
 // only returns information about the secrets themselves and does not include
-// the secret values.
+// the secret values. On the account endpoint, pass `-` as the service principal
+// to list the secrets of every service principal in the account (account admins
+// only). The workspace endpoint does not support `-`.
 func (a *servicePrincipalSecretsProxyImpl) List(ctx context.Context, request ListServicePrincipalSecretsRequest) listing.Iterator[SecretInfo] {
 
 	getNextPage := func(ctx context.Context, req ListServicePrincipalSecretsRequest) (*ListServicePrincipalSecretsResponse, error) {
@@ -579,7 +585,9 @@ func (a *servicePrincipalSecretsProxyImpl) List(ctx context.Context, request Lis
 
 // List all secrets associated with the given service principal. This operation
 // only returns information about the secrets themselves and does not include
-// the secret values.
+// the secret values. On the account endpoint, pass `-` as the service principal
+// to list the secrets of every service principal in the account (account admins
+// only). The workspace endpoint does not support `-`.
 func (a *servicePrincipalSecretsProxyImpl) ListAll(ctx context.Context, request ListServicePrincipalSecretsRequest) ([]SecretInfo, error) {
 	iterator := a.List(ctx, request)
 	return listing.ToSlice[SecretInfo](ctx, iterator)
