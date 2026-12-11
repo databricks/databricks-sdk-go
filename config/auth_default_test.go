@@ -100,6 +100,12 @@ func TestBuiltInCredentials_GroupRoleUnsupportedStrategiesDecline(t *testing.T) 
 			},
 		},
 		{
+			strategy: RuntimeCredentials{},
+			cfg: &Config{
+				Host: "https://workspace.cloud.databricks.com",
+			},
+		},
+		{
 			strategy: GoogleCredentials{},
 			cfg: &Config{
 				Host:              "https://workspace.gcp.databricks.com",

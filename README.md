@@ -162,8 +162,9 @@ If you run the [Databricks Terraform Provider](https://registry.terraform.io/pro
 
 1. [Databricks native authentication](#databricks-native-authentication)
 2. [Azure native authentication](#azure-native-authentication)
-3. [Google Cloud Platform native authentication](#google-cloud-platform-native-authentication)
-4. If the SDK is unsuccessful at this point, it returns an authentication error and stops running.
+3. [Databricks Runtime authentication](#databricks-runtime-authentication)
+4. [Google Cloud Platform native authentication](#google-cloud-platform-native-authentication)
+5. If the SDK is unsuccessful at this point, it returns an authentication error and stops running.
 
 Each authentication method requires specific configuration attributes (e.g., `Token` for PAT auth, `AzureClientID` for Azure service principal auth). The SDK automatically detects the cloud provider and skips authentication methods whose required configuration attributes are not present. This means that Azure-specific methods like `azure-cli` are automatically skipped when connecting to an AWS or GCP workspace, and vice versa for GCP-specific methods.
 
@@ -323,6 +324,17 @@ w, err := databricks.NewWorkspaceClient(&databricks.Config{
   AzureClientSecret: askFor("AAD Client Secret:"),
   Credentials:       config.AzureClientSecretCredentials{},
 })
+```
+
+### Databricks Runtime authentication
+
+On Databricks compute, a program started from a notebook, for example from a `%sh` cell or as a subprocess of Python code, authenticates as the user running the notebook, with no configuration (`AuthType: "runtime"` in `*databricks.Config`). This matches the `runtime` auth type of the Databricks SDK for Python.
+
+The SDK reads the credential of the current notebook command from `/Workspace/.proc/self/token`, and the workspace URL from `/Workspace/.proc/self/host`. On serverless compute, where that file names a local proxy, the SDK uses the workspace URL from the proxy's `/.well-known/databricks-config`. It uses this method only when the `DATABRICKS_RUNTIME_VERSION` environment variable is set and the file holds a credential. If `Host` is set to a different workspace, the SDK skips this method, so it never sends the notebook's credential to another workspace.
+
+```go
+// In a Go program started from a notebook cell.
+w, err := databricks.NewWorkspaceClient()
 ```
 
 ### Google Cloud Platform native authentication

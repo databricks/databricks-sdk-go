@@ -116,6 +116,9 @@ func (c *DefaultCredentials) Configure(ctx context.Context, cfg *Config) (creden
 		AzureMsiCredentials{},
 		AzureClientSecretCredentials{},
 		AzureCliCredentials{},
+		// After every strategy that needs explicit configuration or a login,
+		// before the Google strategies, as in the Python SDK.
+		RuntimeCredentials{},
 		// Google strategies.
 		GoogleCredentials{},
 		GoogleDefaultCredentials{},
