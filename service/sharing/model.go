@@ -972,15 +972,16 @@ type PartitionValue struct {
 	// The name of the partition column.
 	Name string `json:"name,omitempty"`
 	// The operator to apply for the value. **EQUAL** matches the partition
-	// value exactly; **LIKE** matches it against a SQL `LIKE` pattern.
+	// value exactly; **LIKE** matches it against a SQL `LIKE` pattern; **IN**
+	// matches any of `in_values`.
 	Op PartitionValueOp `json:"op,omitempty"`
 	// The key of a Delta Sharing recipient's property. For example
-	// "databricks-account-id". When this field is set, field `value` can not be
-	// set.
+	// "databricks-account-id". When this field is set, fields `value` and
+	// `in_values` can not be set.
 	RecipientPropertyKey string `json:"recipient_property_key,omitempty"`
-	// The value of the partition column. When this value is not set, it means
-	// `null` value. When this field is set, field `recipient_property_key` can
-	// not be set.
+	// The value of the partition column. For **EQUAL** and **LIKE**, an unset
+	// value means `null`. When this field is set, fields
+	// `recipient_property_key` and `in_values` can not be set.
 	Value string `json:"value,omitempty"`
 
 	ForceSendFields []string `json:"-" url:"-"`

@@ -324,8 +324,9 @@ type Endpoint struct {
 	// server composes it from `parent` and `endpoint_id` and ignores any value
 	// supplied in the request body.
 	Name string `json:"name,omitempty"`
-	// The client-supplied desired number of replicas for the endpoint, applied
-	// at create/update time. Mutually exclusive with `target_qps`.
+	// Deprecated: use `target_qps` to size the endpoint by query throughput
+	// instead. The client-supplied desired number of replicas for the endpoint,
+	// applied at create/update time. Mutually exclusive with `target_qps`.
 	ReplicaCount int `json:"replica_count,omitempty"`
 	// Scaling information for the endpoint
 	ScalingInfo *EndpointScalingInfo `json:"scaling_info,omitempty"`
@@ -1439,8 +1440,9 @@ type UpdateEndpointRequest struct {
 	Name string `json:"-" url:"-"`
 	// Comma-separated list of `Endpoint` fields to update. The updatable fields
 	// are `budget_policy_id`, `usage_policy_id`, `custom_tags`,
-	// `replica_count`, and `target_qps`. The server rejects nested paths and
-	// unknown fields.
+	// `replica_count`, and `target_qps`. `target_qps` cannot be updated
+	// together with `replica_count` or with `throughput_info` that requests
+	// replicas. The server rejects nested paths and unknown fields.
 	UpdateMask fieldmask.FieldMask `json:"-" url:"update_mask"`
 }
 

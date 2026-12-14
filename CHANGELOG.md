@@ -1,5 +1,24 @@
 # Version changelog
 
+## Release v0.211.0 (2026-12-14)
+
+### Breaking Changes
+* Raise the minimum supported Go version from 1.25 to 1.26. The `experimental/api` package now delegates to `github.com/databricks/sdk-go/core/ops`, which requires Go 1.26.
+
+### API Changes
+* Add `GetMeProxy`, `GetMeTransitiveParentGroupProxy` and `ListMeTransitiveParentGroupsProxy` methods for [w.WorkspaceIamV2](https://pkg.go.dev/github.com/databricks/databricks-sdk-go/service/iamv2#WorkspaceIamV2API) workspace-level service.
+* Add `ListGraphElements` method for [w.Pipelines](https://pkg.go.dev/github.com/databricks/databricks-sdk-go/service/pipelines#PipelinesAPI) workspace-level service.
+* Add `UpdateSyncedTable` method for [w.Postgres](https://pkg.go.dev/github.com/databricks/databricks-sdk-go/service/postgres#PostgresAPI) workspace-level service.
+* Add `Cribl` field for [lakewatch.Envelope](https://pkg.go.dev/github.com/databricks/databricks-sdk-go/service/lakewatch#Envelope).
+* Add `IngestHistoricalData` field for [lakewatch.UnityCatalogConnection](https://pkg.go.dev/github.com/databricks/databricks-sdk-go/service/lakewatch#UnityCatalogConnection).
+* Add `AdobeAnalyticsOptions` field for [pipelines.ConnectorOptions](https://pkg.go.dev/github.com/databricks/databricks-sdk-go/service/pipelines#ConnectorOptions).
+* Add `AdobeAnalytics` enum value for [pipelines.IngestionSourceType](https://pkg.go.dev/github.com/databricks/databricks-sdk-go/service/pipelines#IngestionSourceType).
+* Change `JobId` field for [jobs.JobCompletionTriggerConfigurationMonitoredJob](https://pkg.go.dev/github.com/databricks/databricks-sdk-go/service/jobs#JobCompletionTriggerConfigurationMonitoredJob) to no longer be required.
+* [Breaking] Change `JobId` field for [jobs.JobCompletionTriggerConfigurationMonitoredJob](https://pkg.go.dev/github.com/databricks/databricks-sdk-go/service/jobs#JobCompletionTriggerConfigurationMonitoredJob) to no longer be required.
+* Change `Path` field for [lakewatch.JsonArrayEnvelope](https://pkg.go.dev/github.com/databricks/databricks-sdk-go/service/lakewatch#JsonArrayEnvelope) to no longer be required.
+* [Breaking] Change `Path` field for [lakewatch.JsonArrayEnvelope](https://pkg.go.dev/github.com/databricks/databricks-sdk-go/service/lakewatch#JsonArrayEnvelope) to no longer be required.
+* [Breaking] Remove `Slack` field for [lakewatch.ExportConfig](https://pkg.go.dev/github.com/databricks/databricks-sdk-go/service/lakewatch#ExportConfig).
+
 ## Release v0.210.0 (2026-12-10)
 
 ### API Changes
