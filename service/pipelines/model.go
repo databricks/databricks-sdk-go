@@ -9,6 +9,105 @@ import (
 	"github.com/databricks/databricks-sdk-go/service/compute"
 )
 
+// Adobe Analytics connector options, set in each `custom_report` table object's
+// connector_options.adobe_analytics_options. aggregation_window,
+// sync_start_date and custom_report_options are read per table, not
+// source-wide.
+type AdobeAnalyticsOptions struct {
+	// (Required) Aggregation window selecting the report's leading time
+	// dimension.
+	AggregationWindow AdobeAnalyticsOptionsAdobeAnalyticsAggregationWindow `json:"aggregation_window"`
+	// (Required) Custom report definition. Every Adobe Analytics table is a
+	// custom report built from the report suites, metrics, calculated metrics,
+	// dimensions, and segments specified here.
+	CustomReportOptions AdobeAnalyticsOptionsAdobeAnalyticsCustomReportOptions `json:"custom_report_options"`
+	// (Required) Start date for the initial sync in YYYY-MM-DD format. Must not
+	// be in the future.
+	SyncStartDate string `json:"sync_start_date"`
+}
+
+func (s *AdobeAnalyticsOptions) UnmarshalJSON(b []byte) error {
+	return marshal.Unmarshal(b, s)
+}
+
+// The report's leading time dimension (aggregation grain).
+type AdobeAnalyticsOptionsAdobeAnalyticsAggregationWindow string
+
+const AdobeAnalyticsOptionsAdobeAnalyticsAggregationWindowDay AdobeAnalyticsOptionsAdobeAnalyticsAggregationWindow = `DAY`
+
+const AdobeAnalyticsOptionsAdobeAnalyticsAggregationWindowHour AdobeAnalyticsOptionsAdobeAnalyticsAggregationWindow = `HOUR`
+
+const AdobeAnalyticsOptionsAdobeAnalyticsAggregationWindowMonth AdobeAnalyticsOptionsAdobeAnalyticsAggregationWindow = `MONTH`
+
+const AdobeAnalyticsOptionsAdobeAnalyticsAggregationWindowQuarter AdobeAnalyticsOptionsAdobeAnalyticsAggregationWindow = `QUARTER`
+
+const AdobeAnalyticsOptionsAdobeAnalyticsAggregationWindowWeek AdobeAnalyticsOptionsAdobeAnalyticsAggregationWindow = `WEEK`
+
+const AdobeAnalyticsOptionsAdobeAnalyticsAggregationWindowYear AdobeAnalyticsOptionsAdobeAnalyticsAggregationWindow = `YEAR`
+
+// String representation for [fmt.Print]
+func (f *AdobeAnalyticsOptionsAdobeAnalyticsAggregationWindow) String() string {
+	return string(*f)
+}
+
+// Set raw string value and validate it against allowed values
+func (f *AdobeAnalyticsOptionsAdobeAnalyticsAggregationWindow) Set(v string) error {
+	switch v {
+	case `DAY`, `HOUR`, `MONTH`, `QUARTER`, `WEEK`, `YEAR`:
+		*f = AdobeAnalyticsOptionsAdobeAnalyticsAggregationWindow(v)
+		return nil
+	default:
+		return fmt.Errorf(`value "%s" is not one of "DAY", "HOUR", "MONTH", "QUARTER", "WEEK", "YEAR"`, v)
+	}
+}
+
+// Values returns all possible values for AdobeAnalyticsOptionsAdobeAnalyticsAggregationWindow.
+//
+// There is no guarantee on the order of the values in the slice.
+func (f *AdobeAnalyticsOptionsAdobeAnalyticsAggregationWindow) Values() []AdobeAnalyticsOptionsAdobeAnalyticsAggregationWindow {
+	return []AdobeAnalyticsOptionsAdobeAnalyticsAggregationWindow{
+		AdobeAnalyticsOptionsAdobeAnalyticsAggregationWindowDay,
+		AdobeAnalyticsOptionsAdobeAnalyticsAggregationWindowHour,
+		AdobeAnalyticsOptionsAdobeAnalyticsAggregationWindowMonth,
+		AdobeAnalyticsOptionsAdobeAnalyticsAggregationWindowQuarter,
+		AdobeAnalyticsOptionsAdobeAnalyticsAggregationWindowWeek,
+		AdobeAnalyticsOptionsAdobeAnalyticsAggregationWindowYear,
+	}
+}
+
+// Type always returns AdobeAnalyticsOptionsAdobeAnalyticsAggregationWindow to satisfy [pflag.Value] interface
+func (f *AdobeAnalyticsOptionsAdobeAnalyticsAggregationWindow) Type() string {
+	return "AdobeAnalyticsOptionsAdobeAnalyticsAggregationWindow"
+}
+
+// User-defined custom report for the Adobe Analytics connector. Only supported
+// on table-type objects, since a custom report requires a destination table.
+type AdobeAnalyticsOptionsAdobeAnalyticsCustomReportOptions struct {
+	// (Optional) Calculated metrics to fetch for the report (e.g.
+	// "cm<company_id>_<metric_id>").
+	CalculatedMetrics []string `json:"calculated_metrics,omitempty"`
+	// (Optional) Dimensions to break down the report (e.g.
+	// "variables/mobiledevicetype"). At most five.
+	Dimensions []string `json:"dimensions,omitempty"`
+	// (Required) Whether to run the report against every report suite the
+	// credential can access. When false, include_specific_report_suites must be
+	// set.
+	IncludeAllReportSuites bool `json:"include_all_report_suites"`
+	// (Optional) Report suites to fetch the report against (e.g.
+	// "myreportsuite"). Required when include_all_report_suites is false.
+	IncludeSpecificReportSuites []string `json:"include_specific_report_suites,omitempty"`
+	// (Optional) Metrics to fetch for the report (e.g. "metrics/occurrences").
+	// At least one metric or calculated metric is required.
+	Metrics []string `json:"metrics,omitempty"`
+	// (Optional) Segments to filter the data in the report (e.g.
+	// "s<company_id>_<segment_id>").
+	Segments []string `json:"segments,omitempty"`
+}
+
+func (s *AdobeAnalyticsOptionsAdobeAnalyticsCustomReportOptions) UnmarshalJSON(b []byte) error {
+	return marshal.Unmarshal(b, s)
+}
+
 // Top-level configuration for API Source connectors with arbitrary
 // configuration.
 type ApiSourceConnectorConfig struct {
@@ -305,6 +404,7 @@ func (s ConnectionParameters) MarshalJSON() ([]byte, error) {
 // Wrapper message for source-specific options to support multiple connector
 // types
 type ConnectorOptions struct {
+	AdobeAnalyticsOptions *AdobeAnalyticsOptions `json:"adobe_analytics_options,omitempty"`
 	// Connector-specific options for API Source connectors.
 	ApiSourceConnectorOptions *ApiSourceConnectorOptions `json:"api_source_connector_options,omitempty"`
 
@@ -587,6 +687,77 @@ func (s *DataStagingOptions) UnmarshalJSON(b []byte) error {
 
 func (s DataStagingOptions) MarshalJSON() ([]byte, error) {
 	return marshal.Marshal(s)
+}
+
+// A dataset defined by the pipeline.
+type Dataset struct {
+	// The type of the dataset. TABLE is deprecated and never returned.
+	DatasetType DatasetType `json:"dataset_type,omitempty"`
+	// The flows that write to this dataset.
+	InputFlows []string `json:"input_flows,omitempty"`
+	// Whether the dataset is private to the pipeline, i.e. not published to the
+	// catalog.
+	IsPrivate bool `json:"is_private,omitempty"`
+
+	ForceSendFields []string `json:"-" url:"-"`
+}
+
+func (s *Dataset) UnmarshalJSON(b []byte) error {
+	return marshal.Unmarshal(b, s)
+}
+
+func (s Dataset) MarshalJSON() ([]byte, error) {
+	return marshal.Marshal(s)
+}
+
+// The type of a pipeline dataset.
+type DatasetType string
+
+const DatasetTypeDatasetTypeUnknown DatasetType = `DATASET_TYPE_UNKNOWN`
+
+const DatasetTypeManagedTable DatasetType = `MANAGED_TABLE`
+
+const DatasetTypeMaterializedView DatasetType = `MATERIALIZED_VIEW`
+
+const DatasetTypeStreamingTable DatasetType = `STREAMING_TABLE`
+
+const DatasetTypeTable DatasetType = `TABLE`
+
+const DatasetTypeView DatasetType = `VIEW`
+
+// String representation for [fmt.Print]
+func (f *DatasetType) String() string {
+	return string(*f)
+}
+
+// Set raw string value and validate it against allowed values
+func (f *DatasetType) Set(v string) error {
+	switch v {
+	case `DATASET_TYPE_UNKNOWN`, `MANAGED_TABLE`, `MATERIALIZED_VIEW`, `STREAMING_TABLE`, `TABLE`, `VIEW`:
+		*f = DatasetType(v)
+		return nil
+	default:
+		return fmt.Errorf(`value "%s" is not one of "DATASET_TYPE_UNKNOWN", "MANAGED_TABLE", "MATERIALIZED_VIEW", "STREAMING_TABLE", "TABLE", "VIEW"`, v)
+	}
+}
+
+// Values returns all possible values for DatasetType.
+//
+// There is no guarantee on the order of the values in the slice.
+func (f *DatasetType) Values() []DatasetType {
+	return []DatasetType{
+		DatasetTypeDatasetTypeUnknown,
+		DatasetTypeManagedTable,
+		DatasetTypeMaterializedView,
+		DatasetTypeStreamingTable,
+		DatasetTypeTable,
+		DatasetTypeView,
+	}
+}
+
+// Type always returns DatasetType to satisfy [pflag.Value] interface
+func (f *DatasetType) Type() string {
+	return "DatasetType"
 }
 
 // Days of week in which the window is allowed to happen. If not specified all
@@ -1099,6 +1270,90 @@ func (s *Filters) UnmarshalJSON(b []byte) error {
 	return marshal.Unmarshal(b, s)
 }
 
+// A flow defined by the pipeline.
+type Flow struct {
+	// The type of the flow. INCREMENTAL is deprecated and never returned.
+	FlowType FlowType `json:"flow_type,omitempty"`
+	// The datasets of this pipeline this flow reads. Reads outside the pipeline
+	// are not represented.
+	InputDatasets []string `json:"input_datasets,omitempty"`
+	// The dataset this flow writes.
+	OutputDataset string `json:"output_dataset,omitempty"`
+	// The sink this flow writes.
+	OutputSink string `json:"output_sink,omitempty"`
+
+	ForceSendFields []string `json:"-" url:"-"`
+}
+
+func (s *Flow) UnmarshalJSON(b []byte) error {
+	return marshal.Unmarshal(b, s)
+}
+
+func (s Flow) MarshalJSON() ([]byte, error) {
+	return marshal.Marshal(s)
+}
+
+type FlowType string
+
+const FlowTypeAppend FlowType = `APPEND`
+
+const FlowTypeChange FlowType = `CHANGE`
+
+const FlowTypeComplete FlowType = `COMPLETE`
+
+const FlowTypeIncremental FlowType = `INCREMENTAL`
+
+const FlowTypeMaterializedView FlowType = `MATERIALIZED_VIEW`
+
+const FlowTypeReplaceWhere FlowType = `REPLACE_WHERE`
+
+const FlowTypeSnapshotChange FlowType = `SNAPSHOT_CHANGE`
+
+const FlowTypeUnknown FlowType = `UNKNOWN`
+
+const FlowTypeUpdate FlowType = `UPDATE`
+
+const FlowTypeView FlowType = `VIEW`
+
+// String representation for [fmt.Print]
+func (f *FlowType) String() string {
+	return string(*f)
+}
+
+// Set raw string value and validate it against allowed values
+func (f *FlowType) Set(v string) error {
+	switch v {
+	case `APPEND`, `CHANGE`, `COMPLETE`, `INCREMENTAL`, `MATERIALIZED_VIEW`, `REPLACE_WHERE`, `SNAPSHOT_CHANGE`, `UNKNOWN`, `UPDATE`, `VIEW`:
+		*f = FlowType(v)
+		return nil
+	default:
+		return fmt.Errorf(`value "%s" is not one of "APPEND", "CHANGE", "COMPLETE", "INCREMENTAL", "MATERIALIZED_VIEW", "REPLACE_WHERE", "SNAPSHOT_CHANGE", "UNKNOWN", "UPDATE", "VIEW"`, v)
+	}
+}
+
+// Values returns all possible values for FlowType.
+//
+// There is no guarantee on the order of the values in the slice.
+func (f *FlowType) Values() []FlowType {
+	return []FlowType{
+		FlowTypeAppend,
+		FlowTypeChange,
+		FlowTypeComplete,
+		FlowTypeIncremental,
+		FlowTypeMaterializedView,
+		FlowTypeReplaceWhere,
+		FlowTypeSnapshotChange,
+		FlowTypeUnknown,
+		FlowTypeUpdate,
+		FlowTypeView,
+	}
+}
+
+// Type always returns FlowType to satisfy [pflag.Value] interface
+func (f *FlowType) Type() string {
+	return "FlowType"
+}
+
 type GetPipelinePermissionLevelsRequest struct {
 	// The pipeline for which to get or manage permissions.
 	PipelineId string `json:"-" url:"-"`
@@ -1389,6 +1644,34 @@ func (f *GoogleDriveOptionsGoogleDriveEntityType) Type() string {
 	return "GoogleDriveOptionsGoogleDriveEntityType"
 }
 
+// One element of a pipeline update's graph: a dataset, sink or flow.
+type GraphElement struct {
+	// Set when the element is a dataset defined by the pipeline; see
+	// Dataset.dataset_type.
+	Dataset *Dataset `json:"dataset,omitempty"`
+	// Set when the element is a flow: a query that reads data and writes to one
+	// dataset or sink. Every flow is returned as an element, including the flow
+	// that defines a materialized view or view.
+	Flow *Flow `json:"flow,omitempty"`
+	// Always set. Fully qualified and unquoted, e.g. `main.sales.orders`, when
+	// the pipeline qualifies the element. Unique among elements of the same
+	// kind.
+	Identifier string `json:"identifier,omitempty"`
+	// Set when the element is a sink: an external destination written by the
+	// pipeline, such as a Kafka topic or Delta table.
+	Sink *Sink `json:"sink,omitempty"`
+
+	ForceSendFields []string `json:"-" url:"-"`
+}
+
+func (s *GraphElement) UnmarshalJSON(b []byte) error {
+	return marshal.Unmarshal(b, s)
+}
+
+func (s GraphElement) MarshalJSON() ([]byte, error) {
+	return marshal.Marshal(s)
+}
+
 type IngestionConfig struct {
 	// Select a specific source report.
 	Report *ReportSpec `json:"report,omitempty"`
@@ -1613,6 +1896,8 @@ func (s IngestionPipelineDefinitionWorkdayReportParametersQueryKeyValue) Marshal
 // Type of source system that a managed ingestion pipeline reads from.
 type IngestionSourceType string
 
+const IngestionSourceTypeAdobeAnalytics IngestionSourceType = `ADOBE_ANALYTICS`
+
 const IngestionSourceTypeBigquery IngestionSourceType = `BIGQUERY`
 
 const IngestionSourceTypeConfluence IngestionSourceType = `CONFLUENCE`
@@ -1673,11 +1958,11 @@ func (f *IngestionSourceType) String() string {
 // Set raw string value and validate it against allowed values
 func (f *IngestionSourceType) Set(v string) error {
 	switch v {
-	case `BIGQUERY`, `CONFLUENCE`, `DYNAMICS365`, `FOREIGN_CATALOG`, `GA4_RAW_DATA`, `GOOGLE_ADS`, `GOOGLE_DRIVE`, `JIRA`, `MANAGED_POSTGRESQL`, `META_MARKETING`, `MYSQL`, `NETSUITE`, `ONEDRIVE`, `ORACLE`, `OUTLOOK`, `POSTGRESQL`, `RABBITMQ`, `SALESFORCE`, `SERVICENOW`, `SHAREPOINT`, `SMARTSHEET`, `SQLSERVER`, `TERADATA`, `TIKTOK_ADS`, `WORKDAY_RAAS`, `ZENDESK`:
+	case `ADOBE_ANALYTICS`, `BIGQUERY`, `CONFLUENCE`, `DYNAMICS365`, `FOREIGN_CATALOG`, `GA4_RAW_DATA`, `GOOGLE_ADS`, `GOOGLE_DRIVE`, `JIRA`, `MANAGED_POSTGRESQL`, `META_MARKETING`, `MYSQL`, `NETSUITE`, `ONEDRIVE`, `ORACLE`, `OUTLOOK`, `POSTGRESQL`, `RABBITMQ`, `SALESFORCE`, `SERVICENOW`, `SHAREPOINT`, `SMARTSHEET`, `SQLSERVER`, `TERADATA`, `TIKTOK_ADS`, `WORKDAY_RAAS`, `ZENDESK`:
 		*f = IngestionSourceType(v)
 		return nil
 	default:
-		return fmt.Errorf(`value "%s" is not one of "BIGQUERY", "CONFLUENCE", "DYNAMICS365", "FOREIGN_CATALOG", "GA4_RAW_DATA", "GOOGLE_ADS", "GOOGLE_DRIVE", "JIRA", "MANAGED_POSTGRESQL", "META_MARKETING", "MYSQL", "NETSUITE", "ONEDRIVE", "ORACLE", "OUTLOOK", "POSTGRESQL", "RABBITMQ", "SALESFORCE", "SERVICENOW", "SHAREPOINT", "SMARTSHEET", "SQLSERVER", "TERADATA", "TIKTOK_ADS", "WORKDAY_RAAS", "ZENDESK"`, v)
+		return fmt.Errorf(`value "%s" is not one of "ADOBE_ANALYTICS", "BIGQUERY", "CONFLUENCE", "DYNAMICS365", "FOREIGN_CATALOG", "GA4_RAW_DATA", "GOOGLE_ADS", "GOOGLE_DRIVE", "JIRA", "MANAGED_POSTGRESQL", "META_MARKETING", "MYSQL", "NETSUITE", "ONEDRIVE", "ORACLE", "OUTLOOK", "POSTGRESQL", "RABBITMQ", "SALESFORCE", "SERVICENOW", "SHAREPOINT", "SMARTSHEET", "SQLSERVER", "TERADATA", "TIKTOK_ADS", "WORKDAY_RAAS", "ZENDESK"`, v)
 	}
 }
 
@@ -1686,6 +1971,7 @@ func (f *IngestionSourceType) Set(v string) error {
 // There is no guarantee on the order of the values in the slice.
 func (f *IngestionSourceType) Values() []IngestionSourceType {
 	return []IngestionSourceType{
+		IngestionSourceTypeAdobeAnalytics,
 		IngestionSourceTypeBigquery,
 		IngestionSourceTypeConfluence,
 		IngestionSourceTypeDynamics365,
@@ -1971,6 +2257,49 @@ func (f *LinkedInAdsOptionsLinkedInAdsCustomReportOptionsLinkedInAdsTimeGranular
 // Type always returns LinkedInAdsOptionsLinkedInAdsCustomReportOptionsLinkedInAdsTimeGranularity to satisfy [pflag.Value] interface
 func (f *LinkedInAdsOptionsLinkedInAdsCustomReportOptionsLinkedInAdsTimeGranularity) Type() string {
 	return "LinkedInAdsOptionsLinkedInAdsCustomReportOptionsLinkedInAdsTimeGranularity"
+}
+
+type ListGraphElementsRequest struct {
+	// Maximum number of elements to return in one page. The server picks a
+	// default when unset and caps larger values.
+	PageSize int `json:"-" url:"page_size,omitempty"`
+	// Page token from a previous response's next_page_token. pipeline_id and
+	// update_id must match the request that returned the token.
+	PageToken string `json:"-" url:"page_token,omitempty"`
+	// ID of the pipeline.
+	PipelineId string `json:"-" url:"-"`
+	// ID of the pipeline update. The update must have completed.
+	UpdateId string `json:"-" url:"-"`
+
+	ForceSendFields []string `json:"-" url:"-"`
+}
+
+func (s *ListGraphElementsRequest) UnmarshalJSON(b []byte) error {
+	return marshal.Unmarshal(b, s)
+}
+
+func (s ListGraphElementsRequest) MarshalJSON() ([]byte, error) {
+	return marshal.Marshal(s)
+}
+
+// Response of ListGraphElements.
+type ListGraphElementsResponse struct {
+	// The graph elements. Across the pages of one request, each element is
+	// returned exactly once. An element's inputs can reference elements on any
+	// page.
+	GraphElements []GraphElement `json:"graph_elements,omitempty"`
+	// Token to retrieve the next page of elements. Unset on the last page.
+	NextPageToken string `json:"next_page_token,omitempty"`
+
+	ForceSendFields []string `json:"-" url:"-"`
+}
+
+func (s *ListGraphElementsResponse) UnmarshalJSON(b []byte) error {
+	return marshal.Unmarshal(b, s)
+}
+
+func (s ListGraphElementsResponse) MarshalJSON() ([]byte, error) {
+	return marshal.Marshal(s)
 }
 
 type ListPipelineEventsRequest struct {
@@ -3299,17 +3628,17 @@ func (s *PipelineTestEnvironment) UnmarshalJSON(b []byte) error {
 
 // Options for selecting the tests that a test-only update runs.
 type PipelineTestOptions struct {
-	// A list of arguments to pass to pytest, for example `["-m", "slow"]`. Only
-	// `-k` and `-m` are accepted, each followed by its value. Other arguments
-	// are rejected.
+	// A list of arguments to pass to pytest, for example `["-k", "backfill"]`.
+	// Only `-k` and `-m` are accepted, each followed by its value. Other
+	// arguments are rejected.
 	PytestArgs []string `json:"pytest_args,omitempty"`
 	// A list of test files or folders to run, as absolute workspace paths
 	// inside the pipeline's test sources. A path outside the test sources is
 	// rejected. To run one test, append `::` and the test name to a file path,
 	// for example `/Workspace/orders/tests/test_orders.py::test_backfill`. When
 	// empty, pytest collects tests from all declared test sources (still
-	// filtered by `pytest_args` if set). The list supports at most 1000
-	// entries, each up to 4096 characters.
+	// filtered by `pytest_args` if set). The list supports at most 200 entries,
+	// each up to 4096 characters.
 	TestSelection []string `json:"test_selection,omitempty"`
 }
 
@@ -3841,6 +4170,24 @@ func (f *SharepointOptionsSharepointEntityType) Values() []SharepointOptionsShar
 // Type always returns SharepointOptionsSharepointEntityType to satisfy [pflag.Value] interface
 func (f *SharepointOptionsSharepointEntityType) Type() string {
 	return "SharepointOptionsSharepointEntityType"
+}
+
+// A sink defined by the pipeline.
+type Sink struct {
+	// The format of the sink, e.g. "delta" or "kafka".
+	Format string `json:"format,omitempty"`
+	// The flows that write to this sink.
+	InputFlows []string `json:"input_flows,omitempty"`
+
+	ForceSendFields []string `json:"-" url:"-"`
+}
+
+func (s *Sink) UnmarshalJSON(b []byte) error {
+	return marshal.Unmarshal(b, s)
+}
+
+func (s Sink) MarshalJSON() ([]byte, error) {
+	return marshal.Marshal(s)
 }
 
 // Smartsheet specific options for ingestion

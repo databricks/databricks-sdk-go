@@ -66,6 +66,7 @@ func (s ComputeSpec) MarshalJSON() ([]byte, error) {
 
 // Selects a sandbox directory to create and whether to create its parents.
 type CreateDirectoryRequest struct {
+	// Sandbox resource name, for example `sandboxes/my-sandbox`.
 	Parent string `json:"-" url:"-"`
 	// Whether to create missing parent directories. Defaults to true. When
 	// true, succeeds if the directory already exists.
@@ -109,6 +110,7 @@ func (s *CreateSandboxRequest) UnmarshalJSON(b []byte) error {
 
 // Selects a sandbox path to delete and whether to delete its contents.
 type DeletePathRequest struct {
+	// Sandbox resource name, for example `sandboxes/my-sandbox`.
 	Parent string `json:"-" url:"-"`
 	// Absolute UTF-8 path of the entry to delete.
 	Path string `json:"path"`
@@ -332,6 +334,7 @@ func (s ExecuteCommandSyncResponse) MarshalJSON() ([]byte, error) {
 }
 
 type GetMetadataRequest struct {
+	// Sandbox resource name, for example `sandboxes/my-sandbox`.
 	Parent string `json:"-" url:"-"`
 	// Absolute UTF-8 path of the entry to inspect.
 	Path string `json:"-" url:"path"`
@@ -409,7 +412,7 @@ type ListDirectoryContentsRequest struct {
 	// The token from a prior response. Keep parent and path unchanged between
 	// pages.
 	PageToken string `json:"-" url:"page_token,omitempty"`
-
+	// Sandbox resource name, for example `sandboxes/my-sandbox`.
 	Parent string `json:"-" url:"-"`
 	// Absolute UTF-8 path of the directory.
 	Path string `json:"-" url:"path"`
@@ -430,7 +433,7 @@ func (s ListDirectoryContentsRequest) MarshalJSON() ([]byte, error) {
 // directory changes.
 type ListDirectoryContentsResponse struct {
 	Contents []SandboxFileInfo `json:"contents,omitempty"`
-
+	// Token for the next page. Empty on the final page.
 	NextPageToken string `json:"next_page_token,omitempty"`
 
 	ForceSendFields []string `json:"-" url:"-"`
@@ -559,24 +562,29 @@ func (s Sandbox) MarshalJSON() ([]byte, error) {
 
 // Metadata for a sandbox filesystem entry, describing a final symlink itself.
 type SandboxFileInfo struct {
+	// Type of the entry. A symlink is reported as a symlink, not as the type of
+	// its target.
 	FileType SandboxFileType `json:"file_type,omitempty"`
-
+	// Name of the owning group, or the numeric group ID when the sandbox has no
+	// name for it.
 	Group string `json:"group,omitempty"`
-
+	// Permission bits of the entry as an integer, for example 420 for `0644`.
 	Mode int `json:"mode,omitempty"`
+	// Last modification time of the entry itself, not of a symlink's target.
 	// Nanosecond precision is preserved on the wire.
 	ModifyTime *time.Time `json:"modify_time,omitempty"`
-
+	// Final component of the entry's path.
 	Name string `json:"name,omitempty"`
-
+	// Name of the owning user, or the numeric user ID when the sandbox has no
+	// name for it.
 	Owner string `json:"owner,omitempty"`
-
+	// Absolute path of the entry.
 	Path string `json:"path,omitempty"`
-
+	// Type and permissions in `ls -l` form, for example `-rw-r--r--`.
 	Permissions string `json:"permissions,omitempty"`
-
+	// Size of the entry in bytes.
 	Size int64 `json:"size,omitempty"`
-
+	// Target of a symlink, as stored in the link. Set only for symlinks.
 	SymlinkTarget string `json:"symlink_target,omitempty"`
 
 	ForceSendFields []string `json:"-" url:"-"`

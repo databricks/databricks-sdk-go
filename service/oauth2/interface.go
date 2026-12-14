@@ -260,8 +260,9 @@ type ServicePrincipalSecretsService interface {
 	// operation only returns information about the secrets themselves and does
 	// not include the secret values. On the account endpoint, pass `-` as the
 	// service principal to list the secrets of every service principal in the
-	// account (account admins only). The workspace endpoint does not support
-	// `-`.
+	// account (account admins only). On the workspace endpoint, pass `-` to
+	// list the secrets of the service principals the caller may list (where
+	// enabled).
 	List(ctx context.Context, request ListServicePrincipalSecretsRequest) (*ListServicePrincipalSecretsResponse, error)
 }
 
@@ -294,7 +295,8 @@ type ServicePrincipalSecretsProxyService interface {
 	// operation only returns information about the secrets themselves and does
 	// not include the secret values. On the account endpoint, pass `-` as the
 	// service principal to list the secrets of every service principal in the
-	// account (account admins only). The workspace endpoint does not support
-	// `-`.
+	// account (account admins only). On the workspace endpoint, pass `-` to
+	// list the secrets of the service principals the caller may list (where
+	// enabled).
 	List(ctx context.Context, request ListServicePrincipalSecretsRequest) (*ListServicePrincipalSecretsResponse, error)
 }
