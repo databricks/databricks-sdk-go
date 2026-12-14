@@ -39,8 +39,8 @@ func (s ListObjectsRequest) MarshalJSON() ([]byte, error) {
 type ListObjectsResponse struct {
 	// Token for the next page. Empty when there are no more objects.
 	NextPageToken string `json:"next_page_token,omitempty"`
-	// Objects in the directory that the caller can read, ordered by
-	// `object_id`.
+	// Objects in the directory that the caller can read. The order is not
+	// guaranteed.
 	Objects []ObjectInfo `json:"objects,omitempty"`
 
 	ForceSendFields []string `json:"-" url:"-"`
