@@ -107,9 +107,9 @@ type AutoLoader struct {
 	// notifications. Set it to discover new files through the queue. If unset,
 	// new files are discovered through the file events of the source's Unity
 	// Catalog external location when it has them configured, and by directory
-	// listing otherwise. A datasource that reads content appended to files it
-	// has already ingested uses directory listing when this field is unset,
-	// since appends raise no file events; a set queue is still used. Cannot be
+	// listing otherwise. A datasource that sets `update_mode` can't set this
+	// field; one that reads content appended to files it has already ingested
+	// uses directory listing, since appends raise no file events. Cannot be
 	// changed after creation.
 	QueueUrl string `json:"queue_url,omitempty"`
 	// Table that stores the raw data before parsers schematize it. Every Auto
@@ -355,6 +355,78 @@ type CreateRuleRequest struct {
 }
 
 func (s *CreateRuleRequest) UnmarshalJSON(b []byte) error {
+	return marshal.Unmarshal(b, s)
+}
+
+// Promotes the object in a Cribl event's `_raw` field to the event body.
+type CriblEnvelope struct {
+	// Whether to retain every field outside `_raw` under `data.lw_header`. The
+	// event in `_raw` remains at the root. When retained, this header replaces
+	// an existing `lw_header` field in that event. Must be set explicitly.
+	HeaderRetention bool `json:"header_retention,omitempty"`
+	// Format-specific configuration for `_raw`. Must be specified explicitly.
+	InputFormat CriblEnvelopeInputFormat `json:"input_format"`
+
+	ForceSendFields []string `json:"-" url:"-"`
+}
+
+func (s *CriblEnvelope) UnmarshalJSON(b []byte) error {
+	return marshal.Unmarshal(b, s)
+}
+
+func (s CriblEnvelope) MarshalJSON() ([]byte, error) {
+	return marshal.Marshal(s)
+}
+
+// Format of the event held in `_raw`. Exactly one variant must be set.
+type CriblEnvelopeInputFormat struct {
+	// `_raw` is a single CSV row with from_csv options.
+	Csv *CriblEnvelopeInputFormatCsv `json:"csv,omitempty"`
+	// `_raw` is already a JSON object.
+	JsonObject *CriblEnvelopeInputFormatJsonObject `json:"json_object,omitempty"`
+	// `_raw` is a string containing an encoded JSON object.
+	JsonString *CriblEnvelopeInputFormatJsonString `json:"json_string,omitempty"`
+	// `_raw` is a single XML event with XML-specific options.
+	Xml *CriblEnvelopeInputFormatXml `json:"xml,omitempty"`
+}
+
+func (s *CriblEnvelopeInputFormat) UnmarshalJSON(b []byte) error {
+	return marshal.Unmarshal(b, s)
+}
+
+// `_raw` contains one CSV row.
+type CriblEnvelopeInputFormatCsv struct {
+	// Parsing options supported by the from_csv function.
+	Options map[string]string `json:"options,omitempty"`
+}
+
+func (s *CriblEnvelopeInputFormatCsv) UnmarshalJSON(b []byte) error {
+	return marshal.Unmarshal(b, s)
+}
+
+// `_raw` is already a JSON object.
+type CriblEnvelopeInputFormatJsonObject struct {
+}
+
+func (s *CriblEnvelopeInputFormatJsonObject) UnmarshalJSON(b []byte) error {
+	return marshal.Unmarshal(b, s)
+}
+
+// `_raw` contains one JSON object encoded as a string.
+type CriblEnvelopeInputFormatJsonString struct {
+}
+
+func (s *CriblEnvelopeInputFormatJsonString) UnmarshalJSON(b []byte) error {
+	return marshal.Unmarshal(b, s)
+}
+
+// `_raw` contains one XML event.
+type CriblEnvelopeInputFormatXml struct {
+	// Auto Loader XML parsing options.
+	Options map[string]string `json:"options,omitempty"`
+}
+
+func (s *CriblEnvelopeInputFormatXml) UnmarshalJSON(b []byte) error {
 	return marshal.Unmarshal(b, s)
 }
 
@@ -670,6 +742,8 @@ func (s *DeleteRuleRequest) UnmarshalJSON(b []byte) error {
 type Envelope struct {
 	CloudWatchLogs *CloudWatchLogsEnvelope `json:"cloud_watch_logs,omitempty"`
 
+	Cribl *CriblEnvelope `json:"cribl,omitempty"`
+
 	JsonArray *JsonArrayEnvelope `json:"json_array,omitempty"`
 }
 
@@ -735,8 +809,6 @@ type ExportConfig struct {
 	Jira *JiraExportConfig `json:"jira,omitempty"`
 
 	ServiceNow *ServiceNowExportConfig `json:"service_now,omitempty"`
-
-	Slack *SlackExportConfig `json:"slack,omitempty"`
 
 	Tines *TinesExportConfig `json:"tines,omitempty"`
 
@@ -894,12 +966,19 @@ func (s *JiraExportConfig) UnmarshalJSON(b []byte) error {
 // Unwraps a JSON array of events into one row per array element.
 type JsonArrayEnvelope struct {
 	// Name of the root-level key that holds the array of events, for example
-	// `Records`. Nested paths are not supported.
-	Path string `json:"path"`
+	// `Records`. Leave empty or omit when the document itself is a JSON array.
+	// Nested paths are not supported.
+	Path string `json:"path,omitempty"`
+
+	ForceSendFields []string `json:"-" url:"-"`
 }
 
 func (s *JsonArrayEnvelope) UnmarshalJSON(b []byte) error {
 	return marshal.Unmarshal(b, s)
+}
+
+func (s JsonArrayEnvelope) MarshalJSON() ([]byte, error) {
+	return marshal.Marshal(s)
 }
 
 type ListBuiltinParserVersionsRequest struct {
@@ -2104,27 +2183,6 @@ func (s *ServiceNowExportConfig) UnmarshalJSON(b []byte) error {
 	return marshal.Unmarshal(b, s)
 }
 
-type SlackExportConfig struct {
-	// Three-level Unity Catalog name (`catalog.schema.secret`) of the secret
-	// holding the Slack bot token. Only the name is stored; the token is read
-	// when an alert is exported, so rotating the secret takes effect without
-	// editing this config.
-	BotTokenUcSecret string `json:"bot_token_uc_secret"`
-	// Channel the alert is posted to: a channel ID (e.g. `C0123456789`) or a
-	// channel name without the leading `#` (e.g. `soc-alerts`). The value is
-	// stored as sent, so a leading `#`, surrounding whitespace, or a value
-	// naming more than one channel is rejected. For private channels, prefer
-	// the channel ID — Slack does not guarantee name resolution for those.
-	//
-	// The Slack app must be a member of the channel and hold the `chat:write`
-	// scope.
-	Channel string `json:"channel"`
-}
-
-func (s *SlackExportConfig) UnmarshalJSON(b []byte) error {
-	return marshal.Unmarshal(b, s)
-}
-
 // Stateless row predicate for a streaming detection rule.
 type StreamingPredicate struct {
 	// A SQL expression suitable for a WHERE clause, not a SELECT query.
@@ -2223,6 +2281,12 @@ type UnityCatalogConnection struct {
 	// The start time ingestion uses: the supplied `start_time`, or the creation
 	// time when it was omitted. Always populated.
 	EffectiveStartTime *time.Time `json:"effective_start_time,omitempty"`
+	// Whether to ingest retained history, supported by `box_audit_logs` and
+	// `crowdstrike_event_stream`. New datasources default to false and start at
+	// first ingestion; true backfills retained events. Existing datasources
+	// without a stored choice keep the connector's default. Cannot be changed
+	// after creation.
+	IngestHistoricalData bool `json:"ingest_historical_data,omitempty"`
 	// Earliest source event time to ingest. Leave unset to start at creation
 	// time, with no history backfilled. Rejected if in the future, beyond the
 	// connector's history window, or for a connector without start-time
