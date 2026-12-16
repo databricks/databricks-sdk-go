@@ -325,6 +325,19 @@ w, err := databricks.NewWorkspaceClient(&databricks.Config{
 })
 ```
 
+### Databricks Runtime authentication
+
+On Databricks compute, a program started from a notebook, for example from a `%sh` cell or as a subprocess of Python code, can authenticate as the user running the notebook. This method isn't part of the default authentication flow: set `Credentials: config.RuntimeCredentials{}` in `*databricks.Config`, or add it to your own credentials chain.
+
+The SDK reads the credential of the current notebook command from `/Workspace/.proc/self/token`, and the workspace URL from `/Workspace/.proc/self/host`. On serverless compute, where that file names a local proxy, the SDK uses the workspace URL from the proxy's `/.well-known/databricks-config`, and skips this method if the proxy doesn't name one on a Databricks domain. It never sends the credential to the proxy itself. It uses this method only when the `DATABRICKS_RUNTIME_VERSION` environment variable is set and the file holds a credential. If `Host` is set to a different workspace, the SDK skips this method, so it never sends the notebook's credential to another workspace. It also skips it when another credential, such as `Token` or `ClientSecret`, is configured, and when the workspace URL is plain `http` on a non-loopback address, so the credential never crosses the network in cleartext.
+
+```go
+// In a Go program started from a notebook cell.
+w, err := databricks.NewWorkspaceClient(&databricks.Config{
+  Credentials: config.RuntimeCredentials{},
+})
+```
+
 ### Google Cloud Platform native authentication
 
 By default, the Databricks SDK for Go first tries GCP credentials authentication (`AuthType: "google-credentials"` in `*databricks.Config`). If the SDK is unsuccessful, it then tries Google Cloud Platform (GCP) ID authentication (`AuthType: "google-id"` in `*databricks.Config`).
