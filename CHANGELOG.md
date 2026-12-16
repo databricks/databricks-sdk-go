@@ -1,5 +1,35 @@
 # Version changelog
 
+## Release v0.212.0 (2026-12-16)
+
+### Breaking Changes
+* Restore the `experimental/api` retry loop and remove the SDK's dependency on `github.com/databricks/sdk-go/core`. The `Option`, `Options`, `Retrier`, `BackoffPolicy`, and `Limiter` types in `experimental/api` are no longer aliases of the `core/ops` types: pass `api.WithTimeout`, `api.WithRetrier`, `api.WithLimiter`, and `api.BackoffPolicy` values instead of their `ops` counterparts. `Retrier` and `Limiter` implementations work with both packages. If your build used `core` v0.2.0 or later, an interrupted retry now returns the cancellation or limiter error without the last attempt's error, so `ops.LastError` returns nil. The minimum Go version stays at 1.26.
+
+### API Changes
+* Add [zeroops](https://pkg.go.dev/github.com/databricks/databricks-sdk-go/service/zeroops) package.
+* Add [w.ZeroOps](https://pkg.go.dev/github.com/databricks/databricks-sdk-go/service/zeroops#ZeroOpsAPI) workspace-level service.
+* Add `MetricsEndpoint` method for [w.AiSearch](https://pkg.go.dev/github.com/databricks/databricks-sdk-go/service/aisearch#AiSearchAPI) workspace-level service.
+* Add `RefreshAssetReplicationConfig` method for [a.DisasterRecovery](https://pkg.go.dev/github.com/databricks/databricks-sdk-go/service/disasterrecovery#DisasterRecoveryAPI) account-level service.
+* Add `GetContentLibraryRule` and `ListContentLibraryRules` methods for [w.Lakewatch](https://pkg.go.dev/github.com/databricks/databricks-sdk-go/service/lakewatch#LakewatchAPI) workspace-level service.
+* Add `ListProviderShareAssetGlobalDistributionStatuses` method for [w.Providers](https://pkg.go.dev/github.com/databricks/databricks-sdk-go/service/sharing#ProvidersAPI) workspace-level service.
+* Add `ListAssetGlobalDistributionStatuses`, `ListShareGlobalDistributionRegions` and `RefreshGlobalDistribution` methods for [w.Shares](https://pkg.go.dev/github.com/databricks/databricks-sdk-go/service/sharing#SharesAPI) workspace-level service.
+* Add `Guidance` field for [aisearch.Endpoint](https://pkg.go.dev/github.com/databricks/databricks-sdk-go/service/aisearch#Endpoint).
+* Add `CleanRoomSecureConnectEnablement` and `DeltaSharingSecureConnectEnablement` fields for [catalog.GetMetastoreSummaryResponse](https://pkg.go.dev/github.com/databricks/databricks-sdk-go/service/catalog#GetMetastoreSummaryResponse).
+* Add `CleanRoomSecureConnectEnablement` and `DeltaSharingSecureConnectEnablement` fields for [catalog.MetastoreInfo](https://pkg.go.dev/github.com/databricks/databricks-sdk-go/service/catalog#MetastoreInfo).
+* Add `CleanRoomSecureConnectEnablement` and `DeltaSharingSecureConnectEnablement` fields for [catalog.UpdateAccountsMetastore](https://pkg.go.dev/github.com/databricks/databricks-sdk-go/service/catalog#UpdateAccountsMetastore).
+* Add `CleanRoomSecureConnectEnablement` and `DeltaSharingSecureConnectEnablement` fields for [catalog.UpdateMetastore](https://pkg.go.dev/github.com/databricks/databricks-sdk-go/service/catalog#UpdateMetastore).
+* Add `Attachment`, `CustomSubject` and `Filters` fields for [dashboards.Schedule](https://pkg.go.dev/github.com/databricks/databricks-sdk-go/service/dashboards#Schedule).
+* Add `MaxRowsPerSecond` field for [ml.StreamingMode](https://pkg.go.dev/github.com/databricks/databricks-sdk-go/service/ml#StreamingMode).
+* Add `RepairRequests` field for [pipelines.StartUpdate](https://pkg.go.dev/github.com/databricks/databricks-sdk-go/service/pipelines#StartUpdate).
+* Add `Identity` field for [sandbox.SandboxSpec](https://pkg.go.dev/github.com/databricks/databricks-sdk-go/service/sandbox#SandboxSpec).
+* Add `AllowedAcceptanceTypes`, `AllowedDataRecipientGlobalMetastoreIds`, `Email` and `SecureConnectEnablement` fields for [sharing.CreateRecipient](https://pkg.go.dev/github.com/databricks/databricks-sdk-go/service/sharing#CreateRecipient).
+* Add `ParentRecipientName` field for [sharing.ListRecipientsRequest](https://pkg.go.dev/github.com/databricks/databricks-sdk-go/service/sharing#ListRecipientsRequest).
+* Add `EffectiveSecureConnectEnablement` field for [sharing.ProviderInfo](https://pkg.go.dev/github.com/databricks/databricks-sdk-go/service/sharing#ProviderInfo).
+* Add `AllowedAcceptanceTypes`, `AllowedDataRecipientGlobalMetastoreIds`, `Email` and `SecureConnectEnablement` fields for [sharing.RecipientInfo](https://pkg.go.dev/github.com/databricks/databricks-sdk-go/service/sharing#RecipientInfo).
+* Add `SecureConnectEnablement` field for [sharing.UpdateRecipient](https://pkg.go.dev/github.com/databricks/databricks-sdk-go/service/sharing#UpdateRecipient).
+* Add `Email` enum value for [sharing.AuthenticationType](https://pkg.go.dev/github.com/databricks/databricks-sdk-go/service/sharing#AuthenticationType).
+* [Breaking] Remove `InternetAccess` field for [sandbox.NetworkSpec](https://pkg.go.dev/github.com/databricks/databricks-sdk-go/service/sandbox#NetworkSpec).
+
 ## Release v0.211.0 (2026-12-14)
 
 ### Breaking Changes

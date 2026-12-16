@@ -50,6 +50,7 @@ import (
 	"github.com/databricks/databricks-sdk-go/service/vectorsearch"
 	"github.com/databricks/databricks-sdk-go/service/workspace"
 	"github.com/databricks/databricks-sdk-go/service/workspacefilesv2"
+	"github.com/databricks/databricks-sdk-go/service/zeroops"
 )
 
 type WorkspaceClient struct {
@@ -1484,6 +1485,11 @@ type WorkspaceClient struct {
 	// APIs to manage workspace level settings
 	WorkspaceSettingsV2 settingsv2.WorkspaceSettingsV2Interface
 
+	// Manage Genie ZeroOps Agents. ZeroOps Agents run in the background to
+	// discover issues, investigate root causes, and propose fixes to keep data
+	// and AI assets healthy.
+	ZeroOps zeroops.ZeroOpsInterface
+
 	// Groups simplify identity management, making it easier to assign access to
 	// Databricks workspace, data, and other securable objects.
 	//
@@ -1696,6 +1702,7 @@ func NewWorkspaceClient(c ...*Config) (*WorkspaceClient, error) {
 		WorkspaceFilesV2:                    workspacefilesv2.NewWorkspaceFilesV2(databricksClient),
 		WorkspaceIamV2:                      iamv2.NewWorkspaceIamV2(databricksClient),
 		WorkspaceSettingsV2:                 settingsv2.NewWorkspaceSettingsV2(databricksClient),
+		ZeroOps:                             zeroops.NewZeroOps(databricksClient),
 		Groups:                              iam.NewGroups(databricksClient),
 		ServicePrincipals:                   iam.NewServicePrincipals(databricksClient),
 		Users:                               iam.NewUsers(databricksClient),
