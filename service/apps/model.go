@@ -315,9 +315,10 @@ func (f *AppDeploymentMode) Type() string {
 type AppDeploymentScanFinding struct {
 	// The app-relative path of the file the finding was reported in.
 	FilePath string `json:"file_path,omitempty"`
-	// The stable id of the finding (the last segment of `name`), derived from
-	// the rule, file, and line so the same issue keeps its triage status across
-	// re-scans.
+	// The stable ID of the finding (the last segment of `name`). Code and
+	// secret IDs are derived from the rule, file and line; dependency IDs use
+	// the rule, lockfile and full versioned package URL. A dependency version
+	// change creates a new finding and does not carry over triage.
 	FindingId string `json:"finding_id,omitempty"`
 	// The line number the finding was reported at.
 	Line int `json:"line,omitempty"`
@@ -328,8 +329,8 @@ type AppDeploymentScanFinding struct {
 	Name string `json:"name"`
 	// The scanner rule that produced the finding.
 	RuleId string `json:"rule_id,omitempty"`
-	// The scanner that produced the finding. Unset when the scanner is not
-	// recognized.
+	// Deprecated: use `category`. Set to `SCAN_FINDING_SCANNER_TYPE_SEMGREP`
+	// only for code-analysis findings; unset for other categories.
 	ScannerType ScanFindingScannerType `json:"scanner_type,omitempty"`
 	// The severity reported by the scanner. Unset when the scanner did not
 	// report a recognized severity.

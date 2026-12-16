@@ -8313,6 +8313,12 @@ type StreamingMode struct {
 	// The desired data freshness for feature materialization, expressed as a
 	// duration string (e.g. "1 minute").
 	FreshnessTarget string `json:"freshness_target,omitempty"`
+	// Maximum rows per second written to the online store by this feature's
+	// streaming flow. Unset means no cap. Rolling-window and sawtooth-window
+	// aggregation features support it on their streaming leg; column-selection
+	// features do not. Materialized features which are computed together use
+	// the smallest value set among them.
+	MaxRowsPerSecond int `json:"max_rows_per_second,omitempty"`
 	// The type of streaming mode used by the materialization pipeline.
 	Mode StreamingModeStreamingModeType `json:"mode,omitempty"`
 	// Number of shuffle partitions for streaming materialization of this
@@ -8855,8 +8861,10 @@ type UpdateMaterializationSetRequest struct {
 	// The desired state of the materialization set. `materialization_set_id`
 	// identifies the set.
 	//
-	// A request that changes pause settings must request the same `paused`
-	// value for all retained members with a cron schedule or table trigger.
+	// A request that changes pause settings must leave the same effective
+	// `paused` value for all retained eligible batch members with a cron
+	// schedule or table trigger. Streaming and sawtooth materializations retain
+	// their existing pause settings.
 	MaterializationSet MaterializationSet `json:"materialization_set"`
 	// Server-assigned unique identifier for the materialization set.
 	MaterializationSetId string `json:"-" url:"-"`
@@ -8867,17 +8875,32 @@ type UpdateMaterializationSetRequest struct {
 	// independently.
 	RequestId string `json:"-" url:"request_id,omitempty"`
 	// The fields to update, relative to the materialization set. Supported
-	// values are `materialized_features` and `*`.
+	// values are `materialized_features`, `*`, and the pause-only paths
+	// `materialized_features.*.cron_schedule_trigger.paused` and
+	// `materialized_features.*.table_trigger.paused`.
 	//
 	// The `materialized_features` mask updates retained members and deletes
 	// omitted materialized features. The `*` mask selects all fields of the set
 	// and follows the same membership rules. Adding members is not supported.
 	//
-	// To change pause settings without changing membership, include every
-	// member of the set. An omitted `paused` is reset to `false`.
+	// Broad masks support changing pause and notifications together. Include
+	// every member to preserve membership. An omitted `paused` is reset to
+	// `false`.
 	//
-	// Fields outside the mask are unchanged. Trigger types and settings other
-	// than `paused` must remain unchanged.
+	// Pause-only paths may be combined with each other, but cannot be mixed
+	// with `materialized_features` or `*`, whose omitted-member semantics
+	// differ. Each supplied member identifies an existing member by feature
+	// name, online store name (for online destinations), and streaming mode.
+	// Supply its matching cron or table trigger with `paused`; other settings
+	// need not be supplied and are ignored. The wildcard addresses supplied
+	// members, not array positions. Omitted members are unchanged, never
+	// deleted. Adding members or changing trigger types is not supported. A
+	// selected, omitted `paused` means `false`. Eligible automatic batch
+	// members must have a uniform pause value. Streaming and sawtooth members
+	// are unchanged by pause updates.
+	//
+	// Fields outside the mask are unchanged. With broad masks, trigger types
+	// and settings other than `paused` must remain unchanged in the request.
 	UpdateMask fieldmask.FieldMask `json:"-" url:"update_mask"`
 
 	ForceSendFields []string `json:"-" url:"-"`

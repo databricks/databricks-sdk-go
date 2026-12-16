@@ -405,6 +405,8 @@
 // - [settingsv2.WorkspaceSettingsV2API]: APIs to manage workspace level settings.
 //
 // - [provisioning.WorkspacesAPI]: These APIs manage workspaces for this account.
+//
+// - [zeroops.ZeroOpsAPI]: Manage Genie ZeroOps Agents.
 package service
 
 import (
@@ -455,6 +457,7 @@ import (
 	"github.com/databricks/databricks-sdk-go/service/vectorsearch"
 	"github.com/databricks/databricks-sdk-go/service/workspace"
 	"github.com/databricks/databricks-sdk-go/service/workspacefilesv2"
+	"github.com/databricks/databricks-sdk-go/service/zeroops"
 )
 
 // adding this trick for godoc to use it as relative import, so that we have
@@ -665,4 +668,5 @@ var (
 	_ *settings.WorkspaceNetworkConfigurationAPI          = nil
 	_ *settingsv2.WorkspaceSettingsV2API                  = nil
 	_ *provisioning.WorkspacesAPI                         = nil
+	_ *zeroops.ZeroOpsAPI                                 = nil
 )

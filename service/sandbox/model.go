@@ -363,6 +363,21 @@ func (s *GetSandboxRequest) UnmarshalJSON(b []byte) error {
 	return marshal.Unmarshal(b, s)
 }
 
+// Identity configuration for the sandbox: the credentials/tokens it is
+// provisioned with.
+type IdentitySpec struct {
+	// API scopes for the sandbox's workspace access token, such as `sql` or
+	// `workspace`. Each scope must already be in your token. The sandbox mounts
+	// `/Workspace` only if the list includes `workspace`, and `/Volumes` only
+	// if it includes `unity-catalog`. Supported only for Lakebox sandboxes.
+	// This setting is fixed when the sandbox is created.
+	ApiScopes []string `json:"api_scopes,omitempty"`
+}
+
+func (s *IdentitySpec) UnmarshalJSON(b []byte) error {
+	return marshal.Unmarshal(b, s)
+}
+
 type ListCommandsRequest struct {
 	// Maximum number of commands to return. The server may return fewer, even
 	// when more commands remain. If unspecified or 0, the server chooses a
@@ -488,21 +503,10 @@ func (s ListSandboxesResponse) MarshalJSON() ([]byte, error) {
 
 // Network configuration for the sandbox.
 type NetworkSpec struct {
-	// Whether the sandbox can access the public internet. Defaults to true. See
-	// [networking].
-	//
-	// [networking]: https://docs.databricks.com/en/compute/serverless/sandbox#networking
-	InternetAccess bool `json:"internet_access,omitempty"`
-
-	ForceSendFields []string `json:"-" url:"-"`
 }
 
 func (s *NetworkSpec) UnmarshalJSON(b []byte) error {
 	return marshal.Unmarshal(b, s)
-}
-
-func (s NetworkSpec) MarshalJSON() ([]byte, error) {
-	return marshal.Marshal(s)
 }
 
 // Identifies the source and exact destination for a sandbox path rename.
@@ -661,6 +665,12 @@ type SandboxSpec struct {
 	// Software environment for the sandbox, such as the container image it
 	// runs.
 	Environment *EnvironmentSpec `json:"environment,omitempty"`
+	// The sandbox's Databricks credentials. Omit this field to give the sandbox
+	// a workspace access token with your permissions. List `api_scopes` to
+	// limit that token to specific APIs. Set it with no `api_scopes` for a
+	// sandbox with no Databricks credentials. This setting is fixed when the
+	// sandbox is created.
+	Identity *IdentitySpec `json:"identity,omitempty"`
 	// Network configuration requested for the sandbox.
 	Network *NetworkSpec `json:"network,omitempty"`
 	// Persistence configuration requested for the sandbox at creation time.

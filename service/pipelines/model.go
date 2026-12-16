@@ -411,7 +411,8 @@ type ConnectorOptions struct {
 	ConfluenceOptions *ConfluenceConnectorOptions `json:"confluence_options,omitempty"`
 
 	GdriveOptions *GoogleDriveOptions `json:"gdrive_options,omitempty"`
-
+	// Google Ads options for this object, such as the lookback window, sync
+	// start date and custom report definition.
 	GoogleAdsOptions *GoogleAdsOptions `json:"google_ads_options,omitempty"`
 
 	JiraOptions *JiraConnectorOptions `json:"jira_options,omitempty"`
@@ -3282,7 +3283,8 @@ func (s PipelinePermission) MarshalJSON() ([]byte, error) {
 	return marshal.Marshal(s)
 }
 
-// Permission level
+// Permission level. `CAN_EDIT` is supported only for pipelines stored in
+// folders.
 type PipelinePermissionLevel string
 
 const PipelinePermissionLevelCanEdit PipelinePermissionLevel = `CAN_EDIT`
@@ -3867,6 +3869,64 @@ func (s *RedditAdsOptionsRedditAdsCustomReportOptions) UnmarshalJSON(b []byte) e
 	return marshal.Unmarshal(b, s)
 }
 
+// Action to be executed for repairing a broken destination table.
+type RepairAction string
+
+const RepairActionReconcileCompleteSnapshot RepairAction = `RECONCILE_COMPLETE_SNAPSHOT`
+
+const RepairActionReconcileCompleteSnapshotAndRepositionCursor RepairAction = `RECONCILE_COMPLETE_SNAPSHOT_AND_REPOSITION_CURSOR`
+
+const RepairActionRepositionCursor RepairAction = `REPOSITION_CURSOR`
+
+// String representation for [fmt.Print]
+func (f *RepairAction) String() string {
+	return string(*f)
+}
+
+// Set raw string value and validate it against allowed values
+func (f *RepairAction) Set(v string) error {
+	switch v {
+	case `RECONCILE_COMPLETE_SNAPSHOT`, `RECONCILE_COMPLETE_SNAPSHOT_AND_REPOSITION_CURSOR`, `REPOSITION_CURSOR`:
+		*f = RepairAction(v)
+		return nil
+	default:
+		return fmt.Errorf(`value "%s" is not one of "RECONCILE_COMPLETE_SNAPSHOT", "RECONCILE_COMPLETE_SNAPSHOT_AND_REPOSITION_CURSOR", "REPOSITION_CURSOR"`, v)
+	}
+}
+
+// Values returns all possible values for RepairAction.
+//
+// There is no guarantee on the order of the values in the slice.
+func (f *RepairAction) Values() []RepairAction {
+	return []RepairAction{
+		RepairActionReconcileCompleteSnapshot,
+		RepairActionReconcileCompleteSnapshotAndRepositionCursor,
+		RepairActionRepositionCursor,
+	}
+}
+
+// Type always returns RepairAction to satisfy [pflag.Value] interface
+func (f *RepairAction) Type() string {
+	return "RepairAction"
+}
+
+// A repair request where every destination table in tables_to_repair is
+// repaired using the same action defined by action and params.
+type RepairRequest struct {
+	// Action to be executed for repairing a broken destination table.
+	Action RepairAction `json:"action"`
+	// Params for the REPOSITION_CURSOR or
+	// RECONCILE_COMPLETE_SNAPSHOT_AND_REPOSITION_CURSOR action.
+	RepositionCursorParams *RepositionCursorParams `json:"reposition_cursor_params,omitempty"`
+	// List of destination tables for repair, must be non-empty. Use the "*"
+	// wildcard to repair all tables. Use the same format as refresh_selection.
+	TablesToRepair []string `json:"tables_to_repair,omitempty"`
+}
+
+func (s *RepairRequest) UnmarshalJSON(b []byte) error {
+	return marshal.Unmarshal(b, s)
+}
+
 // Specifies a replace_where predicate override for a replace where flow.
 type ReplaceWhereOverride struct {
 	// Name of the flow to apply this override to.
@@ -3910,6 +3970,52 @@ func (s *ReportSpec) UnmarshalJSON(b []byte) error {
 
 func (s ReportSpec) MarshalJSON() ([]byte, error) {
 	return marshal.Marshal(s)
+}
+
+// Params required for the REPOSITION_CURSOR and
+// RECONCILE_COMPLETE_SNAPSHOT_AND_REPOSITION_CURSOR action.
+type RepositionCursorParams struct {
+	// Strategy for choosing new CDC cursor after reposition.
+	Strategy RepositionCursorParamsRepositionCursorStrategy `json:"strategy"`
+}
+
+func (s *RepositionCursorParams) UnmarshalJSON(b []byte) error {
+	return marshal.Unmarshal(b, s)
+}
+
+// Strategy for choosing the new CDC cursor position.
+type RepositionCursorParamsRepositionCursorStrategy string
+
+const RepositionCursorParamsRepositionCursorStrategyLatestAvailable RepositionCursorParamsRepositionCursorStrategy = `LATEST_AVAILABLE`
+
+// String representation for [fmt.Print]
+func (f *RepositionCursorParamsRepositionCursorStrategy) String() string {
+	return string(*f)
+}
+
+// Set raw string value and validate it against allowed values
+func (f *RepositionCursorParamsRepositionCursorStrategy) Set(v string) error {
+	switch v {
+	case `LATEST_AVAILABLE`:
+		*f = RepositionCursorParamsRepositionCursorStrategy(v)
+		return nil
+	default:
+		return fmt.Errorf(`value "%s" is not one of "LATEST_AVAILABLE"`, v)
+	}
+}
+
+// Values returns all possible values for RepositionCursorParamsRepositionCursorStrategy.
+//
+// There is no guarantee on the order of the values in the slice.
+func (f *RepositionCursorParamsRepositionCursorStrategy) Values() []RepositionCursorParamsRepositionCursorStrategy {
+	return []RepositionCursorParamsRepositionCursorStrategy{
+		RepositionCursorParamsRepositionCursorStrategyLatestAvailable,
+	}
+}
+
+// Type always returns RepositionCursorParamsRepositionCursorStrategy to satisfy [pflag.Value] interface
+func (f *RepositionCursorParamsRepositionCursorStrategy) Type() string {
+	return "RepositionCursorParamsRepositionCursorStrategy"
 }
 
 type RestartWindow struct {
@@ -4234,7 +4340,9 @@ type SourceConfig struct {
 	ApiSourceConnectorConfig *ApiSourceConnectorConfig `json:"api_source_connector_config,omitempty"`
 	// Catalog-level source configuration parameters
 	Catalog *SourceCatalogConfig `json:"catalog,omitempty"`
-
+	// Pipeline-level Google Ads configuration, such as the manager account used
+	// to list customer accounts during source selection. Object-level
+	// google_ads_options override it.
 	GoogleAdsConfig *GoogleAdsConfig `json:"google_ads_config,omitempty"`
 }
 
@@ -4293,6 +4401,14 @@ type StartUpdate struct {
 	RefreshSelection []string `json:"refresh_selection,omitempty"`
 	// A list of file paths that identify the tables to update.
 	RefreshSelectionByPath []string `json:"refresh_selection_by_path,omitempty"`
+	// A list of repair requests to fix broken destination tables in a CDC
+	// managed ingestion pipeline. Each request specifies a repair action and
+	// the tables it applies to. When repair requests are specified,
+	// `full_refresh` must be false and `full_refresh_selection` must be empty.
+	// `refresh_selection` can name tables to refresh or use `"*"` to refresh
+	// all tables. Other selection fields must be empty. A table listed in both
+	// `refresh_selection` and `tables_to_repair` receives the requested repair.
+	RepairRequests []RepairRequest `json:"repair_requests,omitempty"`
 	// A list of predicate overrides for replace_where flows in this update.
 	// Only replace_where flows may be specified. Flows not listed use their
 	// original predicate.

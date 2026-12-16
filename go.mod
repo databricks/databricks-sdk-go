@@ -3,7 +3,6 @@ module github.com/databricks/databricks-sdk-go
 go 1.26.0
 
 require (
-	github.com/databricks/sdk-go/core v0.1.0
 	github.com/google/go-cmp v0.7.0
 	github.com/google/go-querystring v1.1.0
 	github.com/google/uuid v1.6.0

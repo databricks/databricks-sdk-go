@@ -300,6 +300,184 @@ func (s CommonConfig) MarshalJSON() ([]byte, error) {
 	return marshal.Marshal(s)
 }
 
+// A rule in the Content Library. List omits `template`, `revision` and
+// `release_notes`, while GetContentLibraryRule always returns `template` and
+// `revision`.
+type ContentLibraryRule struct {
+	// The immutable UUID identifies the authored rule.
+	ContentResourceId string `json:"content_resource_id,omitempty"`
+	// Name shown in the library.
+	DisplayName string `json:"display_name,omitempty"`
+	// MITRE ATT&CK tactics. An independent flattened list, not paired with
+	// technique IDs; use `template.mitre` for the authored groupings.
+	MitreTactics []string `json:"mitre_tactics,omitempty"`
+	// MITRE ATT&CK technique IDs, such as `T1078`. They are flattened
+	// independently of `mitre_tactics`.
+	MitreTechniqueIds []string `json:"mitre_technique_ids,omitempty"`
+	// Published MITRE ATT&CK technique names. The list is flattened
+	// independently from the authored mappings and is not paired by position
+	// with `mitre_technique_ids`. Names can be present without IDs. Empty when
+	// the publisher indexed no technique names.
+	MitreTechniques []string `json:"mitre_techniques,omitempty"`
+	// Resource name. Format: `content-library/rules/{content_resource_id}`.
+	Name string `json:"name,omitempty"`
+	// Parser IDs the rule uses. Flat union of the parser IDs in
+	// `template.table_parameters`.
+	ParserIds []string `json:"parser_ids,omitempty"`
+	// Release notes for `revision`, when the publisher wrote them. Set by
+	// GetContentLibraryRule; List omits it.
+	ReleaseNotes string `json:"release_notes,omitempty"`
+	// The rule's authored name in the Content Library. A rule created from it
+	// may have a different name.
+	Resource string `json:"resource,omitempty"`
+	// The rule's own revision in the Content Library. It goes up only when this
+	// rule's published content changes. Set by GetContentLibraryRule; List
+	// omits it.
+	Revision int `json:"revision,omitempty"`
+	// How the rule runs: on a schedule or on a stream. List includes this field
+	// but omits `template.streaming`.
+	RuleType ContentLibraryRuleRuleType `json:"rule_type,omitempty"`
+	// Free-form severity label. Unset when no severity is provided.
+	Severity string `json:"severity,omitempty"`
+	// Template for creating a rule. List omits it; GetContentLibraryRule always
+	// returns it.
+	Template *ContentLibraryRuleTemplate `json:"template,omitempty"`
+
+	ForceSendFields []string `json:"-" url:"-"`
+}
+
+func (s *ContentLibraryRule) UnmarshalJSON(b []byte) error {
+	return marshal.Unmarshal(b, s)
+}
+
+func (s ContentLibraryRule) MarshalJSON() ([]byte, error) {
+	return marshal.Marshal(s)
+}
+
+// Describes how a Content Library rule runs.
+type ContentLibraryRuleRuleType string
+
+const ContentLibraryRuleRuleTypeScheduled ContentLibraryRuleRuleType = `SCHEDULED`
+
+const ContentLibraryRuleRuleTypeStreaming ContentLibraryRuleRuleType = `STREAMING`
+
+// String representation for [fmt.Print]
+func (f *ContentLibraryRuleRuleType) String() string {
+	return string(*f)
+}
+
+// Set raw string value and validate it against allowed values
+func (f *ContentLibraryRuleRuleType) Set(v string) error {
+	switch v {
+	case `SCHEDULED`, `STREAMING`:
+		*f = ContentLibraryRuleRuleType(v)
+		return nil
+	default:
+		return fmt.Errorf(`value "%s" is not one of "SCHEDULED", "STREAMING"`, v)
+	}
+}
+
+// Values returns all possible values for ContentLibraryRuleRuleType.
+//
+// There is no guarantee on the order of the values in the slice.
+func (f *ContentLibraryRuleRuleType) Values() []ContentLibraryRuleRuleType {
+	return []ContentLibraryRuleRuleType{
+		ContentLibraryRuleRuleTypeScheduled,
+		ContentLibraryRuleRuleTypeStreaming,
+	}
+}
+
+// Type always returns ContentLibraryRuleRuleType to satisfy [pflag.Value] interface
+func (f *ContentLibraryRuleRuleType) Type() string {
+	return "ContentLibraryRuleRuleType"
+}
+
+// Fields for creating a rule from a Content Library rule. The rule name and
+// severity are in `ContentLibraryRule.resource` and
+// `ContentLibraryRule.severity`, respectively. Queries may contain
+// `{{table.<name>}}` placeholders.
+type ContentLibraryRuleTemplate struct {
+	// Free-form key/value annotations carried from the authored rule.
+	Annotations map[string]string `json:"annotations,omitempty"`
+	// Scheduled detection (also known as batch detection) input.
+	Batch *RuleInputBatch `json:"batch,omitempty"`
+	// Default Unity Catalog catalog of the authored rule. When unset, a client
+	// can supply it when creating a rule.
+	CatalogName string `json:"catalog_name,omitempty"`
+	// Free-form rule category.
+	Category string `json:"category,omitempty"`
+	// Signal deduplication mode.
+	Deduplication RuleDeduplication `json:"deduplication,omitempty"`
+	// Time window for deduplication, such as `1h`, `24h`, `7d`, or `automatic`.
+	DeduplicationTimeWindow string `json:"deduplication_time_window,omitempty"`
+	// Free-form description.
+	Description string `json:"description,omitempty"`
+	// Signal quality for this rule.
+	Fidelity RuleFidelity `json:"fidelity,omitempty"`
+	// Up to 64 MITRE ATT&CK mappings, as authored. Each mapping groups a tactic
+	// with its technique and sub-technique, which the flattened `mitre_tactics`
+	// and `mitre_technique_ids` lists on `ContentLibraryRule` do not keep.
+	Mitre []RuleMitreMapping `json:"mitre,omitempty"`
+	// Long-form description of what this rule detects.
+	Objective string `json:"objective,omitempty"`
+	// What to record in each signal.
+	Output *RuleOutput `json:"output,omitempty"`
+	// Ordered reference URLs carried from the authored rule metadata: at most
+	// three, of up to 512 characters each.
+	References []string `json:"references,omitempty"`
+	// Long-form operational guidance carried from the authored rule metadata,
+	// of up to 4096 characters. Supports Markdown; analysts and the
+	// investigation agent follow it when triaging this rule's alerts.
+	Runbook string `json:"runbook,omitempty"`
+	// When the rule executes. Set for scheduled rules. A streaming rule carries
+	// only `enabled`, and an omitted schedule means enabled.
+	Schedule *RuleSchedule `json:"schedule,omitempty"`
+	// Default Unity Catalog schema of the authored rule. When unset, a client
+	// can supply it when creating a rule.
+	SchemaName string `json:"schema_name,omitempty"`
+	// Native streaming rule input: one source table filtered by one stateless
+	// row predicate.
+	Streaming *RuleInputStreaming `json:"streaming,omitempty"`
+	// If set, the authored rule ships muted: its signals do not open new alerts
+	// until the given time. A far-future time marks a signal-only or
+	// experimental rule. To keep a created rule muted, a client must send this
+	// value to CreateRule.
+	SuppressUntilTime *time.Time `json:"suppress_until_time,omitempty"`
+	// Batch-SQL table parameters this rule declares, keyed by placeholder name.
+	TableParameters map[string]ContentLibraryTableParameter `json:"table_parameters,omitempty"`
+	// Time-range configuration for scheduled detections. If unset, the
+	// execution time range is extended by a fixed `15m` lookback.
+	Timerange *RuleTimeRange `json:"timerange,omitempty"`
+
+	ForceSendFields []string `json:"-" url:"-"`
+}
+
+func (s *ContentLibraryRuleTemplate) UnmarshalJSON(b []byte) error {
+	return marshal.Unmarshal(b, s)
+}
+
+func (s ContentLibraryRuleTemplate) MarshalJSON() ([]byte, error) {
+	return marshal.Marshal(s)
+}
+
+// One table placeholder a library rule declares.
+type ContentLibraryTableParameter struct {
+	// Friendly label for the placeholder.
+	DisplayName string `json:"display_name,omitempty"`
+	// Parser IDs whose tables may satisfy this placeholder. Always non-empty.
+	ParserIds []string `json:"parser_ids,omitempty"`
+
+	ForceSendFields []string `json:"-" url:"-"`
+}
+
+func (s *ContentLibraryTableParameter) UnmarshalJSON(b []byte) error {
+	return marshal.Unmarshal(b, s)
+}
+
+func (s ContentLibraryTableParameter) MarshalJSON() ([]byte, error) {
+	return marshal.Marshal(s)
+}
+
 // Reference to the ContentPack (and pack version) a resource was originally
 // installed from.
 type ContentPackReference struct {
@@ -886,6 +1064,15 @@ func (s *GetCommonConfigRequest) UnmarshalJSON(b []byte) error {
 	return marshal.Unmarshal(b, s)
 }
 
+type GetContentLibraryRuleRequest struct {
+	// Resource name. Format: `content-library/rules/{content_resource_id}`.
+	Name string `json:"-" url:"-"`
+}
+
+func (s *GetContentLibraryRuleRequest) UnmarshalJSON(b []byte) error {
+	return marshal.Unmarshal(b, s)
+}
+
 type GetDatasourceConfigRequest struct {
 	Name string `json:"-" url:"-"`
 }
@@ -1066,6 +1253,42 @@ func (s *ListBuiltinParsersResponse) UnmarshalJSON(b []byte) error {
 }
 
 func (s ListBuiltinParsersResponse) MarshalJSON() ([]byte, error) {
+	return marshal.Marshal(s)
+}
+
+type ListContentLibraryRulesRequest struct {
+	// Maximum number of rules to return. 0 uses the server default, and a value
+	// above 1000 is coerced to 1000. The server may return fewer.
+	PageSize int `json:"-" url:"page_size,omitempty"`
+	// Page token from a previous ListContentLibraryRules response.
+	PageToken string `json:"-" url:"page_token,omitempty"`
+
+	ForceSendFields []string `json:"-" url:"-"`
+}
+
+func (s *ListContentLibraryRulesRequest) UnmarshalJSON(b []byte) error {
+	return marshal.Unmarshal(b, s)
+}
+
+func (s ListContentLibraryRulesRequest) MarshalJSON() ([]byte, error) {
+	return marshal.Marshal(s)
+}
+
+// A page of Content Library rules.
+type ListContentLibraryRulesResponse struct {
+	// Contains the rules on this page. List omits `template`.
+	ContentLibraryRules []ContentLibraryRule `json:"content_library_rules,omitempty"`
+	// Cursor for the next page, absent on the final page.
+	NextPageToken string `json:"next_page_token,omitempty"`
+
+	ForceSendFields []string `json:"-" url:"-"`
+}
+
+func (s *ListContentLibraryRulesResponse) UnmarshalJSON(b []byte) error {
+	return marshal.Unmarshal(b, s)
+}
+
+func (s ListContentLibraryRulesResponse) MarshalJSON() ([]byte, error) {
 	return marshal.Marshal(s)
 }
 
