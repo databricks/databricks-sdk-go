@@ -4,6 +4,7 @@ import (
 	"context"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"os"
 	"path/filepath"
 	"strings"
@@ -243,9 +244,9 @@ func TestRuntimeCredentials(t *testing.T) {
 			want:                  result{Err: true, Host: runtimeTestWorkspace, WorkspaceID: "456"},
 		},
 		{
-			name:           "plain http host on the node network",
+			name:           "plain http host on a public address",
 			runtimeVersion: "17.3",
-			files:          map[string]string{"host": "http://10.0.0.1:7073", "token": runtimeTestToken},
+			files:          map[string]string{"host": "http://203.0.113.1:7073", "token": runtimeTestToken},
 			want:           result{Err: true},
 		},
 		{
@@ -353,5 +354,35 @@ func TestRuntimeCredentials_ProxyRedirectNotFollowed(t *testing.T) {
 
 	if err != nil || cp != nil {
 		t.Errorf("Configure() = %v, %v; want it to decline", cp, err)
+	}
+}
+
+func TestIsRuntimeProxy(t *testing.T) {
+	testCases := []struct {
+		host string
+		want bool
+	}{
+		{"http://127.0.0.1:7073", true},
+		{"http://localhost:7073", true},
+		{"http://[::1]:7073", true},
+		// The cluster-network proxy in standard access mode.
+		{"http://10.52.255.147:7073", true},
+		{"http://172.16.0.1:7073", true},
+		{"http://192.168.0.1:7073", true},
+		{"http://[fd00::1]:7073", true},
+		// A private address over https is a workspace URL, not the proxy.
+		{"https://10.0.0.1", false},
+		{"http://203.0.113.1:7073", false},
+		{"http://workspace.cloud.databricks.com", false},
+		{"https://workspace.cloud.databricks.com", false},
+	}
+	for _, tc := range testCases {
+		u, err := url.Parse(tc.host)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := isRuntimeProxy(u); got != tc.want {
+			t.Errorf("isRuntimeProxy(%q) = %v, want %v", tc.host, got, tc.want)
+		}
 	}
 }

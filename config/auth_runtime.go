@@ -43,11 +43,13 @@ const runtimeProcDir = "/Workspace/.proc/self"
 // when any other credential, such as a token or a client secret, is
 // configured, so it never replaces the identity the caller chose.
 //
-// On serverless compute the workspace filesystem reports a local proxy as the
-// host. Requests then go to the workspace URL that the proxy's
+// On serverless compute and on clusters in standard access mode, the
+// workspace filesystem reports a proxy as the host: a loopback address on
+// serverless, a private address over plain http on the cluster network in
+// standard mode. Requests then go to the workspace URL that the proxy's
 // /.well-known/databricks-config names, so that Host matches the workspace a
-// bundle or profile names. The token is never sent to the loopback proxy
-// itself, since nothing authenticates the process listening on that port.
+// bundle or profile names. The token is never sent to the proxy itself,
+// since nothing authenticates it.
 type RuntimeCredentials struct {
 	// procDir overrides runtimeProcDir in tests.
 	procDir string
@@ -217,7 +219,7 @@ func configuredAuthAttribute(cfg *Config) string {
 }
 
 // runtimeWorkspaceHost returns the workspace URL for procHost. When procHost
-// is a loopback proxy, it returns the https workspace URL from the proxy's
+// is a runtime proxy, it returns the https workspace URL from the proxy's
 // /.well-known/databricks-config together with that metadata, or an error if
 // the proxy doesn't name one.
 func runtimeWorkspaceHost(ctx context.Context, cfg *Config, procHost string) (string, *HostMetadata, error) {
@@ -225,7 +227,7 @@ func runtimeWorkspaceHost(ctx context.Context, cfg *Config, procHost string) (st
 	if err != nil {
 		return "", nil, err
 	}
-	if !isLoopbackHost(u.Hostname()) {
+	if !isRuntimeProxy(u) {
 		return procHost, nil, nil
 	}
 	meta, err := fetchRuntimeProxyMetadata(ctx, procHost)
@@ -236,8 +238,8 @@ func runtimeWorkspaceHost(ctx context.Context, cfg *Config, procHost string) (st
 	if err != nil || oidc.Scheme != "https" || oidc.Hostname() == "" {
 		return "", nil, fmt.Errorf("the host metadata of %q names no https workspace URL", procHost)
 	}
-	// Nothing authenticates the loopback listener, so only trust it to name
-	// a workspace on a Databricks domain.
+	// Nothing authenticates the proxy, so only trust it to name a workspace
+	// on a Databricks domain.
 	if !isDatabricksDomain(oidc.Hostname()) {
 		return "", nil, fmt.Errorf("the host metadata of %q names %q, which is not on a Databricks domain", procHost, oidc.Hostname())
 	}
@@ -249,9 +251,8 @@ func runtimeWorkspaceHost(ctx context.Context, cfg *Config, procHost string) (st
 const runtimeProxyMetadataLimit = 64 << 10
 
 // fetchRuntimeProxyMetadata reads the proxy's /.well-known/databricks-config.
-// Nothing authenticates the loopback listener, so this doesn't use the
-// refresh client: it follows no redirects, uses no HTTP proxy, and reads a
-// bounded body.
+// Nothing authenticates the proxy, so this doesn't use the refresh client:
+// it follows no redirects, uses no HTTP proxy, and reads a bounded body.
 func fetchRuntimeProxyMetadata(ctx context.Context, procHost string) (*HostMetadata, error) {
 	discoveryURL := procHost + "/.well-known/databricks-config"
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, discoveryURL, nil)
@@ -290,6 +291,19 @@ func isDatabricksDomain(hostname string) bool {
 	return false
 }
 
+// isRuntimeProxy reports whether u is the proxy that the runtime names
+// instead of the workspace: a loopback address on serverless, or a plain
+// http private address on the cluster network in standard access mode. The
+// token never goes to it, as nothing authenticates it and it may be reached
+// in cleartext.
+func isRuntimeProxy(u *url.URL) bool {
+	if isLoopbackHost(u.Hostname()) {
+		return true
+	}
+	ip := net.ParseIP(u.Hostname())
+	return u.Scheme == "http" && ip != nil && ip.IsPrivate()
+}
+
 func isLoopbackHost(hostname string) bool {
 	if hostname == "localhost" {
 		return true
@@ -317,10 +331,10 @@ func readRuntimeHost(ctx context.Context, f *runtimeFile) (string, error) {
 	if err != nil || u.Hostname() == "" {
 		return "", fmt.Errorf("%q does not contain a workspace URL", path)
 	}
-	// The token must not cross the network in cleartext, as it would to a
-	// node-address proxy such as http://10.0.0.1:7073.
-	if u.Scheme != "https" && !isLoopbackHost(u.Hostname()) {
-		return "", fmt.Errorf("%q names %q, which is neither https nor loopback", path, u.Host)
+	// The token must not cross the network in cleartext, so a plain http
+	// host is only accepted as a runtime proxy, which the token never goes to.
+	if u.Scheme != "https" && !isRuntimeProxy(u) {
+		return "", fmt.Errorf("%q names %q, which is neither https nor a runtime proxy", path, u.Host)
 	}
 	return (&url.URL{Scheme: u.Scheme, Host: u.Host}).String(), nil
 }
