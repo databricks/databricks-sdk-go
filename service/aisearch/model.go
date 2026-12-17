@@ -348,6 +348,11 @@ type Endpoint struct {
 	// ID of the usage policy to apply to the endpoint. The server treats it as
 	// the same setting as `budget_policy_id`, so set only one of the two.
 	UsagePolicyId string `json:"usage_policy_id,omitempty"`
+	// Advisory warnings about the endpoint's indexes that can limit its query
+	// throughput, covering only the indexes the caller can access. Returned
+	// only by `GetEndpoint`, and only for a Standard endpoint with a Target QPS
+	// set. Can be empty.
+	Warnings []EndpointWarning `json:"warnings,omitempty"`
 
 	ForceSendFields []string `json:"-" url:"-"`
 }
@@ -732,6 +737,29 @@ func (f *EndpointType) Values() []EndpointType {
 // Type always returns EndpointType to satisfy [pflag.Value] interface
 func (f *EndpointType) Type() string {
 	return "EndpointType"
+}
+
+// Advisory warning about an AI Search endpoint: a non-fatal condition that can
+// limit the endpoint's query throughput, such as an index that can't use the
+// network-optimized query route.
+type EndpointWarning struct {
+	// Full names of the indexes the warning applies to, limited to indexes the
+	// caller can access.
+	IndexNames []string `json:"index_names,omitempty"`
+	// Human-readable detail about the warning, when available.
+	Message string `json:"message,omitempty"`
+	// Status code categorizing the warning.
+	StatusCode WarningStatusCode `json:"status_code,omitempty"`
+
+	ForceSendFields []string `json:"-" url:"-"`
+}
+
+func (s *EndpointWarning) UnmarshalJSON(b []byte) error {
+	return marshal.Unmarshal(b, s)
+}
+
+func (s EndpointWarning) MarshalJSON() ([]byte, error) {
+	return marshal.Marshal(s)
 }
 
 // Facet aggregation rows returned by a query.
@@ -1700,4 +1728,43 @@ type UpsertDataResponse struct {
 
 func (s *UpsertDataResponse) UnmarshalJSON(b []byte) error {
 	return marshal.Unmarshal(b, s)
+}
+
+// Status code categorizing an advisory warning surfaced on an AI Search
+// endpoint.
+type WarningStatusCode string
+
+const WarningStatusCodeEndpointHasIndexWithoutOptimizedRoute WarningStatusCode = `ENDPOINT_HAS_INDEX_WITHOUT_OPTIMIZED_ROUTE`
+
+const WarningStatusCodeEndpointHasManagedIndex WarningStatusCode = `ENDPOINT_HAS_MANAGED_INDEX`
+
+// String representation for [fmt.Print]
+func (f *WarningStatusCode) String() string {
+	return string(*f)
+}
+
+// Set raw string value and validate it against allowed values
+func (f *WarningStatusCode) Set(v string) error {
+	switch v {
+	case `ENDPOINT_HAS_INDEX_WITHOUT_OPTIMIZED_ROUTE`, `ENDPOINT_HAS_MANAGED_INDEX`:
+		*f = WarningStatusCode(v)
+		return nil
+	default:
+		return fmt.Errorf(`value "%s" is not one of "ENDPOINT_HAS_INDEX_WITHOUT_OPTIMIZED_ROUTE", "ENDPOINT_HAS_MANAGED_INDEX"`, v)
+	}
+}
+
+// Values returns all possible values for WarningStatusCode.
+//
+// There is no guarantee on the order of the values in the slice.
+func (f *WarningStatusCode) Values() []WarningStatusCode {
+	return []WarningStatusCode{
+		WarningStatusCodeEndpointHasIndexWithoutOptimizedRoute,
+		WarningStatusCodeEndpointHasManagedIndex,
+	}
+}
+
+// Type always returns WarningStatusCode to satisfy [pflag.Value] interface
+func (f *WarningStatusCode) Type() string {
+	return "WarningStatusCode"
 }

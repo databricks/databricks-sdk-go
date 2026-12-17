@@ -300,9 +300,8 @@ func (s CommonConfig) MarshalJSON() ([]byte, error) {
 	return marshal.Marshal(s)
 }
 
-// A rule in the Content Library. List omits `template`, `revision` and
-// `release_notes`, while GetContentLibraryRule always returns `template` and
-// `revision`.
+// A rule in the Content Library. List omits `template`, while
+// GetContentLibraryRule always returns it.
 type ContentLibraryRule struct {
 	// The immutable UUID identifies the authored rule.
 	ContentResourceId string `json:"content_resource_id,omitempty"`
@@ -324,16 +323,9 @@ type ContentLibraryRule struct {
 	// Parser IDs the rule uses. Flat union of the parser IDs in
 	// `template.table_parameters`.
 	ParserIds []string `json:"parser_ids,omitempty"`
-	// Release notes for `revision`, when the publisher wrote them. Set by
-	// GetContentLibraryRule; List omits it.
-	ReleaseNotes string `json:"release_notes,omitempty"`
 	// The rule's authored name in the Content Library. A rule created from it
 	// may have a different name.
 	Resource string `json:"resource,omitempty"`
-	// The rule's own revision in the Content Library. It goes up only when this
-	// rule's published content changes. Set by GetContentLibraryRule; List
-	// omits it.
-	Revision int `json:"revision,omitempty"`
 	// How the rule runs: on a schedule or on a stream. List includes this field
 	// but omits `template.streaming`.
 	RuleType ContentLibraryRuleRuleType `json:"rule_type,omitempty"`

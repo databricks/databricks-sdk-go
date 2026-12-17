@@ -82,6 +82,12 @@ type AppsService interface {
 	// Lists all app spaces in the workspace.
 	ListSpaces(ctx context.Context, request ListSpacesRequest) (*ListSpacesResponse, error)
 
+	// Rolls back an app to a previously succeeded deployment. For
+	// scalable/container apps this relaunches the image the target deployment
+	// already built, skipping the source download and build phases, so a
+	// rollback is significantly faster than a fresh deployment.
+	Rollback(ctx context.Context, request RollbackAppDeploymentRequest) (*AppDeployment, error)
+
 	// Sets permissions on an object, replacing existing permissions if they
 	// exist. Deletes all direct permissions if none are specified. Objects can
 	// inherit permissions from their root object.

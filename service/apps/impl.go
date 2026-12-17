@@ -419,6 +419,21 @@ func (a *appsImpl) internalListSpaces(ctx context.Context, request ListSpacesReq
 	return &listSpacesResponse, err
 }
 
+func (a *appsImpl) Rollback(ctx context.Context, request RollbackAppDeploymentRequest) (*AppDeployment, error) {
+	var appDeployment AppDeployment
+	path := fmt.Sprintf("/api/2.0/apps/%v/rollback", request.Name)
+	queryParams := make(map[string]any)
+	headers := make(map[string]string)
+	headers["Accept"] = "application/json"
+	headers["Content-Type"] = "application/json"
+	cfg := a.client.Config
+	if cfg.WorkspaceID != "" {
+		headers["X-Databricks-Workspace-Id"] = cfg.WorkspaceID
+	}
+	err := a.client.Do(ctx, http.MethodPost, path, headers, queryParams, request, &appDeployment)
+	return &appDeployment, err
+}
+
 func (a *appsImpl) SetPermissions(ctx context.Context, request AppPermissionsRequest) (*AppPermissions, error) {
 	var appPermissions AppPermissions
 	path := fmt.Sprintf("/api/2.0/permissions/apps/%v", request.AppName)
