@@ -2620,8 +2620,7 @@ type ScheduleFilter struct {
 	// `"2000-01-01T00:00:00"`). - For multi-select filters, provide a JSON
 	// array of values (e.g. `"[\"value1\",\"value2\"]"`). - For range and date
 	// range filters, provide a JSON object with `start` and `end` (e.g.
-	// `"{\"start\":\"1\",\"end\":\"10\"}"`). To select the empty string,
-	// include `""` in a JSON array (e.g. `"[\"\"]"`).
+	// `"{\"start\":\"1\",\"end\":\"10\"}"`).
 	Value string `json:"value,omitempty"`
 	// The URL identifier of the filter widget. This is the value of the `name`
 	// field of the corresponding widget under that page's `layout` in the

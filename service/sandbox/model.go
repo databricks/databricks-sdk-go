@@ -232,7 +232,7 @@ func (s EnvironmentSpec) MarshalJSON() ([]byte, error) {
 	return marshal.Marshal(s)
 }
 
-// Terminal status of a unary command execution.
+// Terminal status of a command execution.
 type ExecuteCommandStatus string
 
 const ExecuteCommandStatusExecuteCommandStatusCompleted ExecuteCommandStatus = `EXECUTE_COMMAND_STATUS_COMPLETED`
@@ -277,14 +277,17 @@ func (f *ExecuteCommandStatus) Type() string {
 type ExecuteCommandSyncRequest struct {
 	// Arguments passed to `cmd`.
 	Args []string `json:"args,omitempty"`
-	// Executable or command to run (e.g. `/bin/echo`, `python3`).
+	// Program to execute (e.g. `/bin/echo`).
 	Cmd string `json:"cmd"`
 	// Extra environment variables for the command's process, merged over the
 	// sandbox's default environment.
 	Envs map[string]string `json:"envs,omitempty"`
-	// Maximum time to wait for the command to finish; expiration returns
-	// TIMED_OUT. Zero, negative or invalid durations are rejected with
-	// INVALID_ARGUMENT.
+	// Maximum execution duration. If omitted, the service default applies. The
+	// effective limit is bounded by the service maximum and the remaining API
+	// request budget minus response-processing headroom. Expiration returns
+	// TIMED_OUT and terminates the command. The execution limit is separate
+	// from transport deadlines and cleanup. Zero, negative or invalid durations
+	// are rejected with INVALID_ARGUMENT.
 	ExecutionTimeout *duration.Duration `json:"execution_timeout,omitempty"`
 	// Resource name of the sandbox to run the command in, in the form
 	// `sandboxes/{sandbox_id}`. Bound from the URL path.
@@ -304,12 +307,11 @@ func (s ExecuteCommandSyncRequest) MarshalJSON() ([]byte, error) {
 // Result of a completed unary command execution: captured output, exit code,
 // and terminal status.
 type ExecuteCommandSyncResponse struct {
-	// Daemon-generated identifier for this command execution, for correlation
-	// (for example in `ListCommands`).
+	// Identifier for this execution, for correlation (for example in
+	// ListCommands).
 	CommandId string `json:"command_id,omitempty"`
-	// Process exit code. Unset when the process was terminated by a signal
-	// (e.g. on `TIMED_OUT`) or never started (`FAILED`) rather than exiting
-	// normally.
+	// Process exit code. Unset for signal termination (e.g. TIMED_OUT) or
+	// failure to start (FAILED).
 	ExitCode int `json:"exit_code,omitempty"`
 	// Terminal status of the command execution. Always set on a successful
 	// response; never `EXECUTE_COMMAND_STATUS_UNSPECIFIED`.
@@ -319,7 +321,8 @@ type ExecuteCommandSyncResponse struct {
 	// Captured standard output as UTF-8 text. Invalid UTF-8 bytes are replaced
 	// with the Unicode replacement character (U+FFFD).
 	Stdout string `json:"stdout,omitempty"`
-	// True when stdout or stderr exceeded its independent 512 KiB capture cap.
+	// True if any output was omitted. Stdout and stderr each retain at most 512
+	// KiB, independently.
 	Truncated bool `json:"truncated,omitempty"`
 
 	ForceSendFields []string `json:"-" url:"-"`

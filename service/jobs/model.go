@@ -8052,6 +8052,8 @@ type TriggerConfiguration struct {
 	JobCompletion *JobCompletionTriggerConfiguration `json:"job_completion,omitempty"`
 	// Model trigger configuration.
 	Model *ModelTriggerConfiguration `json:"model,omitempty"`
+	// Overrides applied to runs started by this trigger.
+	Overrides *TriggerConfigurationOverrides `json:"overrides,omitempty"`
 	// Whether this trigger is paused. Defaults to UNPAUSED when unset; the
 	// server always returns an explicit value on read.
 	PauseStatus PauseStatus `json:"pause_status,omitempty"`
@@ -8067,6 +8069,18 @@ type TriggerConfiguration struct {
 }
 
 func (s *TriggerConfiguration) UnmarshalJSON(b []byte) error {
+	return marshal.Unmarshal(b, s)
+}
+
+// Settings that override job defaults for runs started by this trigger.
+type TriggerConfigurationOverrides struct {
+	// Job parameter values keyed by name. Keys must be defined on the job.
+	// Omitted parameters inherit their job defaults. Values support the dynamic
+	// value references available for this trigger type.
+	JobParameters map[string]string `json:"job_parameters,omitempty"`
+}
+
+func (s *TriggerConfigurationOverrides) UnmarshalJSON(b []byte) error {
 	return marshal.Unmarshal(b, s)
 }
 
