@@ -381,6 +381,23 @@ func (s *AvgFunction) UnmarshalJSON(b []byte) error {
 	return marshal.Unmarshal(b, s)
 }
 
+// Backfill state of a range of output dates.
+type BackfillDateRangeStatus struct {
+	// Output dates, not source data. Unlike in a request, an unset start or end
+	// means that side is unbounded.
+	DateRange *BackfillRange `json:"date_range,omitempty"`
+	// For PENDING and CANCELLED ranges, the earliest phase that still has
+	// pending work; for FAILED, the phase it failed in. Unset for SUCCEEDED.
+	Phase BackfillOperationMetadataPhase `json:"phase,omitempty"`
+	// Backfill state of these dates: PENDING (not finished yet, including in
+	// progress), SUCCEEDED, FAILED or CANCELLED. Ranges never use RUNNING.
+	State BackfillOperationMetadataState `json:"state,omitempty"`
+}
+
+func (s *BackfillDateRangeStatus) UnmarshalJSON(b []byte) error {
+	return marshal.Unmarshal(b, s)
+}
+
 type BackfillFeaturesRequest struct {
 	// Time ranges of source data to backfill. Ranges must not overlap.
 	BackfillRanges []BackfillRange `json:"backfill_ranges"`
@@ -431,14 +448,85 @@ type BackfillOperationMetadata struct {
 	// combined into one. The backfill stops at the most recent materialized
 	// values, so a range may extend past the values that it recomputed.
 	BackfillRanges []BackfillRange `json:"backfill_ranges,omitempty"`
+	// Estimated completion time of offline feature computation. Unset before
+	// any progress is made, after offline computation finishes, once the
+	// backfill ends, or when feature_statuses is empty or the total amount of
+	// work is unknown.
+	EstimatedEndTime *time.Time `json:"estimated_end_time,omitempty"`
 	// Full names of the features targeted by the backfill.
 	FeatureFullNames []string `json:"feature_full_names,omitempty"`
+	// One entry per requested feature (feature_full_names). Empty when no
+	// requested feature has offline output (e.g. a column-selection-only
+	// backfill).
+	FeatureStatuses []FeatureBackfillStatus `json:"feature_statuses,omitempty"`
+	// When the backfill last recorded progress. Unset before the first progress
+	// report or when feature_statuses is empty.
+	LastProgressTime *time.Time `json:"last_progress_time,omitempty"`
+	// Rows written to offline tables so far, summed over all offline table
+	// writes. Unset until an offline write succeeds or when feature_statuses is
+	// empty.
+	OfflineRowsWritten int64 `json:"offline_rows_written,omitempty"`
+	// Overall completion percentage across all features, from 0 to 100: 0
+	// before it starts, 100 once SUCCEEDED, and the share finished once FAILED
+	// or CANCELLED. Unset when feature_statuses is empty or the total amount of
+	// work is unknown.
+	PercentComplete float64 `json:"percent_complete,omitempty"`
+	// The phase the backfill is in now. Unset when the backfill isn't running
+	// or when feature_statuses is empty.
+	Phase BackfillOperationMetadataPhase `json:"phase,omitempty"`
 	// Current state of the backfill.
 	State BackfillOperationMetadataState `json:"state,omitempty"`
+
+	ForceSendFields []string `json:"-" url:"-"`
 }
 
 func (s *BackfillOperationMetadata) UnmarshalJSON(b []byte) error {
 	return marshal.Unmarshal(b, s)
+}
+
+func (s BackfillOperationMetadata) MarshalJSON() ([]byte, error) {
+	return marshal.Marshal(s)
+}
+
+// Execution phase of a backfill.
+type BackfillOperationMetadataPhase string
+
+const BackfillOperationMetadataPhasePublishingOnline BackfillOperationMetadataPhase = `PUBLISHING_ONLINE`
+
+const BackfillOperationMetadataPhaseRefreshingUpstream BackfillOperationMetadataPhase = `REFRESHING_UPSTREAM`
+
+const BackfillOperationMetadataPhaseWritingOffline BackfillOperationMetadataPhase = `WRITING_OFFLINE`
+
+// String representation for [fmt.Print]
+func (f *BackfillOperationMetadataPhase) String() string {
+	return string(*f)
+}
+
+// Set raw string value and validate it against allowed values
+func (f *BackfillOperationMetadataPhase) Set(v string) error {
+	switch v {
+	case `PUBLISHING_ONLINE`, `REFRESHING_UPSTREAM`, `WRITING_OFFLINE`:
+		*f = BackfillOperationMetadataPhase(v)
+		return nil
+	default:
+		return fmt.Errorf(`value "%s" is not one of "PUBLISHING_ONLINE", "REFRESHING_UPSTREAM", "WRITING_OFFLINE"`, v)
+	}
+}
+
+// Values returns all possible values for BackfillOperationMetadataPhase.
+//
+// There is no guarantee on the order of the values in the slice.
+func (f *BackfillOperationMetadataPhase) Values() []BackfillOperationMetadataPhase {
+	return []BackfillOperationMetadataPhase{
+		BackfillOperationMetadataPhasePublishingOnline,
+		BackfillOperationMetadataPhaseRefreshingUpstream,
+		BackfillOperationMetadataPhaseWritingOffline,
+	}
+}
+
+// Type always returns BackfillOperationMetadataPhase to satisfy [pflag.Value] interface
+func (f *BackfillOperationMetadataPhase) Type() string {
+	return "BackfillOperationMetadataPhase"
 }
 
 // Lifecycle state of a backfill.
@@ -2530,6 +2618,27 @@ func (s *Feature) UnmarshalJSON(b []byte) error {
 }
 
 func (s Feature) MarshalJSON() ([]byte, error) {
+	return marshal.Marshal(s)
+}
+
+// Backfill status of one requested feature.
+type FeatureBackfillStatus struct {
+	// Status of each output date range, covering each requested range plus one
+	// window after its end; adjacent ranges with the same state and phase are
+	// merged. Failed ranges appear while the backfill is still running and turn
+	// SUCCEEDED if a retry succeeds; empty for column-selection features.
+	DateStatuses []BackfillDateRangeStatus `json:"date_statuses,omitempty"`
+	// Full name of the feature.
+	FeatureFullName string `json:"feature_full_name,omitempty"`
+
+	ForceSendFields []string `json:"-" url:"-"`
+}
+
+func (s *FeatureBackfillStatus) UnmarshalJSON(b []byte) error {
+	return marshal.Unmarshal(b, s)
+}
+
+func (s FeatureBackfillStatus) MarshalJSON() ([]byte, error) {
 	return marshal.Marshal(s)
 }
 
@@ -7170,6 +7279,11 @@ type SawtoothWindow struct {
 	// on read. Features created before this field existed report their
 	// step_duration, or 24 hours when that is unset.
 	EffectiveStepDuration *duration.Duration `json:"effective_step_duration,omitempty"`
+	// When serving switches to a step's batch value, relative to the start of
+	// that step; before then it serves the previous step's. Resolved from
+	// effective_step_duration on every read: 18 hours for a 24-hour step.
+	// Training sets use it to match serving.
+	RefreshCutoffOffset *duration.Duration `json:"refresh_cutoff_offset,omitempty"`
 	// How often the batch-computed part of the window refreshes. The served
 	// window covers between window_duration - step_duration and window_duration
 	// of data. Must be one of 1h, 2h, 3h, 4h, 6h, 8h, 12h or 24h, and

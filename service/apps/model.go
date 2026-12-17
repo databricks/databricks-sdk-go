@@ -2741,6 +2741,17 @@ func (s Operation) MarshalJSON() ([]byte, error) {
 	return marshal.Marshal(s)
 }
 
+type RollbackAppDeploymentRequest struct {
+	// The id of the succeeded deployment to roll back to.
+	DeploymentId string `json:"deployment_id"`
+	// The name of the app to roll back.
+	Name string `json:"-" url:"-"`
+}
+
+func (s *RollbackAppDeploymentRequest) UnmarshalJSON(b []byte) error {
+	return marshal.Unmarshal(b, s)
+}
+
 // The scanner that produced a finding.
 type ScanFindingScannerType string
 

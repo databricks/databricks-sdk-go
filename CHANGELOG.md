@@ -1,5 +1,19 @@
 # Version changelog
 
+## Release v0.213.0 (2026-12-17)
+
+### Bug Fixes
+* Fix a data race in `useragent.InContext`: contexts derived concurrently from the same parent could overwrite each other's user agent entries.
+
+### API Changes
+* Add `Rollback` method for [w.Apps](https://pkg.go.dev/github.com/databricks/databricks-sdk-go/service/apps#AppsAPI) workspace-level service.
+* Add `Warnings` field for [aisearch.Endpoint](https://pkg.go.dev/github.com/databricks/databricks-sdk-go/service/aisearch#Endpoint).
+* Add `Source` field for [bundledeployments.Version](https://pkg.go.dev/github.com/databricks/databricks-sdk-go/service/bundledeployments#Version).
+* Add `Overrides` field for [jobs.TriggerConfiguration](https://pkg.go.dev/github.com/databricks/databricks-sdk-go/service/jobs#TriggerConfiguration).
+* Add `RefreshCutoffOffset` field for [ml.SawtoothWindow](https://pkg.go.dev/github.com/databricks/databricks-sdk-go/service/ml#SawtoothWindow).
+* Add `CrossWorkspacePolicy` field for [settings.AccountNetworkPolicy](https://pkg.go.dev/github.com/databricks/databricks-sdk-go/service/settings#AccountNetworkPolicy).
+* [Breaking] Remove `ReleaseNotes` and `Revision` fields for [lakewatch.ContentLibraryRule](https://pkg.go.dev/github.com/databricks/databricks-sdk-go/service/lakewatch#ContentLibraryRule).
+
 ## Release v0.212.0 (2026-12-16)
 
 ### Breaking Changes

@@ -1121,8 +1121,8 @@ func (f *ColumnTypeName) Type() string {
 
 // A connection that is dependent on a SQL object.
 type ConnectionDependency struct {
-	// Full name of the dependent connection, in the form of
-	// __connection_name__.
+	// Name of the dependent connection: connection_name or
+	// catalog.schema.connection_name.
 	ConnectionName string `json:"connection_name,omitempty"`
 
 	ForceSendFields []string `json:"-" url:"-"`
