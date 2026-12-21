@@ -83,44 +83,57 @@ func (f *Aggregation) Type() string {
 	return "Aggregation"
 }
 
+// A legacy Databricks SQL alert. An alert runs a saved query, compares a column
+// of the result against a threshold, and notifies its subscribers when the
+// condition is met. See
+// https://docs.databricks.com/aws/en/sql/user/alerts/legacy for details.
 type Alert struct {
-	// Trigger conditions of the alert.
+	// Condition that triggers the alert: a column of the query result, a
+	// comparison operator, and a threshold value. The value in the first row of
+	// the column is evaluated; aggregations are not supported through this API.
 	Condition *AlertCondition `json:"condition,omitempty"`
 	// The timestamp indicating when the alert was created.
 	CreateTime string `json:"create_time,omitempty"`
-	// Custom body of alert notification, if it exists. See [here] for custom
-	// templating instructions.
-	//
-	// [here]: https://docs.databricks.com/sql/user/alerts/index.html
+	// Custom body of the alert notification. It can use the template variables
+	// and HTML described at
+	// https://docs.databricks.com/aws/en/sql/user/alerts/legacy. If omitted,
+	// the default notification body is used.
 	CustomBody string `json:"custom_body,omitempty"`
-	// Custom subject of alert notification, if it exists. This can include
-	// email subject entries and Slack notification headers, for example. See
-	// [here] for custom templating instructions.
-	//
-	// [here]: https://docs.databricks.com/sql/user/alerts/index.html
+	// Custom subject of the alert notification, used as the email subject or
+	// the Slack message header. It can use the template variables described at
+	// https://docs.databricks.com/aws/en/sql/user/alerts/legacy. If omitted,
+	// the default subject is used.
 	CustomSubject string `json:"custom_subject,omitempty"`
-	// The display name of the alert.
+	// Display name of the alert, shown in list views and notifications. It must
+	// not be empty.
 	DisplayName string `json:"display_name,omitempty"`
 	// UUID identifying the alert.
 	Id string `json:"id,omitempty"`
-	// The workspace state of the alert. Used for tracking trashed status.
+	// Lifecycle state of the alert: `ACTIVE`, or `TRASHED` after it has been
+	// moved to the trash.
 	LifecycleState LifecycleState `json:"lifecycle_state,omitempty"`
-	// Whether to notify alert subscribers when alert returns back to normal.
+	// Whether to notify subscribers when the alert state changes from
+	// `TRIGGERED` back to `OK`. Defaults to true.
 	NotifyOnOk bool `json:"notify_on_ok,omitempty"`
 	// The owner's username. This field is set to "Unavailable" if the user has
 	// been deleted.
 	OwnerUserName string `json:"owner_user_name,omitempty"`
-	// The workspace path of the folder containing the alert.
+	// Workspace path of the folder containing the alert. Defaults to the
+	// creator's home folder when omitted on create. It cannot be changed after
+	// creation.
 	ParentPath string `json:"parent_path,omitempty"`
-	// UUID of the query attached to the alert.
+	// UUID of the saved query whose result the alert evaluates. The caller must
+	// have permission to view the query.
 	QueryId string `json:"query_id,omitempty"`
-	// Number of seconds an alert must wait after being triggered to rearm
-	// itself. After rearming, it can be triggered again. If 0 or not specified,
-	// the alert will not be triggered again.
+	// Number of seconds the alert waits after a notification before it can
+	// notify again while its state stays `TRIGGERED`. If 0 or not specified,
+	// the alert notifies once when its state changes to `TRIGGERED` and does
+	// not notify again until its state has changed.
 	SecondsToRetrigger int `json:"seconds_to_retrigger,omitempty"`
-	// Current state of the alert's trigger status. This field is set to UNKNOWN
-	// if the alert has not yet been evaluated or ran into an error during the
-	// last evaluation.
+	// Current state of the alert's trigger status: `TRIGGERED` if the condition
+	// was met on the last evaluation, `OK` if it was not, and `UNKNOWN` if the
+	// alert has not yet been evaluated or ran into an error during the last
+	// evaluation.
 	State AlertState `json:"state,omitempty"`
 	// Timestamp when the alert was last triggered, if the alert has been
 	// triggered before.
@@ -140,14 +153,20 @@ func (s Alert) MarshalJSON() ([]byte, error) {
 }
 
 type AlertCondition struct {
-	// Alert state if result is empty.
+	// State the alert takes when the query returns no rows. Defaults to
+	// `UNKNOWN` when not set.
 	EmptyResultState AlertState `json:"empty_result_state,omitempty"`
-	// Operator used for comparison in alert evaluation.
+	// Comparison operator applied between the operand column value and the
+	// threshold. The alert is triggered when the comparison is true. `IS_NULL`
+	// triggers when the column value is null; a threshold must still be
+	// supplied but its value is ignored.
 	Op AlertOperator `json:"op,omitempty"`
-	// Name of the column from the query result to use for comparison in alert
-	// evaluation.
+	// Left-hand side of the comparison. Through this API it must be a `column`
+	// naming a column of the query result; the value in the first row of that
+	// column is compared against the threshold.
 	Operand *AlertConditionOperand `json:"operand,omitempty"`
-	// Threshold value used for comparison in alert evaluation.
+	// Right-hand side of the comparison. Through this API it must be a fixed
+	// `value` whose type matches the operand column.
 	Threshold *AlertConditionThreshold `json:"threshold,omitempty"`
 }
 
@@ -156,6 +175,7 @@ func (s *AlertCondition) UnmarshalJSON(b []byte) error {
 }
 
 type AlertConditionOperand struct {
+	// A column of the query result. Used for the `operand` of a condition.
 	Column *AlertOperandColumn `json:"column,omitempty"`
 }
 
@@ -164,6 +184,7 @@ func (s *AlertConditionOperand) UnmarshalJSON(b []byte) error {
 }
 
 type AlertConditionThreshold struct {
+	// A fixed value. Used for the `threshold` of a condition.
 	Value *AlertOperandValue `json:"value,omitempty"`
 }
 
@@ -255,6 +276,7 @@ func (f *AlertLifecycleState) Type() string {
 }
 
 type AlertOperandColumn struct {
+	// Name of the column in the query result.
 	Name string `json:"name,omitempty"`
 
 	ForceSendFields []string `json:"-" url:"-"`
@@ -269,10 +291,11 @@ func (s AlertOperandColumn) MarshalJSON() ([]byte, error) {
 }
 
 type AlertOperandValue struct {
+	// Boolean threshold, for boolean columns.
 	BoolValue bool `json:"bool_value,omitempty"`
-
+	// Numeric threshold, for numeric columns.
 	DoubleValue float64 `json:"double_value,omitempty"`
-
+	// String threshold, for string or timestamp columns.
 	StringValue string `json:"string_value,omitempty"`
 
 	ForceSendFields []string `json:"-" url:"-"`
@@ -536,12 +559,19 @@ func (s AlertStatementParameter) MarshalJSON() ([]byte, error) {
 	return marshal.Marshal(s)
 }
 
+// A SQL alert. An alert runs a query on a schedule, evaluates the result
+// against a condition, and notifies users or notification destinations when the
+// condition is met.
 type AlertV2 struct {
 	// The timestamp indicating when the alert was created.
 	CreateTime string `json:"create_time,omitempty"`
-	// Custom description for the alert. support mustache template.
+	// Custom description for the alert, used as the notification body.
+	// Interpreted according to `custom_template_format`. The available template
+	// variables are listed at
+	// https://docs.databricks.com/aws/en/sql/user/alerts/create#notification-templates.
 	CustomDescription string `json:"custom_description,omitempty"`
-	// Custom summary for the alert. support mustache template.
+	// Custom summary for the alert, used as the notification subject.
+	// Interpreted according to `custom_template_format`.
 	CustomSummary string `json:"custom_summary,omitempty"`
 	// The format used to interpret the `custom_summary` and
 	// `custom_description` templates.
@@ -561,11 +591,13 @@ type AlertV2 struct {
 	// output-only field that shows the resolved run-as identity after applying
 	// permissions and defaults.
 	EffectiveRunAs *AlertV2RunAs `json:"effective_run_as,omitempty"`
-
+	// Condition evaluated against the query result, and who is notified when it
+	// is met.
 	Evaluation AlertV2Evaluation `json:"evaluation"`
 	// The canonical identifier of the alert to retrieve information about.
 	Id string `json:"id,omitempty"`
-	// Indicates whether the query is trashed.
+	// Indicates whether the alert is active (`ACTIVE`) or has been moved to the
+	// trash (`DELETED`).
 	LifecycleState AlertLifecycleState `json:"lifecycle_state,omitempty"`
 	// The owner's username. This field is set to "Unavailable" if the user has
 	// been deleted.
@@ -600,13 +632,13 @@ type AlertV2 struct {
 	// the `servicePrincipal/user` role. If not specified, the alert will run as
 	// the request user.
 	RunAs *AlertV2RunAs `json:"run_as,omitempty"`
-	// The run as username or application ID of service principal. On Create and
-	// Update, this field can be set to application ID of an active service
-	// principal. Setting this field requires the servicePrincipal/user role.
 	// Deprecated: Use `run_as` field instead. This field will be removed in a
-	// future release.
+	// future release. The run as username or application ID of service
+	// principal. On Create and Update, this field can be set to application ID
+	// of an active service principal. Setting this field requires the
+	// servicePrincipal/user role.
 	RunAsUserName string `json:"run_as_user_name,omitempty"`
-
+	// Schedule on which the alert runs its query and evaluates the condition.
 	Schedule CronSchedule `json:"schedule"`
 	// The timestamp indicating when the alert was updated.
 	UpdateTime string `json:"update_time,omitempty"`
@@ -625,10 +657,13 @@ func (s AlertV2) MarshalJSON() ([]byte, error) {
 }
 
 type AlertV2Evaluation struct {
-	// Operator used for comparison in alert evaluation.
+	// Operator used for comparison in alert evaluation. The alert is triggered
+	// when the comparison of the source value with the threshold is true.
+	// `IS_NULL` and `IS_NOT_NULL` take no threshold.
 	ComparisonOperator ComparisonOperator `json:"comparison_operator"`
-	// Alert state if result is empty. Please avoid setting this field to be
-	// `UNKNOWN` because `UNKNOWN` state is planned to be deprecated.
+	// Alert state if result is empty. If not set, an empty result sets the
+	// state to `ERROR`. Please avoid setting this field to be `UNKNOWN` because
+	// `UNKNOWN` state is planned to be deprecated.
 	EmptyResultState AlertEvaluationState `json:"empty_result_state,omitempty"`
 	// Timestamp of the last evaluation.
 	LastEvaluatedAt string `json:"last_evaluated_at,omitempty"`
@@ -636,9 +671,12 @@ type AlertV2Evaluation struct {
 	Notification *AlertV2Notification `json:"notification,omitempty"`
 	// Source column from result to use to evaluate alert
 	Source AlertV2OperandColumn `json:"source"`
-	// Latest state of alert evaluation.
+	// Latest state of alert evaluation: `TRIGGERED` when the condition was met,
+	// `OK` when it was not, and `ERROR` when the evaluation failed.
 	State AlertEvaluationState `json:"state,omitempty"`
-	// Threshold to user for alert evaluation, can be a column or a value.
+	// Threshold to compare the source column against, either another column or
+	// a fixed value. Not needed when `comparison_operator` is `IS_NULL` or
+	// `IS_NOT_NULL`.
 	Threshold *AlertV2Operand `json:"threshold,omitempty"`
 
 	ForceSendFields []string `json:"-" url:"-"`
@@ -662,7 +700,7 @@ type AlertV2Notification struct {
 	// evaluation where the condition is met, effectively making it always
 	// retrigger for notification purposes.
 	RetriggerSeconds int `json:"retrigger_seconds,omitempty"`
-
+	// Users and notification destinations that receive notifications.
 	Subscriptions []AlertV2Subscription `json:"subscriptions,omitempty"`
 
 	ForceSendFields []string `json:"-" url:"-"`
@@ -677,8 +715,9 @@ func (s AlertV2Notification) MarshalJSON() ([]byte, error) {
 }
 
 type AlertV2Operand struct {
+	// Compare the source against another column of the query result.
 	Column *AlertV2OperandColumn `json:"column,omitempty"`
-
+	// Compare the source against a fixed value.
 	Value *AlertV2OperandValue `json:"value,omitempty"`
 }
 
@@ -687,11 +726,14 @@ func (s *AlertV2Operand) UnmarshalJSON(b []byte) error {
 }
 
 type AlertV2OperandColumn struct {
-	// If not set, the behavior is equivalent to using `First row` in the UI.
+	// Aggregation applied to the column across all rows of the query result:
+	// `SUM`, `COUNT`, `COUNT_DISTINCT`, `AVG`, `MEDIAN`, `MIN`, `MAX` or
+	// `STDDEV`. If not set, the value in the first row is used, which is
+	// equivalent to using `First row` in the UI.
 	Aggregation Aggregation `json:"aggregation,omitempty"`
-
+	// Label for the column in notifications. Defaults to `name`.
 	Display string `json:"display,omitempty"`
-
+	// Name of the column in the query result.
 	Name string `json:"name"`
 
 	ForceSendFields []string `json:"-" url:"-"`
@@ -706,10 +748,11 @@ func (s AlertV2OperandColumn) MarshalJSON() ([]byte, error) {
 }
 
 type AlertV2OperandValue struct {
+	// Boolean threshold, for boolean columns.
 	BoolValue bool `json:"bool_value,omitempty"`
-
+	// Numeric threshold, for numeric columns.
 	DoubleValue float64 `json:"double_value,omitempty"`
-
+	// String threshold, for string or timestamp columns.
 	StringValue string `json:"string_value,omitempty"`
 
 	ForceSendFields []string `json:"-" url:"-"`
@@ -743,8 +786,10 @@ func (s AlertV2RunAs) MarshalJSON() ([]byte, error) {
 }
 
 type AlertV2Subscription struct {
+	// ID of the notification destination to notify, as returned by the
+	// Notification Destinations API.
 	DestinationId string `json:"destination_id,omitempty"`
-
+	// Email address of the workspace user to notify.
 	UserEmail string `json:"user_email,omitempty"`
 
 	ForceSendFields []string `json:"-" url:"-"`
@@ -793,8 +838,12 @@ func (s *CancelExecutionRequest) UnmarshalJSON(b []byte) error {
 // Configures the channel name and DBSQL version of the warehouse.
 // CHANNEL_NAME_CUSTOM should be chosen only when `dbsql_version` is specified.
 type Channel struct {
+	// Databricks SQL version to pin to. Set it if and only if name is
+	// CHANNEL_NAME_CUSTOM.
 	DbsqlVersion string `json:"dbsql_version,omitempty"`
-
+	// Channel to follow. CHANNEL_NAME_CURRENT is the default, and
+	// CHANNEL_NAME_PREVIEW carries the upcoming Databricks SQL release for
+	// testing.
 	Name ChannelName `json:"name,omitempty"`
 
 	ForceSendFields []string `json:"-" url:"-"`
@@ -1103,6 +1152,8 @@ func (s CreateAlert) MarshalJSON() ([]byte, error) {
 }
 
 type CreateAlertRequest struct {
+	// The alert to create. A display name, a `query_id`, and a `condition` are
+	// required.
 	Alert *CreateAlertRequestAlert `json:"alert,omitempty"`
 	// If true, automatically resolve alert display name conflicts. Otherwise,
 	// fail the request if the alert's display name conflicts with an existing
@@ -1120,31 +1171,42 @@ func (s CreateAlertRequest) MarshalJSON() ([]byte, error) {
 	return marshal.Marshal(s)
 }
 
+// A legacy Databricks SQL alert. An alert runs a saved query, compares a column
+// of the result against a threshold, and notifies its subscribers when the
+// condition is met. See
+// https://docs.databricks.com/aws/en/sql/user/alerts/legacy for details.
 type CreateAlertRequestAlert struct {
-	// Trigger conditions of the alert.
+	// Condition that triggers the alert: a column of the query result, a
+	// comparison operator, and a threshold value. The value in the first row of
+	// the column is evaluated; aggregations are not supported through this API.
 	Condition *AlertCondition `json:"condition,omitempty"`
-	// Custom body of alert notification, if it exists. See [here] for custom
-	// templating instructions.
-	//
-	// [here]: https://docs.databricks.com/sql/user/alerts/index.html
+	// Custom body of the alert notification. It can use the template variables
+	// and HTML described at
+	// https://docs.databricks.com/aws/en/sql/user/alerts/legacy. If omitted,
+	// the default notification body is used.
 	CustomBody string `json:"custom_body,omitempty"`
-	// Custom subject of alert notification, if it exists. This can include
-	// email subject entries and Slack notification headers, for example. See
-	// [here] for custom templating instructions.
-	//
-	// [here]: https://docs.databricks.com/sql/user/alerts/index.html
+	// Custom subject of the alert notification, used as the email subject or
+	// the Slack message header. It can use the template variables described at
+	// https://docs.databricks.com/aws/en/sql/user/alerts/legacy. If omitted,
+	// the default subject is used.
 	CustomSubject string `json:"custom_subject,omitempty"`
-	// The display name of the alert.
+	// Display name of the alert, shown in list views and notifications. It must
+	// not be empty.
 	DisplayName string `json:"display_name,omitempty"`
-	// Whether to notify alert subscribers when alert returns back to normal.
+	// Whether to notify subscribers when the alert state changes from
+	// `TRIGGERED` back to `OK`. Defaults to true.
 	NotifyOnOk bool `json:"notify_on_ok,omitempty"`
-	// The workspace path of the folder containing the alert.
+	// Workspace path of the folder containing the alert. Defaults to the
+	// creator's home folder when omitted on create. It cannot be changed after
+	// creation.
 	ParentPath string `json:"parent_path,omitempty"`
-	// UUID of the query attached to the alert.
+	// UUID of the saved query whose result the alert evaluates. The caller must
+	// have permission to view the query.
 	QueryId string `json:"query_id,omitempty"`
-	// Number of seconds an alert must wait after being triggered to rearm
-	// itself. After rearming, it can be triggered again. If 0 or not specified,
-	// the alert will not be triggered again.
+	// Number of seconds the alert waits after a notification before it can
+	// notify again while its state stays `TRIGGERED`. If 0 or not specified,
+	// the alert notifies once when its state changes to `TRIGGERED` and does
+	// not notify again until its state has changed.
 	SecondsToRetrigger int `json:"seconds_to_retrigger,omitempty"`
 
 	ForceSendFields []string `json:"-" url:"-"`
@@ -1184,7 +1246,7 @@ type CreateQueryRequest struct {
 	// fail the request if the query's display name conflicts with an existing
 	// query's display name.
 	AutoResolveDisplayName bool `json:"auto_resolve_display_name,omitempty"`
-
+	// The query to create. A display name and query text are required.
 	Query *CreateQueryRequestQuery `json:"query,omitempty"`
 
 	ForceSendFields []string `json:"-" url:"-"`
@@ -1198,6 +1260,9 @@ func (s CreateQueryRequest) MarshalJSON() ([]byte, error) {
 	return marshal.Marshal(s)
 }
 
+// A saved Databricks SQL query. A query stores the SQL text, the SQL warehouse
+// it runs on, its parameters, and metadata such as the display name,
+// description, owner, and tags.
 type CreateQueryRequestQuery struct {
 	// Whether to apply a 1000 row limit to the query result.
 	ApplyAutoLimit bool `json:"apply_auto_limit,omitempty"`
@@ -1215,11 +1280,16 @@ type CreateQueryRequestQuery struct {
 	ParentPath string `json:"parent_path,omitempty"`
 	// Text of the query to be run.
 	QueryText string `json:"query_text,omitempty"`
-	// Sets the "Run as" role for the object.
+	// Whose credentials the query runs with when it is shared. `VIEWER` uses
+	// the credentials of the user running the query. `OWNER` uses the owner's
+	// credentials where the product supports that, such as for legacy alerts
+	// and jobs. When omitted on create, the workspace default applies. A
+	// workspace admin can disallow `OWNER`.
 	RunAsMode RunAsMode `json:"run_as_mode,omitempty"`
 	// Name of the schema where this query will be executed.
 	Schema string `json:"schema,omitempty"`
-
+	// Tags attached to the query. Tags appear in the query list and can be used
+	// to filter it.
 	Tags []string `json:"tags,omitempty"`
 	// ID of the SQL warehouse attached to the query.
 	WarehouseId string `json:"warehouse_id,omitempty"`
@@ -1303,11 +1373,13 @@ type CreateWarehouseRequest struct {
 	// The amount of time in minutes that a SQL warehouse must be idle (i.e., no
 	// RUNNING queries) before it is automatically stopped.
 	//
-	// Supported values: - Must be == 0 or >= 10 mins - 0 indicates no autostop.
+	// Supported values: - Must be == 0 or >= 1 min for serverless warehouses. -
+	// Must be == 0 or >= 10 mins for classic and pro warehouses. - 0 indicates
+	// no autostop.
 	//
 	// Defaults to 120 mins
 	AutoStopMins int `json:"auto_stop_mins,omitempty"`
-	// Channel Details
+	// Channel that determines which Databricks SQL version the warehouse runs.
 	Channel *Channel `json:"channel,omitempty"`
 	// Size of the clusters allocated for this warehouse. Increasing the size of
 	// a spark cluster allows you to run larger queries on it. If you want to
@@ -1316,9 +1388,10 @@ type CreateWarehouseRequest struct {
 	// Supported values: - 2X-Small - X-Small - Small - Medium - Large - X-Large
 	// - 2X-Large - 3X-Large - 4X-Large - 5X-Large
 	ClusterSize string `json:"cluster_size,omitempty"`
-	// warehouse creator name
+	// Name of the user who created the warehouse. Set by the server and ignored
+	// in requests.
 	CreatorName string `json:"creator_name,omitempty"`
-	// Compute version label for a REALTIME warehouse. This field is output
+	// Compute version label for a Real-Time warehouse. This field is output
 	// only.
 	CustomerVersionLabel string `json:"customer_version_label,omitempty"`
 	// Configures whether the warehouse should use Photon optimized clusters.
@@ -1329,9 +1402,10 @@ type CreateWarehouseRequest struct {
 	EnableServerlessCompute bool `json:"enable_serverless_compute,omitempty"`
 	// Deprecated. Instance profile used to pass IAM role to the cluster
 	InstanceProfileArn string `json:"instance_profile_arn,omitempty"`
-	// Maximum compute capacity of a real-time SQL warehouse, in DBU per hour.
-	// Must be a multiple of 3 between 3 and 960. The effective maximum cannot
-	// be lower than the warehouse's minimum capacity.
+	// Maximum autoscaling capacity of a Real-Time SQL warehouse, in DBU per
+	// hour. Must be at least the minimum DBU for the selected warehouse size
+	// and no greater than the configured DBU limit. Actual capacity may be
+	// below this ceiling.
 	MaxDbu int `json:"max_dbu,omitempty"`
 	// Maximum number of clusters that the autoscaler will create to handle
 	// concurrent queries.
@@ -1350,9 +1424,9 @@ type CreateWarehouseRequest struct {
 	//
 	// Defaults to 1
 	MinNumClusters int `json:"min_num_clusters,omitempty"`
-	// Logical name for the cluster.
+	// Logical name for the warehouse.
 	//
-	// Supported values: - Must be unique within an org. - Must be less than 100
+	// Supported values: - Must be unique within an org. - Must be 1 to 100
 	// characters.
 	Name string `json:"name,omitempty"`
 	// Cluster size multiplier for Reyden warehouses. Scales the effective
@@ -1364,18 +1438,24 @@ type CreateWarehouseRequest struct {
 	// to 1.0. - Values above the configured maximum are capped at that maximum.
 	// - When absent, the warehouse is treated as having a multiplier of 1.0.
 	ReydenClusterSizeMultiplier float64 `json:"reyden_cluster_size_multiplier,omitempty"`
-	// Configurations whether the endpoint should use spot instances.
+	// Configures whether the warehouse should use spot instances.
+	// COST_OPTIMIZED uses spot instances where the cloud provider supports
+	// them, and RELIABILITY_OPTIMIZED uses on-demand instances only.
 	SpotInstancePolicy SpotInstancePolicy `json:"spot_instance_policy,omitempty"`
-	// Warehouse statement timeout in seconds.
+	// Maximum time in seconds that a statement can run on this warehouse before
+	// it is cancelled. Set to 0 to remove the warehouse-level timeout. Changing
+	// the value of a running warehouse restarts it. See
+	// https://docs.databricks.com/aws/en/sql/language-manual/parameters/statement_timeout.
 	StatementTimeout int `json:"statement_timeout,omitempty"`
 	// A set of key-value pairs that will be tagged on all resources (e.g., AWS
 	// instances and EBS volumes) associated with this SQL warehouse.
 	//
 	// Supported values: - Number of tags < 45.
 	Tags *EndpointTags `json:"tags,omitempty"`
-	// Warehouse type: `PRO` or `CLASSIC`. If you want to use serverless
-	// compute, you must set to `PRO` and also set the field
-	// `enable_serverless_compute` to `true`.
+	// Warehouse type: `PRO`, `CLASSIC`, or `REALTIME`. For serverless compute,
+	// use `PRO` or `REALTIME` with `enable_serverless_compute=true`. `REALTIME`
+	// requires serverless compute and Photon; `enable_photon` defaults to
+	// `true`.
 	WarehouseType CreateWarehouseRequestWarehouseType `json:"warehouse_type,omitempty"`
 
 	ForceSendFields []string `json:"-" url:"-"`
@@ -1473,10 +1553,11 @@ func (s CreateWidget) MarshalJSON() ([]byte, error) {
 }
 
 type CronSchedule struct {
-	// Indicate whether this schedule is paused or not.
+	// Indicates whether this schedule is paused. While paused, the alert is not
+	// evaluated.
 	PauseStatus SchedulePauseStatus `json:"pause_status,omitempty"`
 	// A cron expression using quartz syntax that specifies the schedule for
-	// this pipeline. Should use the quartz format described here:
+	// this alert. Should use the quartz format described here:
 	// http://www.quartz-scheduler.org/documentation/quartz-2.1.7/tutorials/tutorial-lesson-06.html
 	QuartzCronSchedule string `json:"quartz_cron_schedule"`
 	// A Java timezone id. The schedule will be resolved using this timezone.
@@ -1707,8 +1788,10 @@ func (f *DatePrecision) Type() string {
 }
 
 type DateRange struct {
+	// End of the range, in the same format as `start`.
 	End string `json:"end"`
-
+	// Start of the range in the format `yyyy-MM-dd`, optionally followed by a
+	// time as ` HH:mm` or ` HH:mm:ss`.
 	Start string `json:"start"`
 }
 
@@ -1724,7 +1807,8 @@ type DateRangeValue struct {
 	// Date-time precision to format the value into when the query is run.
 	// Defaults to DAY_PRECISION (YYYY-MM-DD).
 	Precision DatePrecision `json:"precision,omitempty"`
-
+	// Day the week starts on for week-based dynamic ranges such as `THIS_WEEK`
+	// and `LAST_WEEK`, from 0 (Sunday) to 6 (Saturday). Defaults to 0.
 	StartDayOfWeek int `json:"start_day_of_week,omitempty"`
 
 	ForceSendFields []string `json:"-" url:"-"`
@@ -1821,7 +1905,8 @@ func (f *DateRangeValueDynamicDateRange) Type() string {
 }
 
 type DateValue struct {
-	// Manually specified date-time value.
+	// Manually specified date-time value in the format `yyyy-MM-dd`, optionally
+	// followed by a time as ` HH:mm` or ` HH:mm:ss`.
 	DateValue string `json:"date_value,omitempty"`
 	// Dynamic date-time value based on current date-time.
 	DynamicDateValue DateValueDynamicDate `json:"dynamic_date_value,omitempty"`
@@ -1882,15 +1967,18 @@ func (f *DateValueDynamicDate) Type() string {
 // selected for SQL operations. If no override exists for a user, the workspace
 // default warehouse will be used.
 type DefaultWarehouseOverride struct {
-	// The ID component of the resource name (user ID).
+	// The numeric ID of the user that the override applies to. It is the last
+	// component of `name`.
 	DefaultWarehouseOverrideId string `json:"default_warehouse_override_id,omitempty"`
 	// The resource name of the default warehouse override. Format:
-	// default-warehouse-overrides/{default_warehouse_override_id}
+	// default-warehouse-overrides/{default_warehouse_override_id} Responses
+	// always contain the numeric user ID, even when the request used `me`.
 	Name string `json:"name,omitempty"`
 	// The type of override behavior.
 	Type DefaultWarehouseOverrideType `json:"type"`
-	// The specific warehouse ID when type is CUSTOM. Not set for LAST_SELECTED
-	// type.
+	// The ID of the SQL warehouse to preselect when `type` is `CUSTOM`. It is
+	// required for `CUSTOM` and must be a valid warehouse ID. It is ignored for
+	// `LAST_SELECTED` and is not returned for that type.
 	WarehouseId string `json:"warehouse_id,omitempty"`
 
 	ForceSendFields []string `json:"-" url:"-"`
@@ -2082,11 +2170,13 @@ type EditWarehouseRequest struct {
 	// The amount of time in minutes that a SQL warehouse must be idle (i.e., no
 	// RUNNING queries) before it is automatically stopped.
 	//
-	// Supported values: - Must be == 0 or >= 10 mins - 0 indicates no autostop.
+	// Supported values: - Must be == 0 or >= 1 min for serverless warehouses. -
+	// Must be == 0 or >= 10 mins for classic and pro warehouses. - 0 indicates
+	// no autostop.
 	//
 	// Defaults to 120 mins
 	AutoStopMins int `json:"auto_stop_mins,omitempty"`
-	// Channel Details
+	// Channel that determines which Databricks SQL version the warehouse runs.
 	Channel *Channel `json:"channel,omitempty"`
 	// Size of the clusters allocated for this warehouse. Increasing the size of
 	// a spark cluster allows you to run larger queries on it. If you want to
@@ -2095,9 +2185,10 @@ type EditWarehouseRequest struct {
 	// Supported values: - 2X-Small - X-Small - Small - Medium - Large - X-Large
 	// - 2X-Large - 3X-Large - 4X-Large - 5X-Large
 	ClusterSize string `json:"cluster_size,omitempty"`
-	// warehouse creator name
+	// Name of the user who created the warehouse. Set by the server and ignored
+	// in requests.
 	CreatorName string `json:"creator_name,omitempty"`
-	// Compute version label for a REALTIME warehouse. This field is output
+	// Compute version label for a Real-Time warehouse. This field is output
 	// only.
 	CustomerVersionLabel string `json:"customer_version_label,omitempty"`
 	// Configures whether the warehouse should use Photon optimized clusters.
@@ -2110,9 +2201,10 @@ type EditWarehouseRequest struct {
 	Id string `json:"-" url:"-"`
 	// Deprecated. Instance profile used to pass IAM role to the cluster
 	InstanceProfileArn string `json:"instance_profile_arn,omitempty"`
-	// Maximum compute capacity of a real-time SQL warehouse, in DBU per hour.
-	// Must be a multiple of 3 between 3 and 960. The effective maximum cannot
-	// be lower than the warehouse's minimum capacity.
+	// Maximum autoscaling capacity of a Real-Time SQL warehouse, in DBU per
+	// hour. Must be at least the minimum DBU for the selected warehouse size
+	// and no greater than the configured DBU limit. Actual capacity may be
+	// below this ceiling.
 	MaxDbu int `json:"max_dbu,omitempty"`
 	// Maximum number of clusters that the autoscaler will create to handle
 	// concurrent queries.
@@ -2131,9 +2223,9 @@ type EditWarehouseRequest struct {
 	//
 	// Defaults to 1
 	MinNumClusters int `json:"min_num_clusters,omitempty"`
-	// Logical name for the cluster.
+	// Logical name for the warehouse.
 	//
-	// Supported values: - Must be unique within an org. - Must be less than 100
+	// Supported values: - Must be unique within an org. - Must be 1 to 100
 	// characters.
 	Name string `json:"name,omitempty"`
 	// Cluster size multiplier for Reyden warehouses. Scales the effective
@@ -2145,18 +2237,24 @@ type EditWarehouseRequest struct {
 	// to 1.0. - Values above the configured maximum are capped at that maximum.
 	// - When absent, the warehouse is treated as having a multiplier of 1.0.
 	ReydenClusterSizeMultiplier float64 `json:"reyden_cluster_size_multiplier,omitempty"`
-	// Configurations whether the endpoint should use spot instances.
+	// Configures whether the warehouse should use spot instances.
+	// COST_OPTIMIZED uses spot instances where the cloud provider supports
+	// them, and RELIABILITY_OPTIMIZED uses on-demand instances only.
 	SpotInstancePolicy SpotInstancePolicy `json:"spot_instance_policy,omitempty"`
-	// Warehouse statement timeout in seconds.
+	// Maximum time in seconds that a statement can run on this warehouse before
+	// it is cancelled. Set to 0 to remove the warehouse-level timeout. Changing
+	// the value of a running warehouse restarts it. See
+	// https://docs.databricks.com/aws/en/sql/language-manual/parameters/statement_timeout.
 	StatementTimeout int `json:"statement_timeout,omitempty"`
 	// A set of key-value pairs that will be tagged on all resources (e.g., AWS
 	// instances and EBS volumes) associated with this SQL warehouse.
 	//
 	// Supported values: - Number of tags < 45.
 	Tags *EndpointTags `json:"tags,omitempty"`
-	// Warehouse type: `PRO` or `CLASSIC`. If you want to use serverless
-	// compute, you must set to `PRO` and also set the field
-	// `enable_serverless_compute` to `true`.
+	// Warehouse type: `PRO`, `CLASSIC`, or `REALTIME`. For serverless compute,
+	// use `PRO` or `REALTIME` with `enable_serverless_compute=true`. `REALTIME`
+	// requires serverless compute and Photon; `enable_photon` defaults to
+	// `true`.
 	WarehouseType EditWarehouseRequestWarehouseType `json:"warehouse_type,omitempty"`
 
 	ForceSendFields []string `json:"-" url:"-"`
@@ -2214,8 +2312,9 @@ func (f *EditWarehouseRequestWarehouseType) Type() string {
 }
 
 type EndpointConfPair struct {
+	// Name of the configuration parameter.
 	Key string `json:"key,omitempty"`
-
+	// Value of the configuration parameter.
 	Value string `json:"value,omitempty"`
 
 	ForceSendFields []string `json:"-" url:"-"`
@@ -2258,11 +2357,13 @@ type EndpointInfo struct {
 	// The amount of time in minutes that a SQL warehouse must be idle (i.e., no
 	// RUNNING queries) before it is automatically stopped.
 	//
-	// Supported values: - Must be == 0 or >= 10 mins - 0 indicates no autostop.
+	// Supported values: - Must be == 0 or >= 1 min for serverless warehouses. -
+	// Must be == 0 or >= 10 mins for classic and pro warehouses. - 0 indicates
+	// no autostop.
 	//
 	// Defaults to 120 mins
 	AutoStopMins int `json:"auto_stop_mins,omitempty"`
-	// Channel Details
+	// Channel that determines which Databricks SQL version the warehouse runs.
 	Channel *Channel `json:"channel,omitempty"`
 	// Size of the clusters allocated for this warehouse. Increasing the size of
 	// a spark cluster allows you to run larger queries on it. If you want to
@@ -2271,9 +2372,10 @@ type EndpointInfo struct {
 	// Supported values: - 2X-Small - X-Small - Small - Medium - Large - X-Large
 	// - 2X-Large - 3X-Large - 4X-Large - 5X-Large
 	ClusterSize string `json:"cluster_size,omitempty"`
-	// warehouse creator name
+	// Name of the user who created the warehouse. Set by the server and ignored
+	// in requests.
 	CreatorName string `json:"creator_name,omitempty"`
-	// Compute version label for a REALTIME warehouse. This field is output
+	// Compute version label for a Real-Time warehouse. This field is output
 	// only.
 	CustomerVersionLabel string `json:"customer_version_label,omitempty"`
 	// Configures whether the warehouse should use Photon optimized clusters.
@@ -2285,15 +2387,16 @@ type EndpointInfo struct {
 	// Optional health status. Assume the warehouse is healthy if this field is
 	// not set.
 	Health *EndpointHealth `json:"health,omitempty"`
-	// unique identifier for warehouse
+	// Unique identifier of the warehouse.
 	Id string `json:"id,omitempty"`
 	// Deprecated. Instance profile used to pass IAM role to the cluster
 	InstanceProfileArn string `json:"instance_profile_arn,omitempty"`
-	// the jdbc connection string for this warehouse
+	// JDBC connection string for the warehouse.
 	JdbcUrl string `json:"jdbc_url,omitempty"`
-	// Maximum compute capacity of a real-time SQL warehouse, in DBU per hour.
-	// Must be a multiple of 3 between 3 and 960. The effective maximum cannot
-	// be lower than the warehouse's minimum capacity.
+	// Maximum autoscaling capacity of a Real-Time SQL warehouse, in DBU per
+	// hour. Must be at least the minimum DBU for the selected warehouse size
+	// and no greater than the configured DBU limit. Actual capacity may be
+	// below this ceiling.
 	MaxDbu int `json:"max_dbu,omitempty"`
 	// Maximum number of clusters that the autoscaler will create to handle
 	// concurrent queries.
@@ -2312,14 +2415,15 @@ type EndpointInfo struct {
 	//
 	// Defaults to 1
 	MinNumClusters int `json:"min_num_clusters,omitempty"`
-	// Logical name for the cluster.
+	// Logical name for the warehouse.
 	//
-	// Supported values: - Must be unique within an org. - Must be less than 100
+	// Supported values: - Must be unique within an org. - Must be 1 to 100
 	// characters.
 	Name string `json:"name,omitempty"`
 	// Deprecated. current number of active sessions for the warehouse
 	NumActiveSessions int64 `json:"num_active_sessions,omitempty"`
-	// current number of clusters running for the service
+	// Number of clusters currently allocated to the warehouse, including
+	// clusters that are still starting.
 	NumClusters int `json:"num_clusters,omitempty"`
 	// ODBC parameters for the SQL warehouse
 	OdbcParams *OdbcParams `json:"odbc_params,omitempty"`
@@ -2332,20 +2436,26 @@ type EndpointInfo struct {
 	// to 1.0. - Values above the configured maximum are capped at that maximum.
 	// - When absent, the warehouse is treated as having a multiplier of 1.0.
 	ReydenClusterSizeMultiplier float64 `json:"reyden_cluster_size_multiplier,omitempty"`
-	// Configurations whether the endpoint should use spot instances.
+	// Configures whether the warehouse should use spot instances.
+	// COST_OPTIMIZED uses spot instances where the cloud provider supports
+	// them, and RELIABILITY_OPTIMIZED uses on-demand instances only.
 	SpotInstancePolicy SpotInstancePolicy `json:"spot_instance_policy,omitempty"`
-	// state of the endpoint
+	// Current state of the warehouse.
 	State State `json:"state,omitempty"`
-	// Warehouse statement timeout in seconds.
+	// Maximum time in seconds that a statement can run on this warehouse before
+	// it is cancelled. Set to 0 to remove the warehouse-level timeout. Changing
+	// the value of a running warehouse restarts it. See
+	// https://docs.databricks.com/aws/en/sql/language-manual/parameters/statement_timeout.
 	StatementTimeout int `json:"statement_timeout,omitempty"`
 	// A set of key-value pairs that will be tagged on all resources (e.g., AWS
 	// instances and EBS volumes) associated with this SQL warehouse.
 	//
 	// Supported values: - Number of tags < 45.
 	Tags *EndpointTags `json:"tags,omitempty"`
-	// Warehouse type: `PRO` or `CLASSIC`. If you want to use serverless
-	// compute, you must set to `PRO` and also set the field
-	// `enable_serverless_compute` to `true`.
+	// Warehouse type: `PRO`, `CLASSIC`, or `REALTIME`. For serverless compute,
+	// use `PRO` or `REALTIME` with `enable_serverless_compute=true`. `REALTIME`
+	// requires serverless compute and Photon; `enable_photon` defaults to
+	// `true`.
 	WarehouseType EndpointInfoWarehouseType `json:"warehouse_type,omitempty"`
 
 	ForceSendFields []string `json:"-" url:"-"`
@@ -2403,8 +2513,11 @@ func (f *EndpointInfoWarehouseType) Type() string {
 }
 
 type EndpointTagPair struct {
+	// Tag key. Keys must be unique within the warehouse and cannot use the keys
+	// that Databricks reserves for the tags it sets automatically.
 	Key string `json:"key,omitempty"`
-
+	// Tag value. Keys and values must follow the tagging rules of the cloud
+	// provider.
 	Value string `json:"value,omitempty"`
 
 	ForceSendFields []string `json:"-" url:"-"`
@@ -2419,6 +2532,8 @@ func (s EndpointTagPair) MarshalJSON() ([]byte, error) {
 }
 
 type EndpointTags struct {
+	// User-defined tags, applied in addition to the tags Databricks sets
+	// automatically.
 	CustomTags []EndpointTagPair `json:"custom_tags,omitempty"`
 }
 
@@ -2550,10 +2665,10 @@ type ExecuteStatementRequest struct {
 	//
 	// The parameters can be passed in the request body as follows:
 	//
-	// ` { ..., "statement": "SELECT * FROM my_table WHERE name = :my_name AND
+	// ``` { ..., "statement": "SELECT * FROM my_table WHERE name = :my_name AND
 	// date = :my_date", "parameters": [ { "name": "my_name", "value": "the
 	// name" }, { "name": "my_date", "value": "2020-01-01", "type": "DATE" } ] }
-	// `
+	// ```
 	//
 	// Currently, positional parameters denoted by a `?` marker are not
 	// supported by the Databricks SQL Statement Execution API.
@@ -2685,7 +2800,7 @@ type ExternalLink struct {
 	HttpHeaders map[string]string `json:"http_headers,omitempty"`
 	// When fetching, provides the `chunk_index` for the _next_ chunk. If
 	// absent, indicates there are no more chunks. The next chunk can be fetched
-	// with a :method:statementexecution/getstatementresultchunkn request.
+	// with a :method:statementexecution/getStatementResultChunkN request.
 	NextChunkIndex int `json:"next_chunk_index,omitempty"`
 	// When fetching, provides a link to fetch the _next_ chunk. If absent,
 	// indicates there are no more chunks. This link is an absolute `path` to be
@@ -2715,7 +2830,8 @@ type ExternalQuerySource struct {
 	DashboardId string `json:"dashboard_id,omitempty"`
 	// The canonical identifier for this Genie space
 	GenieSpaceId string `json:"genie_space_id,omitempty"`
-
+	// Identifiers of the job, job run, and task run that executed this
+	// statement, when it ran as part of a job.
 	JobInfo *ExternalQuerySourceJobInfo `json:"job_info,omitempty"`
 	// The canonical identifier for this legacy dashboard
 	LegacyDashboardId string `json:"legacy_dashboard_id,omitempty"`
@@ -2796,6 +2912,7 @@ func (f *Format) Type() string {
 }
 
 type GetAlertRequest struct {
+	// UUID of the alert to fetch.
 	Id string `json:"-" url:"-"`
 }
 
@@ -2804,6 +2921,7 @@ func (s *GetAlertRequest) UnmarshalJSON(b []byte) error {
 }
 
 type GetAlertV2Request struct {
+	// ID of the alert to retrieve, as returned in the alert's `id` field.
 	Id string `json:"-" url:"-"`
 }
 
@@ -2860,6 +2978,7 @@ func (s *GetQueriesLegacyRequest) UnmarshalJSON(b []byte) error {
 }
 
 type GetQueryRequest struct {
+	// UUID of the query to fetch.
 	Id string `json:"-" url:"-"`
 }
 
@@ -2896,6 +3015,7 @@ func (s *GetStatementRequest) UnmarshalJSON(b []byte) error {
 }
 
 type GetStatementResultChunkNRequest struct {
+	// The zero-based index of the result chunk to fetch.
 	ChunkIndex int `json:"-" url:"-"`
 	// The statement ID is returned upon successfully submitting a SQL
 	// statement, and is a required reference for all subsequent calls.
@@ -2946,11 +3066,13 @@ type GetWarehouseResponse struct {
 	// The amount of time in minutes that a SQL warehouse must be idle (i.e., no
 	// RUNNING queries) before it is automatically stopped.
 	//
-	// Supported values: - Must be == 0 or >= 10 mins - 0 indicates no autostop.
+	// Supported values: - Must be == 0 or >= 1 min for serverless warehouses. -
+	// Must be == 0 or >= 10 mins for classic and pro warehouses. - 0 indicates
+	// no autostop.
 	//
 	// Defaults to 120 mins
 	AutoStopMins int `json:"auto_stop_mins,omitempty"`
-	// Channel Details
+	// Channel that determines which Databricks SQL version the warehouse runs.
 	Channel *Channel `json:"channel,omitempty"`
 	// Size of the clusters allocated for this warehouse. Increasing the size of
 	// a spark cluster allows you to run larger queries on it. If you want to
@@ -2959,9 +3081,10 @@ type GetWarehouseResponse struct {
 	// Supported values: - 2X-Small - X-Small - Small - Medium - Large - X-Large
 	// - 2X-Large - 3X-Large - 4X-Large - 5X-Large
 	ClusterSize string `json:"cluster_size,omitempty"`
-	// warehouse creator name
+	// Name of the user who created the warehouse. Set by the server and ignored
+	// in requests.
 	CreatorName string `json:"creator_name,omitempty"`
-	// Compute version label for a REALTIME warehouse. This field is output
+	// Compute version label for a Real-Time warehouse. This field is output
 	// only.
 	CustomerVersionLabel string `json:"customer_version_label,omitempty"`
 	// Configures whether the warehouse should use Photon optimized clusters.
@@ -2973,15 +3096,16 @@ type GetWarehouseResponse struct {
 	// Optional health status. Assume the warehouse is healthy if this field is
 	// not set.
 	Health *EndpointHealth `json:"health,omitempty"`
-	// unique identifier for warehouse
+	// Unique identifier of the warehouse.
 	Id string `json:"id,omitempty"`
 	// Deprecated. Instance profile used to pass IAM role to the cluster
 	InstanceProfileArn string `json:"instance_profile_arn,omitempty"`
-	// the jdbc connection string for this warehouse
+	// JDBC connection string for the warehouse.
 	JdbcUrl string `json:"jdbc_url,omitempty"`
-	// Maximum compute capacity of a real-time SQL warehouse, in DBU per hour.
-	// Must be a multiple of 3 between 3 and 960. The effective maximum cannot
-	// be lower than the warehouse's minimum capacity.
+	// Maximum autoscaling capacity of a Real-Time SQL warehouse, in DBU per
+	// hour. Must be at least the minimum DBU for the selected warehouse size
+	// and no greater than the configured DBU limit. Actual capacity may be
+	// below this ceiling.
 	MaxDbu int `json:"max_dbu,omitempty"`
 	// Maximum number of clusters that the autoscaler will create to handle
 	// concurrent queries.
@@ -3000,14 +3124,15 @@ type GetWarehouseResponse struct {
 	//
 	// Defaults to 1
 	MinNumClusters int `json:"min_num_clusters,omitempty"`
-	// Logical name for the cluster.
+	// Logical name for the warehouse.
 	//
-	// Supported values: - Must be unique within an org. - Must be less than 100
+	// Supported values: - Must be unique within an org. - Must be 1 to 100
 	// characters.
 	Name string `json:"name,omitempty"`
 	// Deprecated. current number of active sessions for the warehouse
 	NumActiveSessions int64 `json:"num_active_sessions,omitempty"`
-	// current number of clusters running for the service
+	// Number of clusters currently allocated to the warehouse, including
+	// clusters that are still starting.
 	NumClusters int `json:"num_clusters,omitempty"`
 	// ODBC parameters for the SQL warehouse
 	OdbcParams *OdbcParams `json:"odbc_params,omitempty"`
@@ -3020,20 +3145,26 @@ type GetWarehouseResponse struct {
 	// to 1.0. - Values above the configured maximum are capped at that maximum.
 	// - When absent, the warehouse is treated as having a multiplier of 1.0.
 	ReydenClusterSizeMultiplier float64 `json:"reyden_cluster_size_multiplier,omitempty"`
-	// Configurations whether the endpoint should use spot instances.
+	// Configures whether the warehouse should use spot instances.
+	// COST_OPTIMIZED uses spot instances where the cloud provider supports
+	// them, and RELIABILITY_OPTIMIZED uses on-demand instances only.
 	SpotInstancePolicy SpotInstancePolicy `json:"spot_instance_policy,omitempty"`
-	// state of the endpoint
+	// Current state of the warehouse.
 	State State `json:"state,omitempty"`
-	// Warehouse statement timeout in seconds.
+	// Maximum time in seconds that a statement can run on this warehouse before
+	// it is cancelled. Set to 0 to remove the warehouse-level timeout. Changing
+	// the value of a running warehouse restarts it. See
+	// https://docs.databricks.com/aws/en/sql/language-manual/parameters/statement_timeout.
 	StatementTimeout int `json:"statement_timeout,omitempty"`
 	// A set of key-value pairs that will be tagged on all resources (e.g., AWS
 	// instances and EBS volumes) associated with this SQL warehouse.
 	//
 	// Supported values: - Number of tags < 45.
 	Tags *EndpointTags `json:"tags,omitempty"`
-	// Warehouse type: `PRO` or `CLASSIC`. If you want to use serverless
-	// compute, you must set to `PRO` and also set the field
-	// `enable_serverless_compute` to `true`.
+	// Warehouse type: `PRO`, `CLASSIC`, or `REALTIME`. For serverless compute,
+	// use `PRO` or `REALTIME` with `enable_serverless_compute=true`. `REALTIME`
+	// requires serverless compute and Photon; `enable_photon` defaults to
+	// `true`.
 	WarehouseType GetWarehouseResponseWarehouseType `json:"warehouse_type,omitempty"`
 
 	ForceSendFields []string `json:"-" url:"-"`
@@ -3095,8 +3226,11 @@ type GetWorkspaceWarehouseConfigResponse struct {
 	Channel *Channel `json:"channel,omitempty"`
 	// Deprecated: Use sql_configuration_parameters
 	ConfigParam *RepeatedEndpointConfPairs `json:"config_param,omitempty"`
-	// Spark confs for external hive metastore configuration JSON serialized
-	// size must be less than <= 512K
+	// Spark configuration applied to every warehouse in the workspace, for
+	// example to connect to an external Hive metastore or to configure access
+	// to cloud storage. Only allowlisted keys are accepted, and the
+	// JSON-serialized size must be at most 512 KB. See
+	// https://docs.databricks.com/aws/en/admin/sql/data-access-configuration.
 	DataAccessConfig []EndpointConfPair `json:"data_access_config,omitempty"`
 	// Deprecated: only setting this to true is allowed.
 	EnableServerlessCompute bool `json:"enable_serverless_compute,omitempty"`
@@ -3104,13 +3238,12 @@ type GetWorkspaceWarehouseConfigResponse struct {
 	// of the type field in CreateWarehouse and EditWarehouse). Note: Some types
 	// cannot be disabled, they don't need to be specified in
 	// SetWorkspaceWarehouseConfig. Note: Disabling a type may cause existing
-	// warehouses to be converted to another type. Used by frontend to save
-	// specific type availability in the warehouse create and edit form UI.
+	// warehouses to be converted to another type.
 	EnabledWarehouseTypes []WarehouseTypePair `json:"enabled_warehouse_types,omitempty"`
 	// Deprecated: Use sql_configuration_parameters
 	GlobalParam *RepeatedEndpointConfPairs `json:"global_param,omitempty"`
-	// GCP only: Google Service Account used to pass to cluster to access Google
-	// Cloud Storage
+	// GCP only: Google service account that the warehouse clusters use to
+	// access Google Cloud Storage.
 	GoogleServiceAccount string `json:"google_service_account,omitempty"`
 	// AWS Only: The instance profile used to pass an IAM role to the SQL
 	// warehouses. This configuration is also applied to the workspace's
@@ -3118,7 +3251,9 @@ type GetWorkspaceWarehouseConfigResponse struct {
 	InstanceProfileArn string `json:"instance_profile_arn,omitempty"`
 	// Security policy for warehouses
 	SecurityPolicy GetWorkspaceWarehouseConfigResponseSecurityPolicy `json:"security_policy,omitempty"`
-	// SQL configuration parameters
+	// SQL configuration parameters applied to every warehouse in the workspace.
+	// Only parameters that can be set at the workspace scope are accepted. See
+	// https://docs.databricks.com/aws/en/sql/language-manual/sql-ref-parameters.
 	SqlConfigurationParameters *RepeatedEndpointConfPairs `json:"sql_configuration_parameters,omitempty"`
 
 	ForceSendFields []string `json:"-" url:"-"`
@@ -3408,8 +3543,10 @@ func (f *LifecycleState) Type() string {
 }
 
 type ListAlertsRequest struct {
+	// Maximum number of alerts to return per page.
 	PageSize int `json:"-" url:"page_size,omitempty"`
-
+	// Token from the `next_page_token` of a previous response. Omit it to fetch
+	// the first page.
 	PageToken string `json:"-" url:"page_token,omitempty"`
 
 	ForceSendFields []string `json:"-" url:"-"`
@@ -3424,8 +3561,10 @@ func (s ListAlertsRequest) MarshalJSON() ([]byte, error) {
 }
 
 type ListAlertsResponse struct {
+	// Token to pass as `page_token` to fetch the next page. Omitted when there
+	// are no more pages.
 	NextPageToken string `json:"next_page_token,omitempty"`
-
+	// Alerts on this page.
 	Results []ListAlertsResponseAlert `json:"results,omitempty"`
 
 	ForceSendFields []string `json:"-" url:"-"`
@@ -3439,42 +3578,53 @@ func (s ListAlertsResponse) MarshalJSON() ([]byte, error) {
 	return marshal.Marshal(s)
 }
 
+// A legacy Databricks SQL alert. An alert runs a saved query, compares a column
+// of the result against a threshold, and notifies its subscribers when the
+// condition is met. See
+// https://docs.databricks.com/aws/en/sql/user/alerts/legacy for details.
 type ListAlertsResponseAlert struct {
-	// Trigger conditions of the alert.
+	// Condition that triggers the alert: a column of the query result, a
+	// comparison operator, and a threshold value. The value in the first row of
+	// the column is evaluated; aggregations are not supported through this API.
 	Condition *AlertCondition `json:"condition,omitempty"`
 	// The timestamp indicating when the alert was created.
 	CreateTime string `json:"create_time,omitempty"`
-	// Custom body of alert notification, if it exists. See [here] for custom
-	// templating instructions.
-	//
-	// [here]: https://docs.databricks.com/sql/user/alerts/index.html
+	// Custom body of the alert notification. It can use the template variables
+	// and HTML described at
+	// https://docs.databricks.com/aws/en/sql/user/alerts/legacy. If omitted,
+	// the default notification body is used.
 	CustomBody string `json:"custom_body,omitempty"`
-	// Custom subject of alert notification, if it exists. This can include
-	// email subject entries and Slack notification headers, for example. See
-	// [here] for custom templating instructions.
-	//
-	// [here]: https://docs.databricks.com/sql/user/alerts/index.html
+	// Custom subject of the alert notification, used as the email subject or
+	// the Slack message header. It can use the template variables described at
+	// https://docs.databricks.com/aws/en/sql/user/alerts/legacy. If omitted,
+	// the default subject is used.
 	CustomSubject string `json:"custom_subject,omitempty"`
-	// The display name of the alert.
+	// Display name of the alert, shown in list views and notifications. It must
+	// not be empty.
 	DisplayName string `json:"display_name,omitempty"`
 	// UUID identifying the alert.
 	Id string `json:"id,omitempty"`
-	// The workspace state of the alert. Used for tracking trashed status.
+	// Lifecycle state of the alert: `ACTIVE`, or `TRASHED` after it has been
+	// moved to the trash.
 	LifecycleState LifecycleState `json:"lifecycle_state,omitempty"`
-	// Whether to notify alert subscribers when alert returns back to normal.
+	// Whether to notify subscribers when the alert state changes from
+	// `TRIGGERED` back to `OK`. Defaults to true.
 	NotifyOnOk bool `json:"notify_on_ok,omitempty"`
 	// The owner's username. This field is set to "Unavailable" if the user has
 	// been deleted.
 	OwnerUserName string `json:"owner_user_name,omitempty"`
-	// UUID of the query attached to the alert.
+	// UUID of the saved query whose result the alert evaluates. The caller must
+	// have permission to view the query.
 	QueryId string `json:"query_id,omitempty"`
-	// Number of seconds an alert must wait after being triggered to rearm
-	// itself. After rearming, it can be triggered again. If 0 or not specified,
-	// the alert will not be triggered again.
+	// Number of seconds the alert waits after a notification before it can
+	// notify again while its state stays `TRIGGERED`. If 0 or not specified,
+	// the alert notifies once when its state changes to `TRIGGERED` and does
+	// not notify again until its state has changed.
 	SecondsToRetrigger int `json:"seconds_to_retrigger,omitempty"`
-	// Current state of the alert's trigger status. This field is set to UNKNOWN
-	// if the alert has not yet been evaluated or ran into an error during the
-	// last evaluation.
+	// Current state of the alert's trigger status: `TRIGGERED` if the condition
+	// was met on the last evaluation, `OK` if it was not, and `UNKNOWN` if the
+	// alert has not yet been evaluated or ran into an error during the last
+	// evaluation.
 	State AlertState `json:"state,omitempty"`
 	// Timestamp when the alert was last triggered, if the alert has been
 	// triggered before.
@@ -3494,8 +3644,11 @@ func (s ListAlertsResponseAlert) MarshalJSON() ([]byte, error) {
 }
 
 type ListAlertsV2Request struct {
+	// Maximum number of alerts to return per page. Values above 100 are coerced
+	// to 100.
 	PageSize int `json:"-" url:"page_size,omitempty"`
-
+	// Page token returned as `next_page_token` by a previous call. Omit it to
+	// retrieve the first page.
 	PageToken string `json:"-" url:"page_token,omitempty"`
 
 	ForceSendFields []string `json:"-" url:"-"`
@@ -3661,8 +3814,11 @@ func (s ListQueriesLegacyRequest) MarshalJSON() ([]byte, error) {
 }
 
 type ListQueriesRequest struct {
+	// Maximum number of queries to return per page. Values above 100 are
+	// coerced to 100.
 	PageSize int `json:"-" url:"page_size,omitempty"`
-
+	// Token from the `next_page_token` of a previous response. Omit it to fetch
+	// the first page.
 	PageToken string `json:"-" url:"page_token,omitempty"`
 
 	ForceSendFields []string `json:"-" url:"-"`
@@ -3697,18 +3853,18 @@ func (s ListQueriesResponse) MarshalJSON() ([]byte, error) {
 
 type ListQueryHistoryRequest struct {
 	// An optional filter object to limit query history results. Accepts
-	// parameters such as user IDs, endpoint IDs, and statuses to narrow the
+	// parameters such as user IDs, warehouse IDs, and statuses to narrow the
 	// returned data. In a URL, the parameters of this filter are specified with
 	// dot notation. For example: `filter_by.statement_ids`.
 	FilterBy *QueryFilter `json:"-" url:"filter_by,omitempty"`
 	// Whether to include the query metrics with each query. Only use this for a
 	// small subset of queries (max_results). Defaults to false.
 	IncludeMetrics bool `json:"-" url:"include_metrics,omitempty"`
-	// Limit the number of results returned in one page. Must be less than 1000
-	// and the default is 100.
+	// Limit the number of results returned in one page. Must be no more than
+	// 1000; the default is 100.
 	MaxResults int `json:"-" url:"max_results,omitempty"`
 	// A token that can be used to get the next page of results. The token can
-	// contains characters that need to be encoded before using it in a URL. For
+	// contain characters that need to be encoded before using it in a URL. For
 	// example, the character '+' needs to be replaced by %2B. This field is
 	// optional.
 	PageToken string `json:"-" url:"page_token,omitempty"`
@@ -3725,8 +3881,10 @@ func (s ListQueryHistoryRequest) MarshalJSON() ([]byte, error) {
 }
 
 type ListQueryObjectsResponse struct {
+	// Token to pass as `page_token` to fetch the next page. Omitted when there
+	// are no more pages.
 	NextPageToken string `json:"next_page_token,omitempty"`
-
+	// Queries on this page.
 	Results []ListQueryObjectsResponseQuery `json:"results,omitempty"`
 
 	ForceSendFields []string `json:"-" url:"-"`
@@ -3740,6 +3898,9 @@ func (s ListQueryObjectsResponse) MarshalJSON() ([]byte, error) {
 	return marshal.Marshal(s)
 }
 
+// A saved Databricks SQL query. A query stores the SQL text, the SQL warehouse
+// it runs on, its parameters, and metadata such as the display name,
+// description, owner, and tags.
 type ListQueryObjectsResponseQuery struct {
 	// Whether to apply a 1000 row limit to the query result.
 	ApplyAutoLimit bool `json:"apply_auto_limit,omitempty"`
@@ -3765,11 +3926,16 @@ type ListQueryObjectsResponseQuery struct {
 	Parameters []QueryParameter `json:"parameters,omitempty"`
 	// Text of the query to be run.
 	QueryText string `json:"query_text,omitempty"`
-	// Sets the "Run as" role for the object.
+	// Whose credentials the query runs with when it is shared. `VIEWER` uses
+	// the credentials of the user running the query. `OWNER` uses the owner's
+	// credentials where the product supports that, such as for legacy alerts
+	// and jobs. When omitted on create, the workspace default applies. A
+	// workspace admin can disallow `OWNER`.
 	RunAsMode RunAsMode `json:"run_as_mode,omitempty"`
 	// Name of the schema where this query will be executed.
 	Schema string `json:"schema,omitempty"`
-
+	// Tags attached to the query. Tags appear in the query list and can be used
+	// to filter it.
 	Tags []string `json:"tags,omitempty"`
 	// Timestamp when this query was last updated.
 	UpdateTime string `json:"update_time,omitempty"`
@@ -3907,6 +4073,7 @@ func (s MultiValuesOptions) MarshalJSON() ([]byte, error) {
 }
 
 type NumericValue struct {
+	// Number substituted for the parameter marker when the query runs.
 	Value float64 `json:"value,omitempty"`
 
 	ForceSendFields []string `json:"-" url:"-"`
@@ -4009,12 +4176,13 @@ func (f *ObjectTypePlural) Type() string {
 }
 
 type OdbcParams struct {
+	// Hostname of the workspace to connect to.
 	Hostname string `json:"hostname,omitempty"`
-
+	// HTTP path of the warehouse.
 	Path string `json:"path,omitempty"`
-
+	// The connection port is always 443.
 	Port int `json:"port,omitempty"`
-
+	// The transport protocol is always https.
 	Protocol string `json:"protocol,omitempty"`
 
 	ForceSendFields []string `json:"-" url:"-"`
@@ -4244,6 +4412,9 @@ func (f *PlansState) Type() string {
 	return "PlansState"
 }
 
+// A saved Databricks SQL query. A query stores the SQL text, the SQL warehouse
+// it runs on, its parameters, and metadata such as the display name,
+// description, owner, and tags.
 type Query struct {
 	// Whether to apply a 1000 row limit to the query result.
 	ApplyAutoLimit bool `json:"apply_auto_limit,omitempty"`
@@ -4271,11 +4442,16 @@ type Query struct {
 	ParentPath string `json:"parent_path,omitempty"`
 	// Text of the query to be run.
 	QueryText string `json:"query_text,omitempty"`
-	// Sets the "Run as" role for the object.
+	// Whose credentials the query runs with when it is shared. `VIEWER` uses
+	// the credentials of the user running the query. `OWNER` uses the owner's
+	// credentials where the product supports that, such as for legacy alerts
+	// and jobs. When omitted on create, the workspace default applies. A
+	// workspace admin can disallow `OWNER`.
 	RunAsMode RunAsMode `json:"run_as_mode,omitempty"`
 	// Name of the schema where this query will be executed.
 	Schema string `json:"schema,omitempty"`
-
+	// Tags attached to the query. Tags appear in the query list and can be used
+	// to filter it.
 	Tags []string `json:"tags,omitempty"`
 	// Timestamp when this query was last updated.
 	UpdateTime string `json:"update_time,omitempty"`
@@ -4372,7 +4548,8 @@ func (s *QueryFilter) UnmarshalJSON(b []byte) error {
 }
 
 type QueryInfo struct {
-	// The ID of the cached query if this result retrieved from cache
+	// The ID of the query whose cached result was returned, if this result was
+	// retrieved from the cache.
 	CacheQueryId string `json:"cache_query_id,omitempty"`
 	// SQL Warehouse channel information at the time of query execution
 	ChannelUsed *ChannelInfo `json:"channel_used,omitempty"`
@@ -4381,9 +4558,9 @@ type QueryInfo struct {
 	// provided by client applications. While values are expected to remain
 	// static over time, this cannot be guaranteed.
 	ClientApplication string `json:"client_application,omitempty"`
-	// Total time of the statement execution. This value does not include the
-	// time taken to retrieve the results, which can result in a discrepancy
-	// between this value and the start-to-finish wall-clock time.
+	// Total time of the statement execution, in milliseconds. This value does
+	// not include the time taken to retrieve the results, which can result in a
+	// discrepancy between this value and the start-to-finish wall-clock time.
 	Duration int64 `json:"duration,omitempty"`
 	// Alias for `warehouse_id`.
 	EndpointId string `json:"endpoint_id,omitempty"`
@@ -4394,27 +4571,34 @@ type QueryInfo struct {
 	// The email address or username of the user whose credentials were used to
 	// run the query.
 	ExecutedAsUserName string `json:"executed_as_user_name,omitempty"`
-	// The time execution of the query ended.
+	// The time execution of the query ended, in milliseconds since the Unix
+	// epoch.
 	ExecutionEndTimeMs int64 `json:"execution_end_time_ms,omitempty"`
-	// Whether more updates for the query are expected.
+	// Whether the query has reached a final state, so no further updates to
+	// this record are expected.
 	IsFinal bool `json:"is_final,omitempty"`
 	// A key that can be used to look up query details.
 	LookupKey string `json:"lookup_key,omitempty"`
-	// Metrics about query execution.
+	// Metrics about query execution. Only returned when `include_metrics` is
+	// true in the request.
 	Metrics *QueryMetrics `json:"metrics,omitempty"`
 	// Whether plans exist for the execution, or the reason why they are missing
 	PlansState PlansState `json:"plans_state,omitempty"`
-	// The time the query ended.
+	// The time the query ended, in milliseconds since the Unix epoch.
 	QueryEndTimeMs int64 `json:"query_end_time_ms,omitempty"`
-	// The query ID.
+	// The UUID that uniquely identifies the query execution. It matches the
+	// statement ID shown in the Query History UI and the values accepted by the
+	// `statement_ids` filter.
 	QueryId string `json:"query_id,omitempty"`
 	// A struct that contains key-value pairs representing Databricks entities
 	// that were involved in the execution of this statement, such as jobs,
 	// notebooks, or dashboards. This field only records Databricks entities.
 	QuerySource *ExternalQuerySource `json:"query_source,omitempty"`
-	// The time the query started.
+	// The time the query started, in milliseconds since the Unix epoch.
 	QueryStartTimeMs int64 `json:"query_start_time_ms,omitempty"`
-	// A query execution can be optionally annotated with query tags
+	// Key-value tags attached to the query execution, for example with the `SET
+	// QUERY_TAGS` statement, for grouping and filtering. See
+	// https://docs.databricks.com/aws/en/sql/user/queries/query-tags.
 	QueryTags []QueryTag `json:"query_tags,omitempty"`
 	// The text of the query.
 	QueryText string `json:"query_text,omitempty"`
@@ -4427,7 +4611,7 @@ type QueryInfo struct {
 	SparkUiUrl string `json:"spark_ui_url,omitempty"`
 	// Type of statement for this query
 	StatementType QueryStatementType `json:"statement_type,omitempty"`
-	// Query status with one the following values:
+	// Query status with one of the following values:
 	//
 	// - `QUEUED`: Query has been received and queued. - `RUNNING`: Query has
 	// started. - `CANCELED`: Query has been cancelled by the user. - `FAILED`:
@@ -4437,7 +4621,7 @@ type QueryInfo struct {
 	UserId int64 `json:"user_id,omitempty"`
 	// The email address or username of the user who ran the query.
 	UserName string `json:"user_name,omitempty"`
-	// Warehouse ID.
+	// ID of the warehouse that ran the query.
 	WarehouseId string `json:"warehouse_id,omitempty"`
 
 	ForceSendFields []string `json:"-" url:"-"`
@@ -4483,8 +4667,8 @@ type QueryMetrics struct {
 	// shuffle, in bytes.
 	NetworkSentBytes int64 `json:"network_sent_bytes,omitempty"`
 	// Timestamp of when the query was enqueued waiting while the warehouse was
-	// at max load. This field is optional and will not appear if the query
-	// skipped the overloading queue.
+	// at max load, in milliseconds since the Unix epoch. This field is optional
+	// and will not appear if the query skipped the overloading queue.
 	OverloadingQueueStartTimestamp int64 `json:"overloading_queue_start_timestamp,omitempty"`
 	// Total execution time for all individual Photon query engine tasks in the
 	// query, in milliseconds.
@@ -4496,15 +4680,16 @@ type QueryMetrics struct {
 	// projected_remaining_task_total_time_ms / maximum concurrency
 	ProjectedRemainingWallclockTimeMs int64 `json:"projected_remaining_wallclock_time_ms,omitempty"`
 	// Timestamp of when the query was enqueued waiting for a cluster to be
-	// provisioned for the warehouse. This field is optional and will not appear
-	// if the query skipped the provisioning queue.
+	// provisioned for the warehouse, in milliseconds since the Unix epoch. This
+	// field is optional and will not appear if the query skipped the
+	// provisioning queue.
 	ProvisioningQueueStartTimestamp int64 `json:"provisioning_queue_start_timestamp,omitempty"`
 	// Total number of file bytes in all tables not read due to pruning
 	PrunedBytes int64 `json:"pruned_bytes,omitempty"`
 	// Total number of files from all tables not read due to pruning
 	PrunedFilesCount int64 `json:"pruned_files_count,omitempty"`
 	// Timestamp of when the underlying compute started compilation of the
-	// query.
+	// query, in milliseconds since the Unix epoch.
 	QueryCompilationStartTimestamp int64 `json:"query_compilation_start_timestamp,omitempty"`
 	// Total size of data read by the query, in bytes.
 	ReadBytes int64 `json:"read_bytes,omitempty"`
@@ -4531,8 +4716,8 @@ type QueryMetrics struct {
 	RowsProducedCount int64 `json:"rows_produced_count,omitempty"`
 	// Total number of rows read by the query.
 	RowsReadCount int64 `json:"rows_read_count,omitempty"`
-	// number of remaining tasks to complete, calculated by autoscaler
-	// StatementAnalysis.scala deprecated: use remaining_task_count instead
+	// Deprecated: use `remaining_task_count` instead. Number of remaining tasks
+	// to complete.
 	RunnableTasks int64 `json:"runnable_tasks,omitempty"`
 	// Size of data temporarily written to disk while executing the query, in
 	// bytes.
@@ -4546,11 +4731,11 @@ type QueryMetrics struct {
 	// Total execution time of the query from the client’s point of view, in
 	// milliseconds.
 	TotalTimeMs int64 `json:"total_time_ms,omitempty"`
-	// remaining work to be done across all stages in the query, calculated by
-	// autoscaler StatementAnalysis.scala, in milliseconds deprecated: using
-	// projected_remaining_task_total_time_ms instead
+	// Deprecated: use `projected_remaining_task_total_time_ms` instead.
+	// Remaining work to be done across all stages in the query, in
+	// milliseconds.
 	WorkToBeDone int64 `json:"work_to_be_done,omitempty"`
-	// Size pf persistent data written to cloud object storage in your cloud
+	// Size of persistent data written to cloud object storage in your cloud
 	// tenant, in bytes.
 	WriteRemoteBytes int64 `json:"write_remote_bytes,omitempty"`
 
@@ -4817,8 +5002,9 @@ func (f *QueryStatus) Type() string {
 // users to attribute the executions by key and optional value to filter by.
 // QueryTag is the user-facing representation.
 type QueryTag struct {
+	// The key of the tag.
 	Key string `json:"key"`
-
+	// The value of the tag. Key-only tags have no value.
 	Value string `json:"value,omitempty"`
 
 	ForceSendFields []string `json:"-" url:"-"`
@@ -4835,7 +5021,7 @@ func (s QueryTag) MarshalJSON() ([]byte, error) {
 type RepeatedEndpointConfPairs struct {
 	// Deprecated: Use configuration_pairs
 	ConfigPair []EndpointConfPair `json:"config_pair,omitempty"`
-
+	// Configuration parameters, each a key-value pair.
 	ConfigurationPairs []EndpointConfPair `json:"configuration_pairs,omitempty"`
 }
 
@@ -4875,11 +5061,12 @@ type ResultData struct {
 	// non-null value is formatted as a string. Null values are encoded as JSON
 	// `null`.
 	DataArray [][]string `json:"data_array,omitempty"`
-
+	// Short-lived cloud-storage links to the result data, used with the
+	// `EXTERNAL_LINKS` disposition.
 	ExternalLinks []ExternalLink `json:"external_links,omitempty"`
 	// When fetching, provides the `chunk_index` for the _next_ chunk. If
 	// absent, indicates there are no more chunks. The next chunk can be fetched
-	// with a :method:statementexecution/getstatementresultchunkn request.
+	// with a :method:statementexecution/getStatementResultChunkN request.
 	NextChunkIndex int `json:"next_chunk_index,omitempty"`
 	// When fetching, provides a link to fetch the _next_ chunk. If absent,
 	// indicates there are no more chunks. This link is an absolute `path` to be
@@ -4906,9 +5093,9 @@ func (s ResultData) MarshalJSON() ([]byte, error) {
 type ResultManifest struct {
 	// Array of result set chunk metadata.
 	Chunks []BaseChunkInfo `json:"chunks,omitempty"`
-
+	// The format of the result data, as requested with `format`.
 	Format Format `json:"format,omitempty"`
-
+	// The schema of the result set: the ordered list of column descriptions.
 	Schema *ResultSchema `json:"schema,omitempty"`
 	// The total number of bytes in the result set. This field is not available
 	// when using `INLINE` disposition.
@@ -4934,8 +5121,9 @@ func (s ResultManifest) MarshalJSON() ([]byte, error) {
 
 // The schema is an ordered list of column descriptions.
 type ResultSchema struct {
+	// The number of columns in the result set.
 	ColumnCount int `json:"column_count,omitempty"`
-
+	// The column descriptions, in result set order.
 	Columns []ColumnInfo `json:"columns,omitempty"`
 
 	ForceSendFields []string `json:"-" url:"-"`
@@ -5061,6 +5249,7 @@ func (f *SchedulePauseStatus) Type() string {
 }
 
 type ServiceError struct {
+	// The error code that classifies the failure.
 	ErrorCode ServiceErrorCode `json:"error_code,omitempty"`
 	// A brief summary of the error condition.
 	Message string `json:"message,omitempty"`
@@ -5190,8 +5379,11 @@ type SetWorkspaceWarehouseConfigRequest struct {
 	Channel *Channel `json:"channel,omitempty"`
 	// Deprecated: Use sql_configuration_parameters
 	ConfigParam *RepeatedEndpointConfPairs `json:"config_param,omitempty"`
-	// Spark confs for external hive metastore configuration JSON serialized
-	// size must be less than <= 512K
+	// Spark configuration applied to every warehouse in the workspace, for
+	// example to connect to an external Hive metastore or to configure access
+	// to cloud storage. Only allowlisted keys are accepted, and the
+	// JSON-serialized size must be at most 512 KB. See
+	// https://docs.databricks.com/aws/en/admin/sql/data-access-configuration.
 	DataAccessConfig []EndpointConfPair `json:"data_access_config,omitempty"`
 	// Deprecated: only setting this to true is allowed.
 	EnableServerlessCompute bool `json:"enable_serverless_compute,omitempty"`
@@ -5199,13 +5391,12 @@ type SetWorkspaceWarehouseConfigRequest struct {
 	// of the type field in CreateWarehouse and EditWarehouse). Note: Some types
 	// cannot be disabled, they don't need to be specified in
 	// SetWorkspaceWarehouseConfig. Note: Disabling a type may cause existing
-	// warehouses to be converted to another type. Used by frontend to save
-	// specific type availability in the warehouse create and edit form UI.
+	// warehouses to be converted to another type.
 	EnabledWarehouseTypes []WarehouseTypePair `json:"enabled_warehouse_types,omitempty"`
 	// Deprecated: Use sql_configuration_parameters
 	GlobalParam *RepeatedEndpointConfPairs `json:"global_param,omitempty"`
-	// GCP only: Google Service Account used to pass to cluster to access Google
-	// Cloud Storage
+	// GCP only: Google service account that the warehouse clusters use to
+	// access Google Cloud Storage.
 	GoogleServiceAccount string `json:"google_service_account,omitempty"`
 	// AWS Only: The instance profile used to pass an IAM role to the SQL
 	// warehouses. This configuration is also applied to the workspace's
@@ -5213,7 +5404,9 @@ type SetWorkspaceWarehouseConfigRequest struct {
 	InstanceProfileArn string `json:"instance_profile_arn,omitempty"`
 	// Security policy for warehouses
 	SecurityPolicy SetWorkspaceWarehouseConfigRequestSecurityPolicy `json:"security_policy,omitempty"`
-	// SQL configuration parameters
+	// SQL configuration parameters applied to every warehouse in the workspace.
+	// Only parameters that can be set at the workspace scope are accepted. See
+	// https://docs.databricks.com/aws/en/sql/language-manual/sql-ref-parameters.
 	SqlConfigurationParameters *RepeatedEndpointConfPairs `json:"sql_configuration_parameters,omitempty"`
 
 	ForceSendFields []string `json:"-" url:"-"`
@@ -5404,14 +5597,27 @@ func (s StatementParameterListItem) MarshalJSON() ([]byte, error) {
 	return marshal.Marshal(s)
 }
 
+// Statement Execution works with all SQL warehouse types, including
+// Lakehouse//RT. Statement Execution (Lakehouse//RT) is optimized for
+// Lakehouse//RT warehouses, with lower latency and higher concurrency, and
+// takes `warehouse_id` as a path parameter.
 type StatementResponse struct {
+	// The schema and metadata of the result set. Present when `status.state` is
+	// `SUCCEEDED`.
 	Manifest *ResultManifest `json:"manifest,omitempty"`
-
+	// Contains the result data of a single chunk when using `INLINE`
+	// disposition. When using `EXTERNAL_LINKS` disposition, the array
+	// `external_links` is used instead to provide short-lived cloud-storage
+	// URLs to the result data in cloud storage. Exactly one of these
+	// alternatives is used. Calls to `getResultData` return the link for the
+	// requested chunk; `executeStatement` and `getStatementResult` responses
+	// can contain links for multiple chunks.
 	Result *ResultData `json:"result,omitempty"`
 	// The statement ID is returned upon successfully submitting a SQL
 	// statement, and is a required reference for all subsequent calls.
 	StatementId string `json:"statement_id,omitempty"`
-
+	// The execution state of the statement and, if it failed, the error
+	// details.
 	Status *StatementStatus `json:"status,omitempty"`
 
 	ForceSendFields []string `json:"-" url:"-"`
@@ -5477,6 +5683,8 @@ func (f *StatementState) Type() string {
 // The status response includes execution state and if relevant, error
 // information.
 type StatementStatus struct {
+	// The error that caused the statement to fail. Only populated when `state`
+	// is `FAILED`.
 	Error *ServiceError `json:"error,omitempty"`
 	// SQLSTATE error code returned when the statement execution fails. Only
 	// populated when the statement status is `FAILED`.
@@ -5594,6 +5802,8 @@ func (f *SuccessMessage) Type() string {
 }
 
 type TaskTimeOverRange struct {
+	// Each entry covers one consecutive time bucket of length `interval`,
+	// starting at `query_start_time_ms`.
 	Entries []TaskTimeOverRangeEntry `json:"entries,omitempty"`
 	// interval length for all entries (difference in start time and end time of
 	// an entry range) the same for all entries start time of first interval is
@@ -6279,6 +6489,8 @@ func (f *TerminationReasonType) Type() string {
 }
 
 type TextValue struct {
+	// Text substituted for the parameter marker when the query runs. Quotation
+	// marks are added around the value automatically.
 	Value string `json:"value,omitempty"`
 
 	ForceSendFields []string `json:"-" url:"-"`
@@ -6293,9 +6505,9 @@ func (s TextValue) MarshalJSON() ([]byte, error) {
 }
 
 type TimeRange struct {
-	// The end time in milliseconds.
+	// End of the range, in milliseconds since the Unix epoch.
 	EndTimeMs int64 `json:"end_time_ms,omitempty" url:"end_time_ms,omitempty"`
-	// The start time in milliseconds.
+	// Start of the range, in milliseconds since the Unix epoch.
 	StartTimeMs int64 `json:"start_time_ms,omitempty" url:"start_time_ms,omitempty"`
 
 	ForceSendFields []string `json:"-" url:"-"`
@@ -6344,6 +6556,7 @@ func (s TransferOwnershipRequest) MarshalJSON() ([]byte, error) {
 }
 
 type TrashAlertRequest struct {
+	// UUID of the alert to move to the trash.
 	Id string `json:"-" url:"-"`
 }
 
@@ -6352,6 +6565,7 @@ func (s *TrashAlertRequest) UnmarshalJSON(b []byte) error {
 }
 
 type TrashAlertV2Request struct {
+	// ID of the alert to move to the trash.
 	Id string `json:"-" url:"-"`
 	// Whether to permanently delete the alert. If not set, the alert will only
 	// be soft deleted.
@@ -6369,6 +6583,7 @@ func (s TrashAlertV2Request) MarshalJSON() ([]byte, error) {
 }
 
 type TrashQueryRequest struct {
+	// UUID of the query to move to the trash.
 	Id string `json:"-" url:"-"`
 }
 
@@ -6377,13 +6592,19 @@ func (s *TrashQueryRequest) UnmarshalJSON(b []byte) error {
 }
 
 type UpdateAlertRequest struct {
+	// Alert fields to update. Only the fields named in `update_mask` are
+	// changed.
 	Alert *UpdateAlertRequestAlert `json:"alert,omitempty"`
 	// If true, automatically resolve alert display name conflicts. Otherwise,
 	// fail the request if the alert's display name conflicts with an existing
 	// alert's display name.
 	AutoResolveDisplayName bool `json:"auto_resolve_display_name,omitempty"`
-
+	// UUID of the alert to update.
 	Id string `json:"-" url:"-"`
+	// Comma-separated list of the alert fields to update, such as
+	// `display_name` or `condition`. Fields not listed keep their current
+	// values.
+	//
 	// The field mask must be a single string, with multiple fields separated by
 	// commas (no spaces). The field path is relative to the resource object,
 	// using a dot (`.`) to navigate sub-fields (e.g., `author.given_name`).
@@ -6408,32 +6629,41 @@ func (s UpdateAlertRequest) MarshalJSON() ([]byte, error) {
 	return marshal.Marshal(s)
 }
 
+// A legacy Databricks SQL alert. An alert runs a saved query, compares a column
+// of the result against a threshold, and notifies its subscribers when the
+// condition is met. See
+// https://docs.databricks.com/aws/en/sql/user/alerts/legacy for details.
 type UpdateAlertRequestAlert struct {
-	// Trigger conditions of the alert.
+	// Condition that triggers the alert: a column of the query result, a
+	// comparison operator, and a threshold value. The value in the first row of
+	// the column is evaluated; aggregations are not supported through this API.
 	Condition *AlertCondition `json:"condition,omitempty"`
-	// Custom body of alert notification, if it exists. See [here] for custom
-	// templating instructions.
-	//
-	// [here]: https://docs.databricks.com/sql/user/alerts/index.html
+	// Custom body of the alert notification. It can use the template variables
+	// and HTML described at
+	// https://docs.databricks.com/aws/en/sql/user/alerts/legacy. If omitted,
+	// the default notification body is used.
 	CustomBody string `json:"custom_body,omitempty"`
-	// Custom subject of alert notification, if it exists. This can include
-	// email subject entries and Slack notification headers, for example. See
-	// [here] for custom templating instructions.
-	//
-	// [here]: https://docs.databricks.com/sql/user/alerts/index.html
+	// Custom subject of the alert notification, used as the email subject or
+	// the Slack message header. It can use the template variables described at
+	// https://docs.databricks.com/aws/en/sql/user/alerts/legacy. If omitted,
+	// the default subject is used.
 	CustomSubject string `json:"custom_subject,omitempty"`
-	// The display name of the alert.
+	// Display name of the alert, shown in list views and notifications. It must
+	// not be empty.
 	DisplayName string `json:"display_name,omitempty"`
-	// Whether to notify alert subscribers when alert returns back to normal.
+	// Whether to notify subscribers when the alert state changes from
+	// `TRIGGERED` back to `OK`. Defaults to true.
 	NotifyOnOk bool `json:"notify_on_ok,omitempty"`
 	// The owner's username. This field is set to "Unavailable" if the user has
 	// been deleted.
 	OwnerUserName string `json:"owner_user_name,omitempty"`
-	// UUID of the query attached to the alert.
+	// UUID of the saved query whose result the alert evaluates. The caller must
+	// have permission to view the query.
 	QueryId string `json:"query_id,omitempty"`
-	// Number of seconds an alert must wait after being triggered to rearm
-	// itself. After rearming, it can be triggered again. If 0 or not specified,
-	// the alert will not be triggered again.
+	// Number of seconds the alert waits after a notification before it can
+	// notify again while its state stays `TRIGGERED`. If 0 or not specified,
+	// the alert notifies once when its state changes to `TRIGGERED` and does
+	// not notify again until its state has changed.
 	SecondsToRetrigger int `json:"seconds_to_retrigger,omitempty"`
 
 	ForceSendFields []string `json:"-" url:"-"`
@@ -6451,17 +6681,10 @@ type UpdateAlertV2Request struct {
 	Alert AlertV2 `json:"alert"`
 	// The canonical identifier of the alert to retrieve information about.
 	Id string `json:"-" url:"-"`
-	// The field mask must be a single string, with multiple fields separated by
-	// commas (no spaces). The field path is relative to the resource object,
-	// using a dot (`.`) to navigate sub-fields (e.g., `author.given_name`).
-	// Specification of elements in sequence or map fields is not allowed, as
-	// only the entire collection field can be specified. Field names must
-	// exactly match the resource field names.
-	//
-	// A field mask of `*` indicates full replacement. It’s recommended to
-	// always explicitly list the fields being updated and avoid using `*`
-	// wildcards, as it can lead to unintended results if the API changes in the
-	// future.
+	// Comma-separated list of the alert fields to update, for example
+	// `display_name,query_text` or `schedule.pause_status`. Only the listed
+	// fields are changed; all other fields keep their current values.
+	// `parent_path` cannot be updated.
 	UpdateMask string `json:"-" url:"update_mask"`
 }
 
@@ -6471,8 +6694,9 @@ func (s *UpdateAlertV2Request) UnmarshalJSON(b []byte) error {
 
 type UpdateDefaultWarehouseOverrideRequest struct {
 	// If set to true, and the override is not found, a new override will be
-	// created. In this situation, `update_mask` is ignored and all fields are
-	// applied. Defaults to false.
+	// created. Whenever `allow_missing` is true, `update_mask` is ignored and
+	// all fields are applied, whether or not the override already exists.
+	// Defaults to false.
 	AllowMissing bool `json:"-" url:"allow_missing,omitempty"`
 	// Required. The default warehouse override to update. The name field must
 	// be set in the format:
@@ -6481,7 +6705,8 @@ type UpdateDefaultWarehouseOverrideRequest struct {
 	// string "me" for the current user.
 	DefaultWarehouseOverride DefaultWarehouseOverride `json:"default_warehouse_override"`
 	// The resource name of the default warehouse override. Format:
-	// default-warehouse-overrides/{default_warehouse_override_id}
+	// default-warehouse-overrides/{default_warehouse_override_id} Responses
+	// always contain the numeric user ID, even when the request used `me`.
 	Name string `json:"-" url:"-"`
 	// Required. Field mask specifying which fields to update. Only the fields
 	// specified in the mask will be updated. Use "*" to update all fields. When
@@ -6500,14 +6725,18 @@ func (s UpdateDefaultWarehouseOverrideRequest) MarshalJSON() ([]byte, error) {
 }
 
 type UpdateQueryRequest struct {
-	// If true, automatically resolve alert display name conflicts. Otherwise,
-	// fail the request if the alert's display name conflicts with an existing
-	// alert's display name.
+	// If true, automatically resolve query display name conflicts. Otherwise,
+	// fail the request if the query's display name conflicts with an existing
+	// query's display name.
 	AutoResolveDisplayName bool `json:"auto_resolve_display_name,omitempty"`
-
+	// UUID of the query to update.
 	Id string `json:"-" url:"-"`
-
+	// Query fields to update. Only the fields named in `update_mask` are
+	// changed.
 	Query *UpdateQueryRequestQuery `json:"query,omitempty"`
+	// Comma-separated list of the query fields to update, such as the display
+	// name or query text. Fields not listed keep their current values.
+	//
 	// The field mask must be a single string, with multiple fields separated by
 	// commas (no spaces). The field path is relative to the resource object,
 	// using a dot (`.`) to navigate sub-fields (e.g., `author.given_name`).
@@ -6532,6 +6761,9 @@ func (s UpdateQueryRequest) MarshalJSON() ([]byte, error) {
 	return marshal.Marshal(s)
 }
 
+// A saved Databricks SQL query. A query stores the SQL text, the SQL warehouse
+// it runs on, its parameters, and metadata such as the display name,
+// description, owner, and tags.
 type UpdateQueryRequestQuery struct {
 	// Whether to apply a 1000 row limit to the query result.
 	ApplyAutoLimit bool `json:"apply_auto_limit,omitempty"`
@@ -6549,11 +6781,16 @@ type UpdateQueryRequestQuery struct {
 	Parameters []QueryParameter `json:"parameters,omitempty"`
 	// Text of the query to be run.
 	QueryText string `json:"query_text,omitempty"`
-	// Sets the "Run as" role for the object.
+	// Whose credentials the query runs with when it is shared. `VIEWER` uses
+	// the credentials of the user running the query. `OWNER` uses the owner's
+	// credentials where the product supports that, such as for legacy alerts
+	// and jobs. When omitted on create, the workspace default applies. A
+	// workspace admin can disallow `OWNER`.
 	RunAsMode RunAsMode `json:"run_as_mode,omitempty"`
 	// Name of the schema where this query will be executed.
 	Schema string `json:"schema,omitempty"`
-
+	// Tags attached to the query. Tags appear in the query list and can be used
+	// to filter it.
 	Tags []string `json:"tags,omitempty"`
 	// ID of the SQL warehouse attached to the query.
 	WarehouseId string `json:"warehouse_id,omitempty"`
@@ -6853,7 +7090,7 @@ type WarehouseTypePair struct {
 	// If set to false the specific warehouse type will not be allowed as a
 	// value for warehouse_type in CreateWarehouse and EditWarehouse
 	Enabled bool `json:"enabled,omitempty"`
-
+	// Warehouse type that this entry enables or disables.
 	WarehouseType WarehouseTypePairWarehouseType `json:"warehouse_type,omitempty"`
 
 	ForceSendFields []string `json:"-" url:"-"`

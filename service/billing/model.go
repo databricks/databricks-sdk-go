@@ -13,9 +13,14 @@ import (
 type ActionConfiguration struct {
 	// Databricks action configuration ID.
 	ActionConfigurationId string `json:"action_configuration_id,omitempty"`
-	// The type of the action.
+	// The action to take when the alert enters a triggered state.
+	// `EMAIL_NOTIFICATION` sends an email and `BLOCK_USAGE` blocks further
+	// usage. `BLOCK_USAGE` is only supported on Unity AI Gateway budgets, with
+	// `resource_type` set to `BUDGET_RESOURCE_TYPE_UNITY_AI_GATEWAY`.
 	ActionType ActionConfigurationType `json:"action_type,omitempty"`
-	// Target for the action. For example, an email address.
+	// Target of the action. For `EMAIL_NOTIFICATION`, the email address that
+	// receives the alert, up to 256 characters. Must be omitted for
+	// `BLOCK_USAGE`.
 	Target string `json:"target,omitempty"`
 
 	ForceSendFields []string `json:"-" url:"-"`
@@ -69,7 +74,7 @@ func (f *ActionConfigurationType) Type() string {
 
 type AlertConfiguration struct {
 	// Configured actions for this alert. These define what happens when an
-	// alert enters a triggered state.
+	// alert enters a triggered state. An alert can have up to 10 actions.
 	ActionConfigurations []ActionConfiguration `json:"action_configurations,omitempty"`
 	// Databricks alert configuration ID.
 	AlertConfigurationId string `json:"alert_configuration_id,omitempty"`
@@ -78,10 +83,13 @@ type AlertConfiguration struct {
 	// `ALERT_CONFIGURATION_SCOPE_TYPE_PER_USER`); ignored for shared alerts.
 	PrincipalOverrides []PrincipalOverride `json:"principal_overrides,omitempty"`
 	// The threshold for the budget alert to determine if it is in a triggered
-	// state. The number is evaluated based on `quantity_type`.
+	// state. The number is evaluated based on `quantity_type`. A decimal number
+	// passed as a string, from 0 to 1,000,000,000.
 	QuantityThreshold string `json:"quantity_threshold,omitempty"`
-	// The way to calculate cost for this budget alert. This is what
-	// `quantity_threshold` is measured in.
+	// The unit `quantity_threshold` is measured in. `LIST_PRICE_DOLLARS_USD`
+	// means US dollars, for budgets of any `pricing_basis`: the budget's
+	// `pricing_basis` determines whether spend is calculated at list or
+	// contract prices.
 	QuantityType AlertConfigurationQuantityType `json:"quantity_type,omitempty"`
 	// How the alert threshold is evaluated. Determines whether spend is tracked
 	// in aggregate or per individual user.
@@ -177,6 +185,8 @@ func (f *AlertConfigurationScopeType) Type() string {
 
 type AlertConfigurationTimePeriod string
 
+const AlertConfigurationTimePeriodDay AlertConfigurationTimePeriod = `DAY`
+
 const AlertConfigurationTimePeriodMonth AlertConfigurationTimePeriod = `MONTH`
 
 // String representation for [fmt.Print]
@@ -187,11 +197,11 @@ func (f *AlertConfigurationTimePeriod) String() string {
 // Set raw string value and validate it against allowed values
 func (f *AlertConfigurationTimePeriod) Set(v string) error {
 	switch v {
-	case `MONTH`:
+	case `DAY`, `MONTH`:
 		*f = AlertConfigurationTimePeriod(v)
 		return nil
 	default:
-		return fmt.Errorf(`value "%s" is not one of "MONTH"`, v)
+		return fmt.Errorf(`value "%s" is not one of "DAY", "MONTH"`, v)
 	}
 }
 
@@ -200,6 +210,7 @@ func (f *AlertConfigurationTimePeriod) Set(v string) error {
 // There is no guarantee on the order of the values in the slice.
 func (f *AlertConfigurationTimePeriod) Values() []AlertConfigurationTimePeriod {
 	return []AlertConfigurationTimePeriod{
+		AlertConfigurationTimePeriodDay,
 		AlertConfigurationTimePeriodMonth,
 	}
 }
@@ -243,6 +254,47 @@ func (f *AlertConfigurationTriggerType) Type() string {
 	return "AlertConfigurationTriggerType"
 }
 
+// The calling user's spend against a single blocking threshold. Values may be
+// omitted if live spend or threshold data is temporarily unavailable.
+type AlertSpendStatus struct {
+	// Percentage of the threshold consumed, as a decimal string rounded down to
+	// one decimal place (for example, "68.4" means 68.4%). May exceed 100 when
+	// spend is over the threshold. Returns "0.0" if there's no spend, except
+	// that a $0 threshold always returns "100.0". For shared thresholds, this
+	// is the only value returned; the absolute `spend` and `threshold` dollar
+	// amounts are withheld.
+	PercentConsumed string `json:"percent_consumed,omitempty"`
+	// Whether the threshold is evaluated per individual user
+	// (`ALERT_CONFIGURATION_SCOPE_TYPE_PER_USER`) or on the shared spend across
+	// all users (`ALERT_CONFIGURATION_SCOPE_TYPE_SHARED`).
+	ScopeType AlertConfigurationScopeType `json:"scope_type,omitempty"`
+	// The calling user's live spend against this threshold, in USD at list
+	// price. Returns "0" if the caller has no usage. Omitted for shared
+	// thresholds, where only `percent_consumed` is returned.
+	Spend string `json:"spend,omitempty"`
+	// The calling user's effective threshold, in USD at list price. The
+	// effective threshold is the actual threshold amount that applies to the
+	// user, after adjusting for any user or group overrides. Omitted for shared
+	// thresholds, where only `percent_consumed` is returned.
+	Threshold string `json:"threshold,omitempty"`
+	// The time window the threshold applies to, for example `MONTH`.
+	TimePeriod AlertConfigurationTimePeriod `json:"time_period,omitempty"`
+
+	ForceSendFields []string `json:"-" url:"-"`
+}
+
+func (s *AlertSpendStatus) UnmarshalJSON(b []byte) error {
+	return marshal.Unmarshal(b, s)
+}
+
+func (s AlertSpendStatus) MarshalJSON() ([]byte, error) {
+	return marshal.Marshal(s)
+}
+
+// A budget tracks the spend of your account, or of the workspaces and custom
+// tags selected by its filter, against one or more alert thresholds. Spend is
+// measured in US dollars at list price. For an overview, see
+// https://docs.databricks.com/en/admin/account-settings/budgets.html.
 type BudgetConfiguration struct {
 	// Databricks account ID.
 	AccountId string `json:"account_id,omitempty"`
@@ -261,19 +313,28 @@ type BudgetConfiguration struct {
 	AlertConfigurations []AlertConfiguration `json:"alert_configurations,omitempty"`
 	// Databricks budget configuration ID.
 	BudgetConfigurationId string `json:"budget_configuration_id,omitempty"`
-	// Creation time of this budget configuration.
+	// Creation time of this budget configuration, in milliseconds since the
+	// Unix epoch.
 	CreateTime int64 `json:"create_time,omitempty"`
 	// Human-readable name of budget configuration. Max Length: 128
 	DisplayName string `json:"display_name,omitempty"`
 	// Configured filters for this budget. These are applied to your account's
 	// usage to limit the scope of what is considered for this budget. Leave
 	// empty to include all usage for this account. All provided filters must be
-	// matched for usage to be included.
+	// matched for usage to be included. The filter cannot be changed after the
+	// budget is created. To change it, delete the budget and create a new one.
 	Filter *BudgetConfigurationFilter `json:"filter,omitempty"`
+	// Whether this budget tracks external pass-through spend (third-party costs
+	// billed through a Databricks product) in addition to internal Databricks
+	// spend. Only applicable to Unity Gateway budgets, i.e. when
+	// `resource_type` is `BUDGET_RESOURCE_TYPE_UNITY_AI_GATEWAY`. This field is
+	// immutable after create.
+	IncludeExternalSpend bool `json:"include_external_spend,omitempty"`
 	// The resource scope for this budget. Determines whether the budget tracks
 	// all resources or a specific resource.
 	ResourceType BudgetResourceType `json:"resource_type,omitempty"`
-	// Update time of this budget configuration.
+	// Time of the most recent update to this budget configuration, in
+	// milliseconds since the Unix epoch.
 	UpdateTime int64 `json:"update_time,omitempty"`
 
 	ForceSendFields []string `json:"-" url:"-"`
@@ -301,8 +362,10 @@ func (s *BudgetConfigurationFilter) UnmarshalJSON(b []byte) error {
 }
 
 type BudgetConfigurationFilterClause struct {
+	// How usage is compared with `values`. `IN` matches usage whose value is
+	// one of `values`.
 	Operator BudgetConfigurationFilterOperator `json:"operator,omitempty"`
-
+	// Values to match. A clause can list up to 30 values.
 	Values []string `json:"values,omitempty"`
 }
 
@@ -345,8 +408,11 @@ func (f *BudgetConfigurationFilterOperator) Type() string {
 }
 
 type BudgetConfigurationFilterTagClause struct {
+	// The custom tag key to match, exactly as it appears in your usage data. A
+	// key can appear in at most one clause per operator.
 	Key string `json:"key,omitempty"`
-
+	// The tag values to match for `key`. Usage is included when its value for
+	// `key` is one of the listed values.
 	Value *BudgetConfigurationFilterClause `json:"value,omitempty"`
 
 	ForceSendFields []string `json:"-" url:"-"`
@@ -361,8 +427,11 @@ func (s BudgetConfigurationFilterTagClause) MarshalJSON() ([]byte, error) {
 }
 
 type BudgetConfigurationFilterWorkspaceIdClause struct {
+	// How usage is compared with `values`. `IN` matches usage from any of the
+	// listed workspaces.
 	Operator BudgetConfigurationFilterOperator `json:"operator,omitempty"`
-
+	// IDs of the workspaces whose usage is included. A clause can list up to 30
+	// workspaces, all of which must belong to this account.
 	Values []int64 `json:"values,omitempty"`
 }
 
@@ -370,7 +439,10 @@ func (s *BudgetConfigurationFilterWorkspaceIdClause) UnmarshalJSON(b []byte) err
 	return marshal.Unmarshal(b, s)
 }
 
-// Contains the BudgetPolicy details.
+// A serverless usage policy is a set of tags that are applied to the serverless
+// usage of the workloads that use the policy. Each usage record in the billable
+// usage system table carries the policy ID and these tags, so that serverless
+// usage can be attributed to the policy.
 type BudgetPolicy struct {
 	// List of workspaces that this budget policy will be exclusively bound to.
 	// An empty binding implies that this budget policy is open to any workspace
@@ -437,16 +509,40 @@ func (f *BudgetResourceType) Type() string {
 	return "BudgetResourceType"
 }
 
+// The calling user's live spend against the blocking thresholds of a single
+// budget.
+type BudgetSpendStatus struct {
+	// The calling user's spend against each blocking threshold on this budget,
+	// one entry per scope type and time period. A blocking threshold is a
+	// threshold that, once reached, blocks further requests through Unity
+	// Gateway.
+	AlertSpendStatuses []AlertSpendStatus `json:"alert_spend_statuses,omitempty"`
+	// The resource name of this budget spend status, of the form
+	// `accounts/{account_id}/budget-spend-statuses/{budget_id}`.
+	Name string `json:"name,omitempty"`
+
+	ForceSendFields []string `json:"-" url:"-"`
+}
+
+func (s *BudgetSpendStatus) UnmarshalJSON(b []byte) error {
+	return marshal.Unmarshal(b, s)
+}
+
+func (s BudgetSpendStatus) MarshalJSON() ([]byte, error) {
+	return marshal.Marshal(s)
+}
+
 type CreateBillingUsageDashboardRequest struct {
 	// Workspace level usage dashboard shows usage data for the specified
 	// workspace ID. Global level usage dashboard shows usage data for all
-	// workspaces in the account.
+	// workspaces in the account. The request fails if the type is not set.
 	DashboardType UsageDashboardType `json:"dashboard_type,omitempty"`
-	// The major version of the usage dashboard template to use. Defaults to
-	// VERSION_1.
+	// The major version of the usage dashboard template to import. Version 2
+	// adds cost forecasting and object-level cost drill-down.
 	MajorVersion UsageDashboardMajorVersion `json:"major_version,omitempty"`
-	// The workspace ID of the workspace in which the usage dashboard is
-	// created.
+	// The ID of the workspace to import the usage dashboard into. The workspace
+	// must be running, belong to the account, and not be a disaster recovery
+	// secondary.
 	WorkspaceId int64 `json:"workspace_id,omitempty"`
 
 	ForceSendFields []string `json:"-" url:"-"`
@@ -461,7 +557,7 @@ func (s CreateBillingUsageDashboardRequest) MarshalJSON() ([]byte, error) {
 }
 
 type CreateBillingUsageDashboardResponse struct {
-	// The unique id of the usage dashboard.
+	// The ID of the AI/BI dashboard that was created.
 	DashboardId string `json:"dashboard_id,omitempty"`
 
 	ForceSendFields []string `json:"-" url:"-"`
@@ -475,6 +571,10 @@ func (s CreateBillingUsageDashboardResponse) MarshalJSON() ([]byte, error) {
 	return marshal.Marshal(s)
 }
 
+// A budget tracks the spend of your account, or of the workspaces and custom
+// tags selected by its filter, against one or more alert thresholds. Spend is
+// measured in US dollars at list price. For an overview, see
+// https://docs.databricks.com/en/admin/account-settings/budgets.html.
 type CreateBudgetConfigurationBudget struct {
 	// Databricks account ID.
 	AccountId string `json:"account_id,omitempty"`
@@ -496,8 +596,15 @@ type CreateBudgetConfigurationBudget struct {
 	// Configured filters for this budget. These are applied to your account's
 	// usage to limit the scope of what is considered for this budget. Leave
 	// empty to include all usage for this account. All provided filters must be
-	// matched for usage to be included.
+	// matched for usage to be included. The filter cannot be changed after the
+	// budget is created. To change it, delete the budget and create a new one.
 	Filter *BudgetConfigurationFilter `json:"filter,omitempty"`
+	// Whether this budget tracks external pass-through spend (third-party costs
+	// billed through a Databricks product) in addition to internal Databricks
+	// spend. Only applicable to Unity Gateway budgets, i.e. when
+	// `resource_type` is `BUDGET_RESOURCE_TYPE_UNITY_AI_GATEWAY`. This field is
+	// immutable after create.
+	IncludeExternalSpend bool `json:"include_external_spend,omitempty"`
 	// The resource scope for this budget. Determines whether the budget tracks
 	// all resources or a specific resource.
 	ResourceType BudgetResourceType `json:"resource_type,omitempty"`
@@ -514,9 +621,14 @@ func (s CreateBudgetConfigurationBudget) MarshalJSON() ([]byte, error) {
 }
 
 type CreateBudgetConfigurationBudgetActionConfigurations struct {
-	// The type of the action.
+	// The action to take when the alert enters a triggered state.
+	// `EMAIL_NOTIFICATION` sends an email and `BLOCK_USAGE` blocks further
+	// usage. `BLOCK_USAGE` is only supported on Unity AI Gateway budgets, with
+	// `resource_type` set to `BUDGET_RESOURCE_TYPE_UNITY_AI_GATEWAY`.
 	ActionType ActionConfigurationType `json:"action_type,omitempty"`
-	// Target for the action. For example, an email address.
+	// Target of the action. For `EMAIL_NOTIFICATION`, the email address that
+	// receives the alert, up to 256 characters. Must be omitted for
+	// `BLOCK_USAGE`.
 	Target string `json:"target,omitempty"`
 
 	ForceSendFields []string `json:"-" url:"-"`
@@ -532,17 +644,20 @@ func (s CreateBudgetConfigurationBudgetActionConfigurations) MarshalJSON() ([]by
 
 type CreateBudgetConfigurationBudgetAlertConfigurations struct {
 	// Configured actions for this alert. These define what happens when an
-	// alert enters a triggered state.
+	// alert enters a triggered state. An alert can have up to 10 actions.
 	ActionConfigurations []CreateBudgetConfigurationBudgetActionConfigurations `json:"action_configurations,omitempty"`
 	// Per-principal threshold overrides for this alert. Only applies to
 	// per-user alerts (`scope_type` =
 	// `ALERT_CONFIGURATION_SCOPE_TYPE_PER_USER`); ignored for shared alerts.
 	PrincipalOverrides []PrincipalOverride `json:"principal_overrides,omitempty"`
 	// The threshold for the budget alert to determine if it is in a triggered
-	// state. The number is evaluated based on `quantity_type`.
+	// state. The number is evaluated based on `quantity_type`. A decimal number
+	// passed as a string, from 0 to 1,000,000,000.
 	QuantityThreshold string `json:"quantity_threshold,omitempty"`
-	// The way to calculate cost for this budget alert. This is what
-	// `quantity_threshold` is measured in.
+	// The unit `quantity_threshold` is measured in. `LIST_PRICE_DOLLARS_USD`
+	// means US dollars, for budgets of any `pricing_basis`: the budget's
+	// `pricing_basis` determines whether spend is calculated at list or
+	// contract prices.
 	QuantityType AlertConfigurationQuantityType `json:"quantity_type,omitempty"`
 	// How the alert threshold is evaluated. Determines whether spend is tracked
 	// in aggregate or per individual user.
@@ -584,9 +699,9 @@ func (s *CreateBudgetConfigurationResponse) UnmarshalJSON(b []byte) error {
 
 // A request to create a BudgetPolicy.
 type CreateBudgetPolicyRequest struct {
-	// The policy to create. `policy_id` needs to be empty as it will be
-	// generated `policy_name` must be provided, custom_tags may need to be
-	// provided depending on the cloud provider. All other fields are optional.
+	// The policy to create. `policy_name` must be provided, and `custom_tags`
+	// may be required depending on the cloud provider. Leave `policy_id` empty
+	// because Databricks generates it. All other fields are optional.
 	Policy *BudgetPolicy `json:"policy,omitempty"`
 	// A unique identifier for this request. Restricted to 36 ASCII characters.
 	// A random UUID is recommended. This request is only idempotent if a
@@ -792,15 +907,15 @@ func (s *DownloadResponse) UnmarshalJSON(b []byte) error {
 // Structured representation of a filter to be applied to a list of policies.
 // All specified filters will be applied in conjunction.
 type Filter struct {
-	// The policy creator user id to be filtered on. If unspecified, all
-	// policies will be returned.
+	// Deprecated: This field is ignored. Creator filtering will be removed in a
+	// future version.
 	CreatorUserId int64 `json:"creator_user_id,omitempty" url:"creator_user_id,omitempty"`
 	// Deprecated: Do not use this field in new integrations. Creator filtering
 	// will be removed in a future version. The policy creator user name to be
 	// filtered on. If unspecified, all policies will be returned.
 	CreatorUserName string `json:"creator_user_name,omitempty" url:"creator_user_name,omitempty"`
-	// The partial name of policies to be filtered on. If unspecified, all
-	// policies will be returned.
+	// Only policies whose name contains this string are returned. Matching is
+	// case-insensitive. If unspecified, all policies are returned.
 	PolicyName string `json:"policy_name,omitempty" url:"policy_name,omitempty"`
 
 	ForceSendFields []string `json:"-" url:"-"`
@@ -817,10 +932,11 @@ func (s Filter) MarshalJSON() ([]byte, error) {
 type GetBillingUsageDashboardRequest struct {
 	// Workspace level usage dashboard shows usage data for the specified
 	// workspace ID. Global level usage dashboard shows usage data for all
-	// workspaces in the account.
+	// workspaces in the account. The request fails if the type is not set.
 	DashboardType UsageDashboardType `json:"-" url:"dashboard_type,omitempty"`
-	// The workspace ID of the workspace in which the usage dashboard is
-	// created.
+	// The ID of the workspace that contains the usage dashboard. If omitted,
+	// the most recently created dashboard of the given type across all
+	// workspaces in the account is returned.
 	WorkspaceId int64 `json:"-" url:"workspace_id,omitempty"`
 
 	ForceSendFields []string `json:"-" url:"-"`
@@ -835,9 +951,11 @@ func (s GetBillingUsageDashboardRequest) MarshalJSON() ([]byte, error) {
 }
 
 type GetBillingUsageDashboardResponse struct {
-	// The unique id of the usage dashboard.
+	// The ID of the AI/BI dashboard. The ID is empty if no matching dashboard
+	// is found.
 	DashboardId string `json:"dashboard_id,omitempty"`
-	// The URL of the usage dashboard.
+	// The URL of the dashboard in its workspace. The URL is empty if no
+	// matching dashboard is found.
 	DashboardUrl string `json:"dashboard_url,omitempty"`
 
 	ForceSendFields []string `json:"-" url:"-"`
@@ -861,6 +979,7 @@ func (s *GetBudgetConfigurationRequest) UnmarshalJSON(b []byte) error {
 }
 
 type GetBudgetConfigurationResponse struct {
+	// The requested budget configuration.
 	Budget *BudgetConfiguration `json:"budget,omitempty"`
 }
 
@@ -874,6 +993,17 @@ type GetBudgetPolicyRequest struct {
 }
 
 func (s *GetBudgetPolicyRequest) UnmarshalJSON(b []byte) error {
+	return marshal.Unmarshal(b, s)
+}
+
+type GetBudgetSpendStatusRequest struct {
+	// The resource name of the budget spend status to read, of the form
+	// `accounts/{account_id}/budget-spend-statuses/{budget_id}`. A `budget_id`
+	// that isn't a valid UUID fails with INVALID_PARAMETER_VALUE.
+	Name string `json:"-" url:"-"`
+}
+
+func (s *GetBudgetSpendStatusRequest) UnmarshalJSON(b []byte) error {
 	return marshal.Unmarshal(b, s)
 }
 
@@ -945,15 +1075,15 @@ type ListBudgetPoliciesRequest struct {
 	// 100 budget policies will be returned. The maximum value is 1000; values
 	// above 1000 will be coerced to 1000.
 	PageSize int `json:"-" url:"page_size,omitempty"`
-	// A page token, received from a previous `ListServerlessPolicies` call.
-	// Provide this to retrieve the subsequent page. If unspecified, the first
-	// page will be returned.
+	// A page token, received from a previous `ListBudgetPolicies` call. Provide
+	// this to retrieve the subsequent page. If unspecified, the first page will
+	// be returned.
 	//
-	// When paginating, all other parameters provided to
-	// `ListServerlessPoliciesRequest` must match the call that provided the
-	// page token.
+	// When paginating, all other parameters provided to `ListBudgetPolicies`
+	// must match the call that provided the page token.
 	PageToken string `json:"-" url:"page_token,omitempty"`
-	// The sort specification.
+	// How to sort the returned policies. If unspecified, policies are sorted by
+	// name in ascending order.
 	SortSpec *SortSpec `json:"-" url:"sort_spec,omitempty"`
 
 	ForceSendFields []string `json:"-" url:"-"`
@@ -986,6 +1116,63 @@ func (s *ListBudgetPoliciesResponse) UnmarshalJSON(b []byte) error {
 }
 
 func (s ListBudgetPoliciesResponse) MarshalJSON() ([]byte, error) {
+	return marshal.Marshal(s)
+}
+
+type ListBudgetSpendStatusesRequest struct {
+	// A filter expression that narrows the returned budgets by workspace. Only
+	// `workspace_id` is supported, in lower case with numeric workspace IDs,
+	// for example `workspace_id = 123` or `workspace_id IN (123, 456)`. Matches
+	// budgets that apply to any of the listed workspaces, including budgets
+	// that apply to all workspaces. Any other expression, such as an empty `IN
+	// ()` list, fails with INVALID_PARAMETER_VALUE. If empty, returns every
+	// budget in the account that has a blocking threshold.
+	Filter string `json:"-" url:"filter,omitempty"`
+	// The maximum number of spend statuses to return per page. If unspecified
+	// or 0, at most 100 are returned. The maximum value is 100; values above
+	// 100 are coerced to 100. Negative values fail with
+	// INVALID_PARAMETER_VALUE. The server may return fewer results than
+	// requested, including zero, even when more pages remain; page until
+	// `next_page_token` is absent.
+	PageSize int `json:"-" url:"page_size,omitempty"`
+	// A page token from a previous `ListBudgetSpendStatuses` response, used to
+	// fetch the next page. Requests the first page if absent. All other request
+	// parameters except `page_size` must match the request that returned the
+	// token; otherwise the request fails with INVALID_PARAMETER_VALUE.
+	PageToken string `json:"-" url:"page_token,omitempty"`
+	// The parent account whose budget spend statuses to list, of the form
+	// `accounts/{account_id}`.
+	Parent string `json:"-" url:"-"`
+
+	ForceSendFields []string `json:"-" url:"-"`
+}
+
+func (s *ListBudgetSpendStatusesRequest) UnmarshalJSON(b []byte) error {
+	return marshal.Unmarshal(b, s)
+}
+
+func (s ListBudgetSpendStatusesRequest) MarshalJSON() ([]byte, error) {
+	return marshal.Marshal(s)
+}
+
+// Response for ListBudgetSpendStatuses.
+type ListBudgetSpendStatusesResponse struct {
+	// The calling user's spend status, one entry per returned budget.
+	BudgetSpendStatuses []BudgetSpendStatus `json:"budget_spend_statuses,omitempty"`
+	// Token to pass as `page_token` to retrieve the next page. Absent when
+	// there are no more results. A page can contain fewer results than
+	// `page_size`, or none, while this token is still set, so keep paging until
+	// it's absent.
+	NextPageToken string `json:"next_page_token,omitempty"`
+
+	ForceSendFields []string `json:"-" url:"-"`
+}
+
+func (s *ListBudgetSpendStatusesResponse) UnmarshalJSON(b []byte) error {
+	return marshal.Unmarshal(b, s)
+}
+
+func (s ListBudgetSpendStatusesResponse) MarshalJSON() ([]byte, error) {
 	return marshal.Marshal(s)
 }
 
@@ -1275,7 +1462,7 @@ func (s PrincipalOverride) MarshalJSON() ([]byte, error) {
 type SortSpec struct {
 	// Whether to sort in descending order.
 	Descending bool `json:"descending,omitempty" url:"descending,omitempty"`
-	// The filed to sort by
+	// The field to sort by. If unspecified, policies are sorted by name.
 	Field SortSpecField `json:"field,omitempty" url:"field,omitempty"`
 
 	ForceSendFields []string `json:"-" url:"-"`
@@ -1323,6 +1510,10 @@ func (f *SortSpecField) Type() string {
 	return "SortSpecField"
 }
 
+// A budget tracks the spend of your account, or of the workspaces and custom
+// tags selected by its filter, against one or more alert thresholds. Spend is
+// measured in US dollars at list price. For an overview, see
+// https://docs.databricks.com/en/admin/account-settings/budgets.html.
 type UpdateBudgetConfigurationBudget struct {
 	// Databricks account ID.
 	AccountId string `json:"account_id,omitempty"`
@@ -1346,8 +1537,15 @@ type UpdateBudgetConfigurationBudget struct {
 	// Configured filters for this budget. These are applied to your account's
 	// usage to limit the scope of what is considered for this budget. Leave
 	// empty to include all usage for this account. All provided filters must be
-	// matched for usage to be included.
+	// matched for usage to be included. The filter cannot be changed after the
+	// budget is created. To change it, delete the budget and create a new one.
 	Filter *BudgetConfigurationFilter `json:"filter,omitempty"`
+	// Whether this budget tracks external pass-through spend (third-party costs
+	// billed through a Databricks product) in addition to internal Databricks
+	// spend. Only applicable to Unity Gateway budgets, i.e. when
+	// `resource_type` is `BUDGET_RESOURCE_TYPE_UNITY_AI_GATEWAY`. This field is
+	// immutable after create.
+	IncludeExternalSpend bool `json:"include_external_spend,omitempty"`
 	// The resource scope for this budget. Determines whether the budget tracks
 	// all resources or a specific resource.
 	ResourceType BudgetResourceType `json:"resource_type,omitempty"`
@@ -1365,7 +1563,8 @@ func (s UpdateBudgetConfigurationBudget) MarshalJSON() ([]byte, error) {
 
 type UpdateBudgetConfigurationRequest struct {
 	// The updated budget. This will overwrite the budget specified by the
-	// budget ID.
+	// budget ID. Alerts and actions are matched by ID: those omitted from the
+	// request are removed, and those without an ID are created.
 	Budget UpdateBudgetConfigurationBudget `json:"budget"`
 	// The Databricks budget configuration ID.
 	BudgetId string `json:"-" url:"-"`
@@ -1385,8 +1584,7 @@ func (s *UpdateBudgetConfigurationResponse) UnmarshalJSON(b []byte) error {
 }
 
 type UpdateBudgetPolicyRequest struct {
-	// DEPRECATED. This is redundant field as LimitConfig is part of the
-	// BudgetPolicy
+	// Deprecated: This field is ignored.
 	LimitConfig *LimitConfig `json:"-" url:"limit_config,omitempty"`
 	// The policy to update. `creator_user_id` cannot be specified in the
 	// request. All other fields must be specified even if not changed. The

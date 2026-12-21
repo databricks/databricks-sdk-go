@@ -286,7 +286,7 @@ type AiGatewayService interface {
 	//
 	// Requires `USE_CATALOG` on the parent catalog and `USE_SCHEMA` on the
 	// parent schema. Only model services the caller can access (as owner or
-	// through `EXECUTE`, `READ_METADATA`, or `MANAGE`) are returned.
+	// through `EXECUTE`, `READ_METADATA`, or `MANAGE`) are returned by default.
 	ListModelServices(ctx context.Context, request ListModelServicesRequest) (*ListModelServicesResponse, error)
 
 	// Lists skills in a Unity Catalog schema. Provide `parent` as
@@ -339,10 +339,10 @@ type AiGatewayService interface {
 	UpdateModelService(ctx context.Context, request UpdateModelServiceRequest) (*ModelService, error)
 
 	// Updates a skill. Only fields named in `update_mask` are changed;
-	// currently only `comment` is supported. The resource name is immutable.
+	// currently `comment` is supported. The resource name is immutable.
 	// Optionally supply an `etag` to make the update conditional on the skill
-	// not having changed since it was read. Bundle files, grants, tags, and
-	// ownership are unchanged.
+	// not having changed since it was read. Bundle files, grants, and tags are
+	// unchanged.
 	//
 	// To update the bundle, add, overwrite (`overwrite=true`), or delete files
 	// under `/Skills/{catalog}/{schema}/{skill}/` with the Files API, then call
@@ -363,9 +363,10 @@ type AiGatewayService interface {
 // Deprecated: Do not use this interface, it will be removed in a future version of the SDK.
 type ArtifactAllowlistsService interface {
 
-	// Get the artifact allowlist of a certain artifact type. The caller must be
-	// a metastore admin or have the **MANAGE ALLOWLIST** privilege on the
-	// metastore.
+	// Get the artifact allowlist of a certain artifact type. If no allowlist is
+	// set for the artifact type, the response contains no artifact matchers.
+	// The caller must be a metastore admin or have the **MANAGE ALLOWLIST**
+	// privilege on the metastore.
 	Get(ctx context.Context, request GetArtifactAllowlistRequest) (*ArtifactAllowlistInfo, error)
 
 	// Set the artifact allowlist of a certain artifact type. The whole artifact
@@ -444,7 +445,7 @@ type ConnectionsService interface {
 	// Deletes the connection that matches the supplied name.
 	Delete(ctx context.Context, request DeleteConnectionRequest) error
 
-	// Gets a connection from it's name.
+	// Gets a connection from its name.
 	Get(ctx context.Context, request GetConnectionRequest) (*ConnectionInfo, error)
 
 	// List all connections.
@@ -458,7 +459,9 @@ type ConnectionsService interface {
 	// only indication that the end of results has been reached.
 	List(ctx context.Context, request ListConnectionsRequest) (*ListConnectionsResponse, error)
 
-	// Updates the connection that matches the supplied name.
+	// Updates the connection that matches the supplied name. When options are
+	// provided, they replace the existing options of the connection, so include
+	// every key that the connection type requires.
 	Update(ctx context.Context, request UpdateConnection) (*ConnectionInfo, error)
 }
 
@@ -489,7 +492,7 @@ type CredentialsService interface {
 
 	// Returns a set of temporary credentials generated using the specified
 	// service credential. The caller must be a metastore admin or have the
-	// metastore privilege **ACCESS** on the service credential.
+	// **ACCESS** privilege on the service credential.
 	GenerateTemporaryServiceCredential(ctx context.Context, request GenerateTemporaryServiceCredentialRequest) (*TemporaryCredentials, error)
 
 	// Gets a service or storage credential from the metastore. The caller must
@@ -519,16 +522,12 @@ type CredentialsService interface {
 
 	// Validates a credential.
 	//
-	// For service credentials (purpose is **SERVICE**), either the
-	// __credential_name__ or the cloud-specific credential must be provided.
-	//
 	// For storage credentials (purpose is **STORAGE**), at least one of
 	// __external_location_name__ and __url__ need to be provided. If only one
 	// of them is provided, it will be used for validation. And if both are
 	// provided, the __url__ will be used for validation, and
 	// __external_location_name__ will be ignored when checking overlapping
-	// urls. Either the __credential_name__ or the cloud-specific credential
-	// must be provided.
+	// urls.
 	//
 	// The caller must be a metastore admin or the credential owner or have the
 	// required permission on the metastore and the credential (e.g.,
@@ -696,9 +695,11 @@ type ExternalMetadataService interface {
 	// default.
 	CreateExternalMetadata(ctx context.Context, request CreateExternalMetadataRequest) (*ExternalMetadata, error)
 
-	// Deletes the external metadata object that matches the supplied name. The
-	// caller must be a metastore admin, the owner of the external metadata
-	// object, or a user that has the **MANAGE** privilege.
+	// Deletes the external metadata object that matches the supplied name.
+	// Every external lineage relationship in which the object is the source or
+	// the target is deleted with it. The caller must be a metastore admin, the
+	// owner of the external metadata object, or a user that has the **MANAGE**
+	// privilege.
 	DeleteExternalMetadata(ctx context.Context, request DeleteExternalMetadataRequest) error
 
 	// Gets the specified external metadata object in a metastore. The caller
@@ -868,7 +869,8 @@ type MetastoresService interface {
 	// assigned to the System User instead.
 	Create(ctx context.Context, request CreateMetastore) (*MetastoreInfo, error)
 
-	// Gets the metastore assignment for the workspace being accessed.
+	// Gets the metastore assignment for the workspace being accessed. The
+	// response contains the workspace ID and the ID of the assigned metastore.
 	Current(ctx context.Context) (*MetastoreAssignment, error)
 
 	// Deletes a metastore. The caller must be a metastore admin.
@@ -896,9 +898,16 @@ type MetastoresService interface {
 	// ID.
 	Summary(ctx context.Context) (*GetMetastoreSummaryResponse, error)
 
-	// Deletes a metastore assignment. The caller must be an account
-	// administrator.
+	// Deletes a metastore assignment, which unassigns the workspace from its
+	// metastore. The metastore itself is not deleted. The caller must be an
+	// account administrator.
 	Unassign(ctx context.Context, request UnassignRequest) error
+
+	// Restores a soft-deleted metastore identified by its ID. The caller must
+	// be an account admin. A metastore may be eligible for restoration for up
+	// to five days after deletion. Restoration may become unavailable earlier
+	// once permanent deletion begins. Returns the restored metastore.
+	UndropMetastoreById(ctx context.Context, request UndropMetastoreByIdRequest) (*MetastoreInfo, error)
 
 	// Updates information for a specific metastore. The caller must be a
 	// metastore admin. If the __owner__ field is set to the empty string
@@ -907,9 +916,9 @@ type MetastoresService interface {
 
 	// Updates a metastore assignment. This operation can be used to update
 	// __metastore_id__ or __default_catalog_name__ for a specified Workspace,
-	// if the Workspace is already assigned a metastore. The caller must be an
-	// account admin to update __metastore_id__; otherwise, the caller can be a
-	// Workspace admin.
+	// if the Workspace is already assigned a metastore. Fields that you omit
+	// keep their current values. The caller must be an account admin to update
+	// __metastore_id__; otherwise, the caller can be a Workspace admin.
 	UpdateAssignment(ctx context.Context, request UpdateMetastoreAssignment) error
 }
 
@@ -1271,7 +1280,9 @@ type RegisteredModelsService interface {
 	// indication that the end of results has been reached.
 	List(ctx context.Context, request ListRegisteredModelsRequest) (*ListRegisteredModelsResponse, error)
 
-	// Set an alias on the specified registered model.
+	// Set an alias on the specified registered model. If the alias already
+	// exists, it is moved to the given model version, which must have the READY
+	// status.
 	//
 	// The caller must be a metastore admin or an owner of the registered model.
 	// For the latter case, the caller must also be the owner or have the
@@ -1300,7 +1311,7 @@ type RegisteredModelsService interface {
 //
 // Deprecated: Do not use this interface, it will be removed in a future version of the SDK.
 //
-// [Unity Catalog documentation]: https://docs.databricks.com/en/data-governance/unity-catalog/index.html#resource-quotas
+// [Unity Catalog documentation]: https://docs.databricks.com/aws/en/resources/manage-resource-quotas
 type ResourceQuotasService interface {
 
 	// The GetQuota API returns usage information for a single resource quota,
@@ -1354,13 +1365,23 @@ type RfaService interface {
 	// caller must be a metastore admin, the owner of the securable, or a user
 	// that has the **MANAGE** privilege on the securable in order to assign
 	// destinations. A maximum of 5 emails and 5 external notification
-	// destinations (Slack, Microsoft Teams, Generic Webhook, and Databricks App
-	// Slack/Teams destinations) can be assigned to a securable. If a URL
-	// destination is assigned, no other destinations can be set.
+	// destinations (Slack, Microsoft Teams, Generic Webhook, Databricks App
+	// Slack/Teams, Asana, ServiceNow, and EventBridge destinations) can be
+	// assigned to a securable. If a URL destination is assigned, no other
+	// destinations can be set. An update replaces every destination assigned
+	// directly to the securable in this workspace. An empty list removes them
+	// all.
 	//
 	// The supported securable types are: "metastore", "catalog", "schema",
 	// "table", "external_location", "connection", "credential", "function",
 	// "registered_model", and "volume".
+	//
+	// On a metastore that has a **url_configuration**, its URLs are shared by
+	// every workspace, while emails and webhooks are still saved per workspace.
+	// There, a URL destination replaces the configuration's **redirect_url**
+	// and clears its **dynamic_url**, so requests that used the **dynamic_url**
+	// go to the new URL. An update that has no URL destination and does not set
+	// **url_configuration** clears both URLs, in every workspace.
 	UpdateAccessRequestDestinations(ctx context.Context, request UpdateAccessRequestDestinationsRequest) (*AccessRequestDestinations, error)
 }
 
@@ -1438,32 +1459,49 @@ type SecretsUcService interface {
 
 	// Gets a secret by its three-level (fully qualified) name.
 	//
-	// You must be a metastore admin, the owner of the secret, or have the
-	// **MANAGE** privilege on the secret.
+	// You must be a metastore admin or the owner of the secret, or have the
+	// **MANAGE** privilege on the secret (together with **USE CATALOG** on its
+	// catalog and **USE SCHEMA** on its schema), on its schema (together with
+	// **USE CATALOG** on its catalog), or on its catalog. Alternatively, you
+	// can have the **READ_SECRET**, **WRITE_SECRET**, or **REFERENCE_SECRET**
+	// privilege on the secret, its schema, or its catalog, together with **USE
+	// CATALOG** on its catalog and **USE SCHEMA** on its schema.
 	//
-	// The secret value isn't returned by default. To retrieve it, you must also
-	// have the **READ_SECRET** privilege and set **include_value** to true in
-	// the request.
+	// The secret value isn't returned by default. To retrieve it, set
+	// **include_value** to true in the request; this requires ownership of the
+	// secret or the **READ_SECRET** privilege.
 	GetSecret(ctx context.Context, request GetSecretRequest) (*Secret, error)
 
-	// Lists secrets in Unity Catalog.
+	// Lists the secrets in a schema.
 	//
-	// You must be a metastore admin, the owner of the secret, or have the
-	// **MANAGE** privilege on the secret.
+	// With **USE CATALOG** on the catalog and **USE SCHEMA** on the schema, the
+	// response contains the secrets that you own or hold a privilege on.
+	// Metastore admins, principals with the **MANAGE** privilege on the
+	// catalog, and principals with the **MANAGE** privilege on the schema
+	// together with **USE CATALOG** on the catalog see every secret in the
+	// schema.
 	//
-	// Both **catalog_name** and **schema_name** must be specified together to
-	// filter secrets within a specific schema. Results are paginated; use the
-	// **page_token** field from the response to retrieve subsequent pages.
+	// Secrets are listed within a single schema, so both **catalog_name** and
+	// **schema_name** must be specified. Results are paginated; pass the
+	// **next_page_token** value from the response as **page_token** to retrieve
+	// the next page.
 	ListSecrets(ctx context.Context, request ListSecretsRequest) (*ListSecretsResponse, error)
 
 	// Updates an existing secret in Unity Catalog.
 	//
-	// You must be the owner of the secret or a metastore admin. If you are a
-	// metastore admin, only the **owner** field can be changed.
+	// To change **value**, you must be the owner of the secret, or have the
+	// **WRITE_SECRET** privilege on it together with **USE CATALOG** on its
+	// catalog and **USE SCHEMA** on its schema. To change **comment** or
+	// **expire_time**, you must be the owner or have the **MANAGE** privilege
+	// on the secret (together with **USE CATALOG** on its catalog and **USE
+	// SCHEMA** on its schema), on its schema (together with **USE CATALOG** on
+	// its catalog), or on its catalog. To change **owner**, you must be the
+	// owner, a metastore admin, or have the **MANAGE** privilege on the secret
+	// (together with **USE CATALOG** on its catalog and **USE SCHEMA** on its
+	// schema), on its schema (together with **USE CATALOG** on its catalog), or
+	// on its catalog. A metastore admin can change only the **owner** field.
 	//
 	// Use the **update_mask** field to specify which fields to update.
-	// Supported updatable fields include **value**, **comment**, **owner**, and
-	// **expire_time**.
 	UpdateSecret(ctx context.Context, request UpdateSecretRequest) (*Secret, error)
 }
 
@@ -1528,9 +1566,6 @@ type StorageCredentialsService interface {
 	// __external_location_name__ will be ignored when checking overlapping
 	// urls.
 	//
-	// Either the __storage_credential_name__ or the cloud-specific credential
-	// must be provided.
-	//
 	// The caller must be a metastore admin or the storage credential owner or
 	// have the **CREATE_EXTERNAL_LOCATION** privilege on the metastore and the
 	// storage credential.
@@ -1583,6 +1618,9 @@ type SystemSchemasService interface {
 type TableConstraintsService interface {
 
 	// Creates a new table constraint.
+	//
+	// A foreign key can only be created after the key that it references exists
+	// on the parent table. Constraints cannot be declared on views.
 	//
 	// For the table constraint creation to succeed, the user must satisfy both
 	// of these conditions: - the user must have the **USE_CATALOG** privilege
@@ -1846,17 +1884,17 @@ type VolumesService interface {
 	// a managed volume will be located in the default location which is
 	// specified by the parent schema, or the parent catalog, or the Metastore.
 	//
-	// For the volume creation to succeed, the user must satisfy following
+	// For the volume creation to succeed, the user must satisfy the following
 	// conditions: - The caller must be a metastore admin, or be the owner of
 	// the parent catalog and schema, or have the **USE_CATALOG** privilege on
 	// the parent catalog and the **USE_SCHEMA** privilege on the parent schema.
 	// - The caller must have **CREATE VOLUME** privilege on the parent schema.
 	//
-	// For an external volume, following conditions also need to satisfy - The
-	// caller must have **CREATE EXTERNAL VOLUME** privilege on the external
-	// location. - There are no other tables, nor volumes existing in the
-	// specified storage location. - The specified storage location is not under
-	// the location of other tables, nor volumes, or catalogs or schemas.
+	// For an external volume, the following conditions must also be satisfied:
+	// - The caller must have **CREATE EXTERNAL VOLUME** privilege on the
+	// external location. - There are no other tables, nor volumes existing in
+	// the specified storage location. - The specified storage location is not
+	// under the location of other tables, nor volumes, or catalogs or schemas.
 	Create(ctx context.Context, request CreateVolumeRequestContent) (*VolumeInfo, error)
 
 	// Deletes a volume from the specified parent catalog and schema.
@@ -1903,7 +1941,7 @@ type VolumesService interface {
 	// **USE_CATALOG** privilege on the parent catalog and the **USE_SCHEMA**
 	// privilege on the parent schema.
 	//
-	// Currently only the name, the owner or the comment of the volume could be
+	// Currently only the name, the owner, or the comment of the volume can be
 	// updated.
 	Update(ctx context.Context, request UpdateVolumeRequestContent) (*VolumeInfo, error)
 }

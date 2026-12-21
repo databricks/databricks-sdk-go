@@ -30,20 +30,23 @@ type BillableUsageService interface {
 // Deprecated: Do not use this interface, it will be removed in a future version of the SDK.
 type BudgetPolicyService interface {
 
-	// Creates a new policy.
+	// Creates a new usage policy. The creator is granted the manager role on
+	// the new policy.
 	Create(ctx context.Context, request CreateBudgetPolicyRequest) (*BudgetPolicy, error)
 
-	// Deletes a policy
+	// Deletes a usage policy.
 	Delete(ctx context.Context, request DeleteBudgetPolicyRequest) error
 
-	// Retrieves a policy by it's ID.
+	// Retrieves a usage policy by its ID.
 	Get(ctx context.Context, request GetBudgetPolicyRequest) (*BudgetPolicy, error)
 
-	// Lists all policies. Policies are returned in the alphabetically ascending
-	// order of their names.
+	// Lists the usage policies that the caller has permission to view. Policies
+	// are sorted by name in ascending order unless `sort_spec` requests a
+	// different order.
 	List(ctx context.Context, request ListBudgetPoliciesRequest) (*ListBudgetPoliciesResponse, error)
 
-	// Updates a policy
+	// Updates a usage policy. Changes apply only to serverless usage that
+	// starts after the update, not to workloads that are already running.
 	Update(ctx context.Context, request UpdateBudgetPolicyRequest) (*BudgetPolicy, error)
 }
 
@@ -67,8 +70,23 @@ type BudgetsService interface {
 	// configuration are specified by ID.
 	Get(ctx context.Context, request GetBudgetConfigurationRequest) (*GetBudgetConfigurationResponse, error)
 
+	// Get the calling user's live spend against the blocking thresholds of a
+	// single Unity Gateway budget. Any account user can call this for their own
+	// spend. Spend is reported in USD at list price and is near-real-time, so
+	// it may differ slightly from billing data. Returns NOT_FOUND if the budget
+	// doesn't exist or has no blocking thresholds.
+	GetBudgetSpendStatus(ctx context.Context, request GetBudgetSpendStatusRequest) (*BudgetSpendStatus, error)
+
 	// Gets all budgets associated with this account.
 	List(ctx context.Context, request ListBudgetConfigurationsRequest) (*ListBudgetConfigurationsResponse, error)
+
+	// List the calling user's live spend against the blocking thresholds across
+	// the account's Unity Gateway budgets. Any account user can call this for
+	// their own spend. Spend is reported in USD at list price and is
+	// near-real-time, so it may differ slightly from billing data. By default,
+	// returns every budget in the account that has a blocking threshold. Use
+	// `filter` to narrow results by workspace.
+	ListBudgetSpendStatuses(ctx context.Context, request ListBudgetSpendStatusesRequest) (*ListBudgetSpendStatusesResponse, error)
 
 	// Updates a budget configuration for an account. Both account and budget
 	// configuration are specified by ID.
@@ -197,11 +215,15 @@ type LogDeliveryService interface {
 // Deprecated: Do not use this interface, it will be removed in a future version of the SDK.
 type UsageDashboardsService interface {
 
-	// Create a usage dashboard specified by workspaceId, accountId, and
-	// dashboard type.
+	// Imports a pre-built usage dashboard of the given type into a workspace.
+	// Each call imports a new dashboard, even if the caller already created one
+	// of the same type in that workspace. The caller must be an account admin
+	// and a user of the target workspace. See
+	// https://docs.databricks.com/admin/account-settings/usage.html.
 	Create(ctx context.Context, request CreateBillingUsageDashboardRequest) (*CreateBillingUsageDashboardResponse, error)
 
-	// Get a usage dashboard specified by workspaceId, accountId, and dashboard
-	// type.
+	// Gets the most recent usage dashboard of the given type that the caller
+	// created. The response is empty if no such dashboard exists, if it has
+	// been deleted, or if the caller can no longer access its workspace.
 	Get(ctx context.Context, request GetBillingUsageDashboardRequest) (*GetBillingUsageDashboardResponse, error)
 }

@@ -5,11 +5,16 @@ package catalog
 import (
 	"fmt"
 
+	"github.com/databricks/databricks-sdk-go/common/types/duration"
 	"github.com/databricks/databricks-sdk-go/common/types/fieldmask"
 	"github.com/databricks/databricks-sdk-go/common/types/time"
 	"github.com/databricks/databricks-sdk-go/marshal"
 )
 
+// The notification destinations that receive access requests for a Unity
+// Catalog securable. A securable without destinations of its own uses its
+// owner's email when default owner email destinations are on; otherwise it
+// inherits the destinations of its nearest parent that has any.
 type AccessRequestDestinations struct {
 	// Indicates whether any destinations are hidden from the caller due to a
 	// lack of permissions. This value is true if the caller does not have
@@ -21,15 +26,27 @@ type AccessRequestDestinations struct {
 	DestinationSourceSecurable *Securable `json:"destination_source_securable,omitempty"`
 	// The access request destinations for the securable.
 	Destinations []NotificationDestination `json:"destinations,omitempty"`
-	// The full name of the securable. Redundant with the name in the securable
-	// object, but necessary for Terraform integration
+	// The full name of the securable, repeated from **securable**.
 	FullName string `json:"full_name,omitempty"`
 	// The securable for which the access request destinations are being
 	// modified or read.
 	Securable Securable `json:"securable"`
-	// The type of the securable. Redundant with the type in the securable
-	// object, but necessary for Terraform integration
+	// The type of the securable, repeated from **securable** as a plain string.
 	SecurableType string `json:"securable_type,omitempty"`
+	// The access request URLs shared by every workspace in the metastore. Only
+	// set when the securable is a metastore. These URLs are used when neither
+	// the requested securable nor its parents have an explicit destination or a
+	// default owner email destination, and they take precedence over metastore
+	// destinations.
+	//
+	// A **dynamic_url** and default owner email destinations cannot both be on:
+	// saving one turns the other off. Saving a **dynamic_url** while they are
+	// on requires a metastore admin.
+	//
+	// Setting this field removes the metastore destinations in this workspace.
+	// The first save also removes the metastore URL destinations of other
+	// workspaces. Once set, the configuration can be cleared but not removed.
+	UrlConfiguration *UrlConfiguration `json:"url_configuration,omitempty"`
 
 	ForceSendFields []string `json:"-" url:"-"`
 }
@@ -242,7 +259,8 @@ func (s *AccountsUpdateStorageCredentialResponse) UnmarshalJSON(b []byte) error 
 }
 
 type ArtifactAllowlistInfo struct {
-	// A list of allowed artifact match patterns.
+	// A list of allowed artifact match patterns. The server caps the number of
+	// patterns in the list.
 	ArtifactMatchers []ArtifactMatcher `json:"artifact_matchers,omitempty"`
 	// Time at which this artifact allowlist was set, in epoch milliseconds.
 	CreatedAt int64 `json:"created_at,omitempty"`
@@ -263,9 +281,13 @@ func (s ArtifactAllowlistInfo) MarshalJSON() ([]byte, error) {
 }
 
 type ArtifactMatcher struct {
-	// The artifact path or maven coordinate
+	// The artifact to allow, at most 1044 characters. For INIT_SCRIPT and
+	// LIBRARY_JAR, use a cloud storage URI with an s3, abfss or gs scheme, such
+	// as s3://bucket/init-scripts/. For LIBRARY_MAVEN, use a Maven coordinate
+	// in the form groupId, groupId:artifactId or groupId:artifactId:version.
 	Artifact string `json:"artifact"`
-	// The pattern matching type of the artifact
+	// The pattern matching type of the artifact. Only PREFIX_MATCH is
+	// supported, which allows any artifact that starts with the artifact value.
 	MatchType MatchType `json:"match_type"`
 }
 
@@ -400,8 +422,8 @@ type AwsSqsQueue struct {
 	// Unique identifier included in the name of file events managed cloud
 	// resources.
 	ManagedResourceId string `json:"managed_resource_id,omitempty"`
-	// The AQS queue url in the format
-	// https://sqs.{region}.amazonaws.com/{account id}/{queue name}. Only
+	// The SQS queue URL in the format
+	// `https://sqs.{region}.amazonaws.com/{account id}/{queue name}`. Only
 	// required for provided_sqs.
 	QueueUrl string `json:"queue_url,omitempty"`
 
@@ -536,8 +558,8 @@ type AzureQueueStorage struct {
 	// Unique identifier included in the name of file events managed cloud
 	// resources.
 	ManagedResourceId string `json:"managed_resource_id,omitempty"`
-	// The AQS queue url in the format https://{storage
-	// account}.queue.core.windows.net/{queue name} Only required for
+	// The AQS queue URL in the format `https://{storage
+	// account}.queue.core.windows.net/{queue name}`. Only required for
 	// provided_aqs.
 	QueueUrl string `json:"queue_url,omitempty"`
 	// Optional resource group for the queue, event grid subscription, and
@@ -607,6 +629,8 @@ func (s *BatchCreateAccessRequestsRequest) UnmarshalJSON(b []byte) error {
 	return marshal.Unmarshal(b, s)
 }
 
+// The access request destinations resolved for each principal and securable in
+// the batch.
 type BatchCreateAccessRequestsResponse struct {
 	// The access request destinations for each securable object the principal
 	// requested.
@@ -628,38 +652,66 @@ func (s *CancelRefreshRequest) UnmarshalJSON(b []byte) error {
 	return marshal.Unmarshal(b, s)
 }
 
+// A catalog is the first layer of Unity Catalog's three-level namespace and
+// groups the schemas, tables, volumes, and other data assets under it. Catalogs
+// created through this API are standard catalogs, Delta Sharing catalogs
+// created from a share, or foreign catalogs that mirror a database behind a
+// connection to an external data source.
 type CatalogInfo struct {
 	// Indicates whether the principal is limited to retrieving metadata for the
 	// associated object through the BROWSE privilege when include_browse is
 	// enabled in the request.
 	BrowseOnly bool `json:"browse_only,omitempty"`
-
+	// The server sets the catalog type from the create request. Catalogs
+	// created through this API are MANAGED_CATALOG (standard catalogs),
+	// DELTASHARING_CATALOG when created from a share with provider_name and
+	// share_name, or FOREIGN_CATALOG when created from a connection with
+	// connection_name. The remaining types are provisioned by Databricks.
 	CatalogType CatalogType `json:"catalog_type,omitempty"`
 	// User-provided free-form text description.
 	Comment string `json:"comment,omitempty"`
-	// The name of the connection to an external data source.
+	// Naming a connection to an external data source creates a foreign catalog
+	// that mirrors a database in that source, which requires ownership of or
+	// the CREATE FOREIGN CATALOG privilege on the connection.
+	// Connection-specific settings, such as the database to mirror, go in
+	// options. The connection cannot be changed after creation.
 	ConnectionName string `json:"connection_name,omitempty"`
 	// Time at which this catalog was created, in epoch milliseconds.
 	CreatedAt int64 `json:"created_at,omitempty"`
 	// Username of catalog creator.
 	CreatedBy string `json:"created_by,omitempty"`
-	// Custom maximum retention period in hours for the catalog
+	// Dropped objects in the catalog remain recoverable for this number of
+	// hours before they are permanently purged. The value applies to standard
+	// catalogs only, must be 0 or within the range allowed for the metastore,
+	// and is inherited by schemas and tables that do not set their own value.
 	CustomMaxRetentionHours int64 `json:"custom_max_retention_hours,omitempty"`
-
+	// Indicates the predictive optimization setting that is in effect for the
+	// catalog once inherited values are resolved.
 	EffectivePredictiveOptimizationFlag *EffectivePredictiveOptimizationFlag `json:"effective_predictive_optimization_flag,omitempty"`
-	// Whether predictive optimization should be enabled for this object and
-	// objects under it.
+	// Whether predictive optimization is enabled for this catalog and the
+	// objects under it. Valid values are ENABLE, DISABLE, and INHERIT, where
+	// INHERIT applies the account-level setting. Standard catalogs start as
+	// INHERIT and other catalog types as DISABLE. It cannot be set when
+	// creating a catalog; use the update method instead.
 	EnablePredictiveOptimization EnablePredictiveOptimization `json:"enable_predictive_optimization,omitempty"`
 	// The full name of the catalog. Corresponds with the name field.
 	FullName string `json:"full_name,omitempty"`
-	// Whether the current securable is accessible from all workspaces or a
-	// specific set of workspaces.
+	// Whether the catalog is accessible from all workspaces attached to the
+	// metastore (OPEN) or only from the workspaces bound to it (ISOLATED). It
+	// cannot be set when creating a catalog; change it with the update method
+	// and manage the bound workspaces with the workspace bindings API. See
+	// [Workspace-catalog binding].
+	//
+	// [Workspace-catalog binding]: https://docs.databricks.com/aws/en/catalogs/binding
 	IsolationMode CatalogIsolationMode `json:"isolation_mode,omitempty"`
-	// Control CMK encryption for managed catalog data
+	// Customer-managed key (CMK) settings control the encryption at rest of the
+	// catalog's managed data.
 	ManagedEncryptionSettings *EncryptionSettings `json:"managed_encryption_settings,omitempty"`
 	// Unique identifier of parent metastore.
 	MetastoreId string `json:"metastore_id,omitempty"`
-	// Name of catalog.
+	// The name of the catalog is stored in lowercase, can be at most 255
+	// characters long, and cannot contain periods, spaces, forward slashes, or
+	// control characters.
 	Name string `json:"name,omitempty"`
 	// A map of key-value properties attached to the securable.
 	Options map[string]string `json:"options,omitempty"`
@@ -667,20 +719,28 @@ type CatalogInfo struct {
 	Owner string `json:"owner,omitempty"`
 	// A map of key-value properties attached to the securable.
 	Properties map[string]string `json:"properties,omitempty"`
-	// The name of delta sharing provider.
-	//
-	// A Delta Sharing catalog is a catalog that is based on a Delta share on a
-	// remote sharing server.
+	// The Delta Sharing provider that owns the share must be named here,
+	// together with share_name, to create a Delta Sharing catalog that exposes
+	// the data of the share on a remote sharing server. The provider cannot be
+	// changed after creation.
 	ProviderName string `json:"provider_name,omitempty"`
-
+	// Indicates the provisioning status of the catalog. It is present only for
+	// catalogs that are provisioned asynchronously.
 	ProvisioningInfo *ProvisioningInfo `json:"provisioning_info,omitempty"`
-
+	// The securable type is always CATALOG for a catalog.
 	SecurableType SecurableType `json:"securable_type,omitempty"`
-	// The name of the share under the share provider.
+	// The share under the Delta Sharing provider must be named here, together
+	// with provider_name, to create a Delta Sharing catalog. The share cannot
+	// be changed after creation.
 	ShareName string `json:"share_name,omitempty"`
-	// Storage Location URL (full path) for managed tables within catalog.
+	// The server derives this full storage location URL for managed tables and
+	// volumes within the catalog from storage_root and the catalog ID.
 	StorageLocation string `json:"storage_location,omitempty"`
-	// Storage root URL for managed tables within catalog.
+	// Managed tables and volumes in the catalog are stored under this storage
+	// root URL. The path must be inside an external location on which the
+	// caller has the CREATE MANAGED STORAGE privilege. If omitted, managed data
+	// is stored under the metastore's root storage location, which must then be
+	// configured. Delta Sharing catalogs cannot have a storage root.
 	StorageRoot string `json:"storage_root,omitempty"`
 	// Time at which this catalog was last modified, in epoch milliseconds.
 	UpdatedAt int64 `json:"updated_at,omitempty"`
@@ -785,6 +845,43 @@ func (f *CatalogType) Type() string {
 	return "CatalogType"
 }
 
+type CleanRoomSecureConnectEnablementEnum string
+
+const CleanRoomSecureConnectEnablementEnumDisabled CleanRoomSecureConnectEnablementEnum = `DISABLED`
+
+const CleanRoomSecureConnectEnablementEnumEnabled CleanRoomSecureConnectEnablementEnum = `ENABLED`
+
+// String representation for [fmt.Print]
+func (f *CleanRoomSecureConnectEnablementEnum) String() string {
+	return string(*f)
+}
+
+// Set raw string value and validate it against allowed values
+func (f *CleanRoomSecureConnectEnablementEnum) Set(v string) error {
+	switch v {
+	case `DISABLED`, `ENABLED`:
+		*f = CleanRoomSecureConnectEnablementEnum(v)
+		return nil
+	default:
+		return fmt.Errorf(`value "%s" is not one of "DISABLED", "ENABLED"`, v)
+	}
+}
+
+// Values returns all possible values for CleanRoomSecureConnectEnablementEnum.
+//
+// There is no guarantee on the order of the values in the slice.
+func (f *CleanRoomSecureConnectEnablementEnum) Values() []CleanRoomSecureConnectEnablementEnum {
+	return []CleanRoomSecureConnectEnablementEnum{
+		CleanRoomSecureConnectEnablementEnumDisabled,
+		CleanRoomSecureConnectEnablementEnumEnabled,
+	}
+}
+
+// Type always returns CleanRoomSecureConnectEnablementEnum to satisfy [pflag.Value] interface
+func (f *CleanRoomSecureConnectEnablementEnum) Type() string {
+	return "CleanRoomSecureConnectEnablementEnum"
+}
+
 // The Cloudflare API token configuration. Read more at
 // https://developers.cloudflare.com/r2/api/s3/tokens/
 type CloudflareApiToken struct {
@@ -803,7 +900,11 @@ func (s *CloudflareApiToken) UnmarshalJSON(b []byte) error {
 type ColumnInfo struct {
 	// User-provided free-form text description.
 	Comment string `json:"comment,omitempty"`
-
+	// The column mask function applied to this column, if any. A column mask is
+	// a SQL user-defined function that transforms the values a query returns
+	// for the column. See
+	// https://docs.databricks.com/aws/en/tables/row-and-column-filters for
+	// details.
 	Mask *ColumnMask `json:"mask,omitempty"`
 	// Name of Column.
 	Name string `json:"name,omitempty"`
@@ -817,7 +918,9 @@ type ColumnInfo struct {
 	TypeIntervalType string `json:"type_interval_type,omitempty"`
 	// Full data type specification, JSON-serialized.
 	TypeJson string `json:"type_json,omitempty"`
-
+	// The name of the column's data type, for example STRING, DECIMAL or
+	// STRUCT. The complete type, including parameters such as the precision of
+	// a decimal or the element type of an array, is in type_text.
 	TypeName ColumnTypeName `json:"type_name,omitempty"`
 	// Digits of precision; required for DecimalTypes.
 	TypePrecision int `json:"type_precision,omitempty"`
@@ -882,9 +985,11 @@ func (s *ColumnMaskOptions) UnmarshalJSON(b []byte) error {
 	return marshal.Unmarshal(b, s)
 }
 
+// Mapping from a column of the source object to a column of the target object.
 type ColumnRelationship struct {
+	// Name of the column in the source object.
 	Source string `json:"source,omitempty"`
-
+	// Name of the column in the target object.
 	Target string `json:"target,omitempty"`
 
 	ForceSendFields []string `json:"-" url:"-"`
@@ -1016,8 +1121,8 @@ func (f *ColumnTypeName) Type() string {
 
 // A connection that is dependent on a SQL object.
 type ConnectionDependency struct {
-	// Full name of the dependent connection, in the form of
-	// __connection_name__.
+	// Name of the dependent connection: connection_name or
+	// catalog.schema.connection_name.
 	ConnectionName string `json:"connection_name,omitempty"`
 
 	ForceSendFields []string `json:"-" url:"-"`
@@ -1036,16 +1141,20 @@ type ConnectionInfo struct {
 	Comment string `json:"comment,omitempty"`
 	// Unique identifier of the Connection.
 	ConnectionId string `json:"connection_id,omitempty"`
-	// The type of connection.
+	// The type of external data source or service that the connection reaches.
+	// The connection type determines which keys are required in options and
+	// cannot be changed after creation.
 	ConnectionType ConnectionType `json:"connection_type,omitempty"`
 	// Time at which this connection was created, in epoch milliseconds.
 	CreatedAt int64 `json:"created_at,omitempty"`
 	// Username of connection creator.
 	CreatedBy string `json:"created_by,omitempty"`
-	// The type of credential.
+	// The type of credential that is used to authenticate to the external data
+	// source. The server derives it from the connection type and the keys
+	// present in options.
 	CredentialType CredentialType `json:"credential_type,omitempty"`
-	// [Create,Update:OPT] Connection environment settings as
-	// EnvironmentSettings object.
+	// Environment settings for the connection, such as the Java libraries that
+	// it needs and the environment version.
 	EnvironmentSettings *EnvironmentSettings `json:"environment_settings,omitempty"`
 	// Full name of connection.
 	FullName string `json:"full_name,omitempty"`
@@ -1055,25 +1164,28 @@ type ConnectionInfo struct {
 	Name string `json:"name,omitempty"`
 	// A map of key-value properties attached to the securable.
 	Options map[string]string `json:"options,omitempty"`
-	// Username of current owner of the connection.
+	// Username of the current owner of the connection. The creator becomes the
+	// owner at creation, and ownership can be transferred on update.
 	Owner string `json:"owner,omitempty"`
 	// A map of key-value properties attached to the securable.
 	Properties map[string]string `json:"properties,omitempty"`
-
+	// Provisioning status of the connection.
 	ProvisioningInfo *ProvisioningInfo `json:"provisioning_info,omitempty"`
-	// If the connection is read only.
+	// Whether the connection is read only. All connections are currently read
+	// only, so a value set on create or update is ignored.
 	ReadOnly bool `json:"read_only,omitempty"`
 	// A map of option names to UC Secret references. Keys are connection option
 	// names (same as in OptionsKVPairs) and values are UC Secret fully
 	// qualified names.
 	Secrets map[string]string `json:"secrets,omitempty"`
-
+	// The type of Unity Catalog securable. This is always CONNECTION.
 	SecurableType SecurableType `json:"securable_type,omitempty"`
 	// Time at which this connection was updated, in epoch milliseconds.
 	UpdatedAt int64 `json:"updated_at,omitempty"`
 	// Username of user who last modified connection.
 	UpdatedBy string `json:"updated_by,omitempty"`
-	// URL of the remote data source, extracted from options.
+	// URL of the remote data source. The server derives it from the host, port
+	// and path options.
 	Url string `json:"url,omitempty"`
 
 	ForceSendFields []string `json:"-" url:"-"`
@@ -1099,6 +1211,8 @@ const ConnectionTypeConfluence ConnectionType = `CONFLUENCE`
 
 const ConnectionTypeDatabricks ConnectionType = `DATABRICKS`
 
+const ConnectionTypeDbtPlatform ConnectionType = `DBT_PLATFORM`
+
 const ConnectionTypeDynamics365 ConnectionType = `DYNAMICS365`
 
 const ConnectionTypeGa4RawData ConnectionType = `GA4_RAW_DATA`
@@ -1106,6 +1220,8 @@ const ConnectionTypeGa4RawData ConnectionType = `GA4_RAW_DATA`
 const ConnectionTypeGithub ConnectionType = `GITHUB`
 
 const ConnectionTypeGlue ConnectionType = `GLUE`
+
+const ConnectionTypeGoogleAds ConnectionType = `GOOGLE_ADS`
 
 const ConnectionTypeHiveMetastore ConnectionType = `HIVE_METASTORE`
 
@@ -1163,11 +1279,11 @@ func (f *ConnectionType) String() string {
 // Set raw string value and validate it against allowed values
 func (f *ConnectionType) Set(v string) error {
 	switch v {
-	case `AWS_SECRETS_MANAGER`, `AZURE_KEY_VAULT`, `BIGQUERY`, `CONFLUENCE`, `DATABRICKS`, `DYNAMICS365`, `GA4_RAW_DATA`, `GITHUB`, `GLUE`, `HIVE_METASTORE`, `HTTP`, `HUBSPOT`, `JDBC`, `META_MARKETING`, `MYSQL`, `NETSUITE`, `ORACLE`, `OUTLOOK`, `POSTGRESQL`, `POWER_BI`, `REDSHIFT`, `SALESFORCE`, `SALESFORCE_DATA_CLOUD`, `SERVICENOW`, `SMARTSHEET`, `SNOWFLAKE`, `SQLDW`, `SQLSERVER`, `TERADATA`, `TIKTOK_ADS`, `UNKNOWN_CONNECTION_TYPE`, `WORKDAY_RAAS`, `ZENDESK`:
+	case `AWS_SECRETS_MANAGER`, `AZURE_KEY_VAULT`, `BIGQUERY`, `CONFLUENCE`, `DATABRICKS`, `DBT_PLATFORM`, `DYNAMICS365`, `GA4_RAW_DATA`, `GITHUB`, `GLUE`, `GOOGLE_ADS`, `HIVE_METASTORE`, `HTTP`, `HUBSPOT`, `JDBC`, `META_MARKETING`, `MYSQL`, `NETSUITE`, `ORACLE`, `OUTLOOK`, `POSTGRESQL`, `POWER_BI`, `REDSHIFT`, `SALESFORCE`, `SALESFORCE_DATA_CLOUD`, `SERVICENOW`, `SMARTSHEET`, `SNOWFLAKE`, `SQLDW`, `SQLSERVER`, `TERADATA`, `TIKTOK_ADS`, `UNKNOWN_CONNECTION_TYPE`, `WORKDAY_RAAS`, `ZENDESK`:
 		*f = ConnectionType(v)
 		return nil
 	default:
-		return fmt.Errorf(`value "%s" is not one of "AWS_SECRETS_MANAGER", "AZURE_KEY_VAULT", "BIGQUERY", "CONFLUENCE", "DATABRICKS", "DYNAMICS365", "GA4_RAW_DATA", "GITHUB", "GLUE", "HIVE_METASTORE", "HTTP", "HUBSPOT", "JDBC", "META_MARKETING", "MYSQL", "NETSUITE", "ORACLE", "OUTLOOK", "POSTGRESQL", "POWER_BI", "REDSHIFT", "SALESFORCE", "SALESFORCE_DATA_CLOUD", "SERVICENOW", "SMARTSHEET", "SNOWFLAKE", "SQLDW", "SQLSERVER", "TERADATA", "TIKTOK_ADS", "UNKNOWN_CONNECTION_TYPE", "WORKDAY_RAAS", "ZENDESK"`, v)
+		return fmt.Errorf(`value "%s" is not one of "AWS_SECRETS_MANAGER", "AZURE_KEY_VAULT", "BIGQUERY", "CONFLUENCE", "DATABRICKS", "DBT_PLATFORM", "DYNAMICS365", "GA4_RAW_DATA", "GITHUB", "GLUE", "GOOGLE_ADS", "HIVE_METASTORE", "HTTP", "HUBSPOT", "JDBC", "META_MARKETING", "MYSQL", "NETSUITE", "ORACLE", "OUTLOOK", "POSTGRESQL", "POWER_BI", "REDSHIFT", "SALESFORCE", "SALESFORCE_DATA_CLOUD", "SERVICENOW", "SMARTSHEET", "SNOWFLAKE", "SQLDW", "SQLSERVER", "TERADATA", "TIKTOK_ADS", "UNKNOWN_CONNECTION_TYPE", "WORKDAY_RAAS", "ZENDESK"`, v)
 	}
 }
 
@@ -1181,10 +1297,12 @@ func (f *ConnectionType) Values() []ConnectionType {
 		ConnectionTypeBigquery,
 		ConnectionTypeConfluence,
 		ConnectionTypeDatabricks,
+		ConnectionTypeDbtPlatform,
 		ConnectionTypeDynamics365,
 		ConnectionTypeGa4RawData,
 		ConnectionTypeGithub,
 		ConnectionTypeGlue,
+		ConnectionTypeGoogleAds,
 		ConnectionTypeHiveMetastore,
 		ConnectionTypeHttp,
 		ConnectionTypeHubspot,
@@ -1303,6 +1421,11 @@ func (s CreateAccountsMetastore) MarshalJSON() ([]byte, error) {
 	return marshal.Marshal(s)
 }
 
+// A storage credential represents an authentication and authorization mechanism
+// for accessing data stored on your cloud tenant. It holds exactly one cloud
+// credential, for example an AWS IAM role, an Azure managed identity or service
+// principal, or a GCP service account. Only the field for the selected
+// credential type is set in requests and responses.
 type CreateAccountsStorageCredential struct {
 	// The AWS IAM role configuration.
 	AwsIamRole *AwsIamRoleRequest `json:"aws_iam_role,omitempty"`
@@ -1337,26 +1460,42 @@ func (s CreateAccountsStorageCredential) MarshalJSON() ([]byte, error) {
 type CreateCatalog struct {
 	// User-provided free-form text description.
 	Comment string `json:"comment,omitempty"`
-	// The name of the connection to an external data source.
+	// Naming a connection to an external data source creates a foreign catalog
+	// that mirrors a database in that source, which requires ownership of or
+	// the CREATE FOREIGN CATALOG privilege on the connection.
+	// Connection-specific settings, such as the database to mirror, go in
+	// options. The connection cannot be changed after creation.
 	ConnectionName string `json:"connection_name,omitempty"`
-	// Custom maximum retention period in hours for the catalog
+	// Dropped objects in the catalog remain recoverable for this number of
+	// hours before they are permanently purged. The value applies to standard
+	// catalogs only, must be 0 or within the range allowed for the metastore,
+	// and is inherited by schemas and tables that do not set their own value.
 	CustomMaxRetentionHours int64 `json:"custom_max_retention_hours,omitempty"`
-	// Control CMK encryption for managed catalog data
+	// Customer-managed key (CMK) settings control the encryption at rest of the
+	// catalog's managed data.
 	ManagedEncryptionSettings *EncryptionSettings `json:"managed_encryption_settings,omitempty"`
-	// Name of catalog.
+	// The name of the catalog is stored in lowercase, can be at most 255
+	// characters long, and cannot contain periods, spaces, forward slashes, or
+	// control characters.
 	Name string `json:"name"`
 	// A map of key-value properties attached to the securable.
 	Options map[string]string `json:"options,omitempty"`
 	// A map of key-value properties attached to the securable.
 	Properties map[string]string `json:"properties,omitempty"`
-	// The name of delta sharing provider.
-	//
-	// A Delta Sharing catalog is a catalog that is based on a Delta share on a
-	// remote sharing server.
+	// The Delta Sharing provider that owns the share must be named here,
+	// together with share_name, to create a Delta Sharing catalog that exposes
+	// the data of the share on a remote sharing server. The provider cannot be
+	// changed after creation.
 	ProviderName string `json:"provider_name,omitempty"`
-	// The name of the share under the share provider.
+	// The share under the Delta Sharing provider must be named here, together
+	// with provider_name, to create a Delta Sharing catalog. The share cannot
+	// be changed after creation.
 	ShareName string `json:"share_name,omitempty"`
-	// Storage root URL for managed tables within catalog.
+	// Managed tables and volumes in the catalog are stored under this storage
+	// root URL. The path must be inside an external location on which the
+	// caller has the CREATE MANAGED STORAGE privilege. If omitted, managed data
+	// is stored under the metastore's root storage location, which must then be
+	// configured. Delta Sharing catalogs cannot have a storage root.
 	StorageRoot string `json:"storage_root,omitempty"`
 
 	ForceSendFields []string `json:"-" url:"-"`
@@ -1373,10 +1512,12 @@ func (s CreateCatalog) MarshalJSON() ([]byte, error) {
 type CreateConnection struct {
 	// User-provided free-form text description.
 	Comment string `json:"comment,omitempty"`
-	// The type of connection.
+	// The type of external data source or service that the connection reaches.
+	// The connection type determines which keys are required in options and
+	// cannot be changed after creation.
 	ConnectionType ConnectionType `json:"connection_type"`
-	// [Create,Update:OPT] Connection environment settings as
-	// EnvironmentSettings object.
+	// Environment settings for the connection, such as the Java libraries that
+	// it needs and the environment version.
 	EnvironmentSettings *EnvironmentSettings `json:"environment_settings,omitempty"`
 	// Name of the connection.
 	Name string `json:"name"`
@@ -1388,7 +1529,8 @@ type CreateConnection struct {
 	Parent string `json:"parent,omitempty"`
 	// A map of key-value properties attached to the securable.
 	Properties map[string]string `json:"properties,omitempty"`
-	// If the connection is read only.
+	// Whether the connection is read only. All connections are currently read
+	// only, so a value set on create or update is ignored.
 	ReadOnly bool `json:"read_only,omitempty"`
 	// A map of option names to UC Secret references. Keys are connection option
 	// names (same as in OptionsKVPairs) and values are UC Secret fully
@@ -1469,19 +1611,20 @@ type CreateExternalLocation struct {
 	// whether the user explicitly set `enable_file_events`. Use this field
 	// instead of `file_event_queue` for reading the actual queue state.
 	EffectiveFileEventQueue *FileEventQueue `json:"effective_file_event_queue,omitempty"`
-	// Whether to enable file events on this external location. Default to
+	// Whether to enable file events on this external location. Defaults to
 	// `true`. Set to `false` to disable file events. The actual applied value
 	// may differ due to server-side defaults; check
 	// `effective_enable_file_events` for the effective state.
 	EnableFileEvents bool `json:"enable_file_events,omitempty"`
-
+	// Encryption options that apply to clients connecting to cloud storage.
 	EncryptionDetails *EncryptionDetails `json:"encryption_details,omitempty"`
 	// Indicates whether fallback mode is enabled for this external location.
 	// When fallback mode is enabled, the access to the location falls back to
 	// cluster credentials if UC credentials are not sufficient.
 	Fallback bool `json:"fallback,omitempty"`
-	// File event queue settings. If `enable_file_events` is not `false`, must
-	// be defined and have exactly one of the documented properties.
+	// File event queue settings. When `enable_file_events` is `true`, exactly
+	// one of the queue options must be set. Must be omitted when
+	// `enable_file_events` is `false`.
 	FileEventQueue *FileEventQueue `json:"file_event_queue,omitempty"`
 	// Name of the external location.
 	Name string `json:"name"`
@@ -1490,7 +1633,8 @@ type CreateExternalLocation struct {
 	// Skips validation of the storage credential associated with the external
 	// location.
 	SkipValidation bool `json:"skip_validation,omitempty"`
-	// Path URL of the external location.
+	// URL of the cloud storage path that the external location points to,
+	// including the scheme (for example `s3://`, `abfss://`, or `gs://`).
 	Url string `json:"url"`
 
 	ForceSendFields []string `json:"-" url:"-"`
@@ -1512,53 +1656,76 @@ func (s *CreateExternalMetadataRequest) UnmarshalJSON(b []byte) error {
 	return marshal.Unmarshal(b, s)
 }
 
+// A user-defined function (UDF) registered in Unity Catalog. A function belongs
+// to a schema and is referenced as catalog_name.schema_name.function_name. Its
+// body is either a SQL expression or query, or source code in an external
+// language such as Python. See
+// https://docs.databricks.com/aws/en/udf/unity-catalog for an overview.
 type CreateFunction struct {
 	// Name of parent Catalog.
 	CatalogName string `json:"catalog_name"`
 	// User-provided free-form text description.
 	Comment string `json:"comment,omitempty"`
-	// Scalar function return data type.
+	// Data type of the value the function returns. A table function uses
+	// TABLE_TYPE and describes its result columns in return_params, except for
+	// a polymorphic Python UDTF, which omits them.
 	DataType ColumnTypeName `json:"data_type"`
-	// External function language.
+	// Language of the function body for an EXTERNAL function. It is required
+	// when routine_body is EXTERNAL.
 	ExternalLanguage string `json:"external_language,omitempty"`
-	// External function name.
+	// Name of the function in its external language. It is reserved for future
+	// use.
 	ExternalName string `json:"external_name,omitempty"`
-	// Pretty printed function data type.
+	// Return data type of the function in SQL syntax, including any type
+	// parameters such as precision and scale.
 	FullDataType string `json:"full_data_type"`
-	// Function input parameters.
+	// Input parameters of the function. When it is set, parameters must contain
+	// at least one entry. A function that takes no arguments omits
+	// input_params, even though the Create request schema marks it as required.
 	InputParams FunctionParameterInfos `json:"input_params"`
-	// Whether the function is deterministic.
+	// Whether the function returns the same result for the same arguments. It
+	// corresponds to the DETERMINISTIC characteristic of CREATE FUNCTION.
 	IsDeterministic bool `json:"is_deterministic"`
-	// Function null call.
+	// Whether the function is a null-call function in the sense of the SQL
+	// standard, which returns NULL whenever any argument is NULL.
 	IsNullCall bool `json:"is_null_call"`
 	// Name of function, relative to parent schema.
 	Name string `json:"name"`
-	// Function parameter style. **S** is the value for SQL.
+	// How arguments are passed to the function body. S means that each argument
+	// is passed as a single scalar value.
 	ParameterStyle CreateFunctionParameterStyle `json:"parameter_style"`
 	// JSON-serialized key-value pair map, encoded (escaped) as a string.
 	Properties string `json:"properties,omitempty"`
-	// Table function return parameters.
+	// Result columns of a table function. Set it when data_type is TABLE_TYPE,
+	// except for a polymorphic Python UDTF (an EXTERNAL Python function with
+	// full_data_type "()"), which must not set it.
 	ReturnParams *FunctionParameterInfos `json:"return_params,omitempty"`
-	// Function language. When **EXTERNAL** is used, the language of the routine
-	// function should be specified in the **external_language** field, and the
-	// **return_params** of the function cannot be used (as **TABLE** return
-	// type is not supported), and the **sql_data_access** field must be
-	// **NO_SQL**.
+	// Language of the function body. SQL means that routine_definition holds a
+	// SQL expression or query. EXTERNAL means that it holds source code in the
+	// language named by external_language, and sql_data_access must then be
+	// NO_SQL.
 	RoutineBody CreateFunctionRoutineBody `json:"routine_body"`
-	// Function body.
+	// Body of the function. For a SQL function it is the expression or query
+	// that computes the result; for an EXTERNAL function it is the source code
+	// of the function. It is omitted when the caller can only browse the
+	// function.
 	RoutineDefinition string `json:"routine_definition"`
 	// Function dependencies. For external UDFs, dependencies may contain only
-	// credential, secret, or volume objects.
+	// credential, secret, volume, or connection objects.
 	RoutineDependencies *DependencyList `json:"routine_dependencies,omitempty"`
 	// Name of parent Schema relative to its parent Catalog.
 	SchemaName string `json:"schema_name"`
-	// Function security type.
+	// Whose privileges the function body runs with. DEFINER runs it with the
+	// privileges of the function owner.
 	SecurityType CreateFunctionSecurityType `json:"security_type"`
-	// Specific name of the function; Reserved for future use.
+	// Specific name of the function. Set it to the same value as name.
 	SpecificName string `json:"specific_name"`
-	// Function SQL data access.
+	// How the function body interacts with SQL data. CONTAINS_SQL means that
+	// the body contains SQL but reads no table or view, READS_SQL_DATA means
+	// that it reads a table or view, and NO_SQL is required for EXTERNAL
+	// functions.
 	SqlDataAccess CreateFunctionSqlDataAccess `json:"sql_data_access"`
-	// List of schemes whose objects can be referenced without qualification.
+	// List of schemas whose objects can be referenced without qualification.
 	SqlPath string `json:"sql_path,omitempty"`
 
 	ForceSendFields []string `json:"-" url:"-"`
@@ -1730,7 +1897,9 @@ type CreateMcpServiceRequest struct {
 	// The MCP service to create. Do not set `name`; the server derives it from
 	// `parent` and `mcp_service_id`. `source_connection` is required.
 	McpService McpService `json:"mcp_service"`
-	// Name for the MCP service, e.g. "my_mcp_service".
+	// Name of the MCP service within the parent schema. The name must not
+	// contain periods, spaces, forward slashes, percent signs, or control
+	// characters, and it is stored in lowercase.
 	McpServiceId string `json:"-" url:"mcp_service_id"`
 	// Name of the parent schema. Format: `schemas/{catalog}.{schema}`. Each
 	// `{...}` component is capped at 255 characters individually.
@@ -1781,7 +1950,7 @@ type CreateMetastoreAssignment struct {
 	DefaultCatalogName string `json:"default_catalog_name"`
 	// The unique ID of the metastore.
 	MetastoreId string `json:"metastore_id"`
-	// A workspace ID.
+	// The ID of the workspace to assign the metastore to.
 	WorkspaceId int64 `json:"-" url:"-"`
 }
 
@@ -1793,7 +1962,10 @@ type CreateModelProviderServiceRequest struct {
 	// The model provider service to create. Do not set `name`; the server
 	// derives it from `parent` and `model_provider_service_id`.
 	ModelProviderService ModelProviderService `json:"model_provider_service"`
-	// Name for the model provider service, e.g. "openai_prod".
+	// Name of the model provider service within the parent schema. The name
+	// must not contain periods, spaces, forward slashes, percent signs, or
+	// control characters, must not end in `_DO_NOT_MODIFY`, and must not exceed
+	// 241 characters. It is stored in lowercase.
 	ModelProviderServiceId string `json:"-" url:"model_provider_service_id"`
 	// Name of the parent schema. Format: `schemas/{catalog}.{schema}`. Each
 	// `{...}` component is capped at 255 characters individually.
@@ -1808,7 +1980,9 @@ type CreateModelServiceRequest struct {
 	// The model service to create. Do not set `name`; the server derives it
 	// from `parent` and `model_service_id`.
 	ModelService ModelService `json:"model_service"`
-	// Name for the model service, e.g. "my_model_service".
+	// Name of the model service within the parent schema. The name must not
+	// contain periods, spaces, forward slashes, percent signs, or control
+	// characters, and it is stored in lowercase.
 	ModelServiceId string `json:"-" url:"model_service_id"`
 	// Name of the parent schema. Format: `schemas/{catalog}.{schema}`. Each
 	// `{...}` component is capped at 255 characters individually.
@@ -1940,12 +2114,21 @@ func (s CreateRegisteredModelRequest) MarshalJSON() ([]byte, error) {
 	return marshal.Marshal(s)
 }
 
+// A lineage relationship between a source object and a target object, where at
+// least one of the two is an external metadata object. The other object can be
+// a Unity Catalog table, a cloud storage path, a model version, or another
+// external metadata object. A relationship is identified by its source and
+// target; optional column mappings and key-value properties describe the data
+// flow between them.
 type CreateRequestExternalLineage struct {
-	// List of column relationships between source and target objects.
+	// List of column relationships between source and target objects. The
+	// combined size of all source and target column names is limited.
 	Columns []ColumnRelationship `json:"columns,omitempty"`
 	// Unique identifier of the external lineage relationship.
 	Id string `json:"id,omitempty"`
 	// Key-value properties associated with the external lineage relationship.
+	// The combined length of all keys and values must not exceed 5000
+	// characters.
 	Properties map[string]string `json:"properties,omitempty"`
 	// Source object of the external lineage relationship.
 	Source ExternalLineageObject `json:"source"`
@@ -1968,13 +2151,39 @@ type CreateSchema struct {
 	CatalogName string `json:"catalog_name"`
 	// User-provided free-form text description.
 	Comment string `json:"comment,omitempty"`
-	// Custom maximum retention period in hours for the schema.
+	// Dropped objects in the schema remain recoverable for this number of hours
+	// before they are permanently purged. The value must be 0 or within the
+	// range allowed for the metastore. Schemas that do not set their own value
+	// inherit the parent catalog's value.
 	CustomMaxRetentionHours int64 `json:"custom_max_retention_hours,omitempty"`
 	// Name of schema, relative to parent catalog.
 	Name string `json:"name"`
 	// A map of key-value properties attached to the securable.
 	Properties map[string]string `json:"properties,omitempty"`
-	// Storage root URL for managed tables within schema.
+	// Secret storage for a schema directly under a catalog. Create returns the
+	// resolved storage, defaulting to managed when omitted. Nested schemas
+	// reject this setting and omit it on Create. A full GetSchema returns the
+	// external binding or a recorded explicit MANAGED selection. It omits an
+	// implicit managed default.
+	//
+	// On update, omitting this field preserves the binding. An empty object or
+	// STORAGE_TYPE_UNSPECIFIED without a connection name resets storage to the
+	// managed default. To request managed storage explicitly, set storage_type
+	// to STORAGE_TYPE_MANAGED. Switching from managed to external checks that
+	// the schema's secret store is empty. After switching between external
+	// connections, earlier imports can remain visible until reconciliation.
+	// Switching to managed hides imported Unity Catalog entries. Reads can
+	// remove those entries, and remaining entries can prevent switching back.
+	// Reimport creates new entries with new IDs, so direct grants must be
+	// reapplied. Values remain in the external secret manager.
+	SecretStorage *SchemaInfoSchemaSecretStorage `json:"secret_storage,omitempty"`
+	// Managed tables and volumes in the schema are stored under this storage
+	// root URL. The path must be inside an external location on which the
+	// caller has the CREATE MANAGED STORAGE privilege. If omitted, managed data
+	// is stored under the parent catalog's storage root, or under the
+	// metastore's root storage location when the catalog has none. Schemas in
+	// Delta Sharing catalogs cannot have a storage root, and schemas in a
+	// federated Hive metastore catalog must set one.
 	StorageRoot string `json:"storage_root,omitempty"`
 
 	ForceSendFields []string `json:"-" url:"-"`
@@ -2003,12 +2212,14 @@ type CreateSkillRequest struct {
 	// `{...}` component is capped at 255 characters individually.
 	Parent string `json:"-" url:"parent"`
 	// The skill to create. `comment` is the only accepted client input and may
-	// be omitted. Do not set `name`; the server derives it from `parent` and
-	// `skill_id`.
+	// be omitted. CreateSkill rejects `owner`; use UpdateSkill with `owner` in
+	// the `update_mask` to transfer ownership. Do not set `name`; the server
+	// derives it from `parent` and `skill_id`.
 	Skill Skill `json:"skill"`
-	// Name for the skill, e.g. "basic-math". The server normalizes this
-	// identifier to lowercase. It is independent of the bundle name read from
-	// SKILL.md.
+	// Name of the skill within the parent schema. The name must not contain
+	// periods, spaces, forward slashes, percent signs, or control characters,
+	// and it is stored in lowercase. It is independent of the bundle name read
+	// from SKILL.md.
 	SkillId string `json:"-" url:"skill_id"`
 }
 
@@ -2051,8 +2262,11 @@ func (s CreateStorageCredential) MarshalJSON() ([]byte, error) {
 }
 
 type CreateTableConstraint struct {
+	// The constraint to create. Set either `primary_key_constraint` or
+	// `foreign_key_constraint`.
 	Constraint TableConstraint `json:"constraint"`
-	// The full name of the table referenced by the constraint.
+	// The full name of the table to declare the constraint on, in the form
+	// `catalog.schema.table`.
 	FullNameArg string `json:"full_name_arg"`
 }
 
@@ -2061,21 +2275,36 @@ func (s *CreateTableConstraint) UnmarshalJSON(b []byte) error {
 }
 
 type CreateTableRequest struct {
-	// Name of parent catalog.
+	// Name of parent catalog. Required for creation using catalog and schema
+	// names.
 	CatalogName string `json:"catalog_name"`
 	// The array of __ColumnInfo__ definitions of the table's columns.
 	Columns []ColumnInfo `json:"columns,omitempty"`
-
+	// The format of the data that backs the table, such as DELTA, PARQUET, CSV
+	// or JSON. Foreign tables report the external system that holds them, for
+	// example SNOWFLAKE_FORMAT or MYSQL_FORMAT.
 	DataSourceFormat DataSourceFormat `json:"data_source_format"`
 	// Name of table, relative to parent schema.
 	Name string `json:"name"`
 	// A map of key-value properties attached to the securable.
 	Properties map[string]string `json:"properties,omitempty"`
-	// Name of parent schema relative to its parent catalog.
+	// Name of parent schema relative to its parent catalog. Required for
+	// creation using catalog and schema names.
 	SchemaName string `json:"schema_name"`
-	// Storage root URL for table (for **MANAGED**, **EXTERNAL** tables).
+	// The cloud storage URL under which the data files of the table are stored.
+	// For an EXTERNAL table, it must be set on creation to a path within an
+	// existing external location. For a MANAGED table, the server assigns a
+	// path under the managed storage location of the parent schema, catalog or
+	// metastore and returns it in this field. Views have no storage location.
 	StorageLocation string `json:"storage_location"`
-
+	// The type of the table. MANAGED tables store their data in storage that
+	// Unity Catalog manages, EXTERNAL tables store it in a registered external
+	// location, FOREIGN tables mirror objects of an external database through a
+	// connection, and the shallow clone types reference the data files of a
+	// base table. VIEW, MATERIALIZED_VIEW, STREAMING_TABLE and METRIC_VIEW are
+	// defined by a view definition. See
+	// https://docs.databricks.com/aws/en/tables/ for an overview of the table
+	// types.
 	TableType TableType `json:"table_type"`
 }
 
@@ -2092,7 +2321,12 @@ type CreateVolumeRequestContent struct {
 	Name string `json:"name"`
 	// The name of the schema where the volume is
 	SchemaName string `json:"schema_name"`
-	// The storage location on the cloud
+	// The cloud storage URL where the files of the volume are stored. For an
+	// external volume, it must be set on creation to a path within an existing
+	// external location. For a managed volume, it must be omitted on creation;
+	// the volume is placed under the managed storage location of the parent
+	// schema, catalog, or metastore, and the assigned path is returned in this
+	// field.
 	StorageLocation string `json:"storage_location,omitempty"`
 	// The type of the volume. An external volume is located in the specified
 	// external location. A managed volume is located in the default location
@@ -2130,6 +2364,11 @@ func (s CredentialDependency) MarshalJSON() ([]byte, error) {
 	return marshal.Marshal(s)
 }
 
+// A storage credential represents an authentication and authorization mechanism
+// for accessing data stored on your cloud tenant. It holds exactly one cloud
+// credential, for example an AWS IAM role, an Azure managed identity or service
+// principal, or a GCP service account. Only the field for the selected
+// credential type is set in requests and responses.
 type CredentialInfo struct {
 	// The AWS IAM role configuration.
 	AwsIamRole *AwsIamRole `json:"aws_iam_role,omitempty"`
@@ -2536,7 +2775,8 @@ func (s DeleteAccountStorageCredentialRequest) MarshalJSON() ([]byte, error) {
 }
 
 type DeleteAliasRequest struct {
-	// The name of the alias
+	// The name of the alias, at most 255 characters. Names in the form v
+	// followed by a number are reserved.
 	Alias string `json:"-" url:"-"`
 	// The three-level (fully qualified) name of the registered model
 	FullName string `json:"-" url:"-"`
@@ -2573,7 +2813,7 @@ func (s *DeleteConnectionRequest) UnmarshalJSON(b []byte) error {
 }
 
 type DeleteCredentialRequest struct {
-	// Force an update even if there are dependent services (when purpose is
+	// Force deletion even if there are dependent services (when purpose is
 	// **SERVICE**) or dependent external locations and external tables (when
 	// purpose is **STORAGE**).
 	Force bool `json:"-" url:"force,omitempty"`
@@ -2594,7 +2834,9 @@ func (s DeleteCredentialRequest) MarshalJSON() ([]byte, error) {
 type DeleteEntityTagAssignmentRequest struct {
 	// The fully qualified name of the entity to which the tag is assigned
 	EntityName string `json:"-" url:"-"`
-	// The type of the entity to which the tag is assigned.
+	// The type of the entity to which the tag is assigned. Canonical values are
+	// plural, kebab-case strings, e.g. "catalogs", "schemas", "tables",
+	// "volumes", "model-versions", "model-services", "mcp-services".
 	EntityType string `json:"-" url:"-"`
 	// Required. The key of the tag to delete
 	TagKey string `json:"-" url:"-"`
@@ -2605,6 +2847,10 @@ func (s *DeleteEntityTagAssignmentRequest) UnmarshalJSON(b []byte) error {
 }
 
 type DeleteExternalLineageRelationshipRequest struct {
+	// The relationship to delete, identified by its `source` and `target`
+	// objects. Since this field is a query parameter, flatten the nested
+	// fields, for example
+	// `external_lineage_relationship.source.table.name=main.sales.orders`.
 	ExternalLineageRelationship DeleteRequestExternalLineage `json:"-" url:"external_lineage_relationship"`
 }
 
@@ -2630,6 +2876,7 @@ func (s DeleteExternalLocationRequest) MarshalJSON() ([]byte, error) {
 }
 
 type DeleteExternalMetadataRequest struct {
+	// Name of the external metadata object to delete.
 	Name string `json:"-" url:"-"`
 }
 
@@ -2638,10 +2885,10 @@ func (s *DeleteExternalMetadataRequest) UnmarshalJSON(b []byte) error {
 }
 
 type DeleteFunctionRequest struct {
-	// Force deletion even if the function is notempty.
+	// Force deletion even if the function is not empty.
 	Force bool `json:"-" url:"force,omitempty"`
 	// The fully-qualified name of the function (of the form
-	// __catalog_name__.__schema_name__.__function__name__) .
+	// __catalog_name__.__schema_name__.__function_name__).
 	Name string `json:"-" url:"-"`
 
 	ForceSendFields []string `json:"-" url:"-"`
@@ -2758,7 +3005,8 @@ func (s DeleteModelServiceRequest) MarshalJSON() ([]byte, error) {
 }
 
 type DeleteModelVersionRequest struct {
-	// The three-level (fully qualified) name of the model version
+	// The three-level (fully qualified) name of the parent registered model, in
+	// the form `catalog_name.schema_name.model_name`.
 	FullName string `json:"-" url:"-"`
 	// The integer version number of the model version
 	Version int `json:"-" url:"-"`
@@ -2824,6 +3072,12 @@ func (s *DeleteRegisteredModelRequest) UnmarshalJSON(b []byte) error {
 	return marshal.Unmarshal(b, s)
 }
 
+// A lineage relationship between a source object and a target object, where at
+// least one of the two is an external metadata object. The other object can be
+// a Unity Catalog table, a cloud storage path, a model version, or another
+// external metadata object. A relationship is identified by its source and
+// target; optional column mappings and key-value properties describe the data
+// flow between them.
 type DeleteRequestExternalLineage struct {
 	// Unique identifier of the external lineage relationship.
 	Id string `json:"id,omitempty" url:"id,omitempty"`
@@ -2846,7 +3100,7 @@ func (s DeleteRequestExternalLineage) MarshalJSON() ([]byte, error) {
 type DeleteSchemaRequest struct {
 	// Force deletion even if the schema is not empty.
 	Force bool `json:"-" url:"force,omitempty"`
-	// Full name of the schema.
+	// Full name of the schema, in the form catalog_name.schema_name.
 	FullName string `json:"-" url:"-"`
 
 	ForceSendFields []string `json:"-" url:"-"`
@@ -2893,9 +3147,8 @@ func (s DeleteSkillRequest) MarshalJSON() ([]byte, error) {
 }
 
 type DeleteStorageCredentialRequest struct {
-	// Force an update even if there are dependent external locations or
-	// external tables (when purpose is **STORAGE**) or dependent services (when
-	// purpose is **SERVICE**).
+	// Force deletion even if there are dependent external locations or external
+	// tables.
 	Force bool `json:"-" url:"force,omitempty"`
 	// Name of the storage credential.
 	Name string `json:"-" url:"-"`
@@ -2918,7 +3171,8 @@ type DeleteTableConstraintRequest struct {
 	Cascade bool `json:"-" url:"cascade"`
 	// The name of the constraint to delete.
 	ConstraintName string `json:"-" url:"constraint_name"`
-	// Full name of the table referenced by the constraint.
+	// The full name of the table that the constraint is declared on, in the
+	// form `catalog.schema.table`.
 	FullName string `json:"-" url:"-"`
 }
 
@@ -2993,6 +3247,43 @@ func (f *DeltaSharingScopeEnum) Type() string {
 	return "DeltaSharingScopeEnum"
 }
 
+type DeltaSharingSecureConnectEnablementEnum string
+
+const DeltaSharingSecureConnectEnablementEnumNewRecipientsEnabled DeltaSharingSecureConnectEnablementEnum = `NEW_RECIPIENTS_ENABLED`
+
+const DeltaSharingSecureConnectEnablementEnumPerRecipientEnablement DeltaSharingSecureConnectEnablementEnum = `PER_RECIPIENT_ENABLEMENT`
+
+// String representation for [fmt.Print]
+func (f *DeltaSharingSecureConnectEnablementEnum) String() string {
+	return string(*f)
+}
+
+// Set raw string value and validate it against allowed values
+func (f *DeltaSharingSecureConnectEnablementEnum) Set(v string) error {
+	switch v {
+	case `NEW_RECIPIENTS_ENABLED`, `PER_RECIPIENT_ENABLEMENT`:
+		*f = DeltaSharingSecureConnectEnablementEnum(v)
+		return nil
+	default:
+		return fmt.Errorf(`value "%s" is not one of "NEW_RECIPIENTS_ENABLED", "PER_RECIPIENT_ENABLEMENT"`, v)
+	}
+}
+
+// Values returns all possible values for DeltaSharingSecureConnectEnablementEnum.
+//
+// There is no guarantee on the order of the values in the slice.
+func (f *DeltaSharingSecureConnectEnablementEnum) Values() []DeltaSharingSecureConnectEnablementEnum {
+	return []DeltaSharingSecureConnectEnablementEnum{
+		DeltaSharingSecureConnectEnablementEnumNewRecipientsEnabled,
+		DeltaSharingSecureConnectEnablementEnumPerRecipientEnablement,
+	}
+}
+
+// Type always returns DeltaSharingSecureConnectEnablementEnum to satisfy [pflag.Value] interface
+func (f *DeltaSharingSecureConnectEnablementEnum) Type() string {
+	return "DeltaSharingSecureConnectEnablementEnum"
+}
+
 type DenyOptions struct {
 	// List of privileges to deny. When any of these privileges are requested,
 	// the policy will deny access if the principal and condition match.
@@ -3008,12 +3299,13 @@ func (s *DenyOptions) UnmarshalJSON(b []byte) error {
 // __table__, __function__, __connection__, __credential__, __volume__, or
 // __secret__.
 type Dependency struct {
+	// A dependency on a Unity Catalog connection.
 	Connection *ConnectionDependency `json:"connection,omitempty"`
-
+	// A dependency on a Unity Catalog credential.
 	Credential *CredentialDependency `json:"credential,omitempty"`
-
+	// A dependency on a Unity Catalog function.
 	Function *FunctionDependency `json:"function,omitempty"`
-
+	// A dependency on a Unity Catalog table.
 	Table *TableDependency `json:"table,omitempty"`
 }
 
@@ -3080,7 +3372,7 @@ func (f *DestinationType) Type() string {
 type DisableRequest struct {
 	// The metastore ID under which the system schema lives.
 	MetastoreId string `json:"-" url:"-"`
-	// Full name of the system schema.
+	// Name of the system schema, without the catalog prefix.
 	SchemaName string `json:"-" url:"-"`
 }
 
@@ -3249,11 +3541,13 @@ func (f *EnablePredictiveOptimization) Type() string {
 }
 
 type EnableRequest struct {
-	// the catalog for which the system schema is to enabled in
+	// Name of the catalog in which to enable the system schema. The supported
+	// values are `system` and `samples`. If not set, the system schema is
+	// enabled in the `system` catalog.
 	CatalogName string `json:"catalog_name,omitempty"`
 	// The metastore ID under which the system schema lives.
 	MetastoreId string `json:"-" url:"-"`
-	// Full name of the system schema.
+	// Name of the system schema, without the catalog prefix.
 	SchemaName string `json:"-" url:"-"`
 
 	ForceSendFields []string `json:"-" url:"-"`
@@ -3303,7 +3597,9 @@ func (s EncryptionSettings) MarshalJSON() ([]byte, error) {
 type EntityTagAssignment struct {
 	// The fully qualified name of the entity to which the tag is assigned
 	EntityName string `json:"entity_name"`
-	// The type of the entity to which the tag is assigned.
+	// The type of the entity to which the tag is assigned. Canonical values are
+	// plural, kebab-case strings, e.g. "catalogs", "schemas", "tables",
+	// "volumes", "model-versions", "model-services", "mcp-services".
 	EntityType string `json:"entity_type"`
 	// The source type of the tag assignment, e.g., user-assigned or
 	// system-assigned
@@ -3353,7 +3649,9 @@ func (s *ExistsRequest) UnmarshalJSON(b []byte) error {
 	return marshal.Unmarshal(b, s)
 }
 
+// An external metadata object at one end of an external lineage relationship.
 type ExternalLineageExternalMetadata struct {
+	// Name of the external metadata object.
 	Name string `json:"name,omitempty" url:"name,omitempty"`
 
 	ForceSendFields []string `json:"-" url:"-"`
@@ -3431,9 +3729,12 @@ func (s *ExternalLineageInfo) UnmarshalJSON(b []byte) error {
 	return marshal.Unmarshal(b, s)
 }
 
+// A version of a Unity Catalog registered model at one end of an external
+// lineage relationship.
 type ExternalLineageModelVersion struct {
+	// Full name of the registered model, in the form `catalog.schema.model`.
 	Name string `json:"name,omitempty" url:"name,omitempty"`
-
+	// Version number of the model, as a string.
 	Version string `json:"version,omitempty" url:"version,omitempty"`
 
 	ForceSendFields []string `json:"-" url:"-"`
@@ -3467,13 +3768,17 @@ func (s ExternalLineageModelVersionInfo) MarshalJSON() ([]byte, error) {
 	return marshal.Marshal(s)
 }
 
+// An object at one end of an external lineage relationship. Exactly one of the
+// fields is set.
 type ExternalLineageObject struct {
+	// An external metadata object registered in Unity Catalog.
 	ExternalMetadata *ExternalLineageExternalMetadata `json:"external_metadata,omitempty" url:"external_metadata,omitempty"`
-
+	// A version of a Unity Catalog registered model.
 	ModelVersion *ExternalLineageModelVersion `json:"model_version,omitempty" url:"model_version,omitempty"`
-
+	// A cloud storage path registered in Unity Catalog, i.e. under a table,
+	// volume, or external location.
 	Path *ExternalLineagePath `json:"path,omitempty" url:"path,omitempty"`
-
+	// A Unity Catalog table.
 	Table *ExternalLineageTable `json:"table,omitempty" url:"table,omitempty"`
 }
 
@@ -3481,7 +3786,10 @@ func (s *ExternalLineageObject) UnmarshalJSON(b []byte) error {
 	return marshal.Unmarshal(b, s)
 }
 
+// A cloud storage path at one end of an external lineage relationship.
 type ExternalLineagePath struct {
+	// URL of the cloud storage path. The path must be registered in Unity
+	// Catalog, i.e. under a table, volume, or external location.
 	Url string `json:"url,omitempty" url:"url,omitempty"`
 
 	ForceSendFields []string `json:"-" url:"-"`
@@ -3495,12 +3803,21 @@ func (s ExternalLineagePath) MarshalJSON() ([]byte, error) {
 	return marshal.Marshal(s)
 }
 
+// A lineage relationship between a source object and a target object, where at
+// least one of the two is an external metadata object. The other object can be
+// a Unity Catalog table, a cloud storage path, a model version, or another
+// external metadata object. A relationship is identified by its source and
+// target; optional column mappings and key-value properties describe the data
+// flow between them.
 type ExternalLineageRelationship struct {
-	// List of column relationships between source and target objects.
+	// List of column relationships between source and target objects. The
+	// combined size of all source and target column names is limited.
 	Columns []ColumnRelationship `json:"columns,omitempty"`
 	// Unique identifier of the external lineage relationship.
 	Id string `json:"id,omitempty"`
 	// Key-value properties associated with the external lineage relationship.
+	// The combined length of all keys and values must not exceed 5000
+	// characters.
 	Properties map[string]string `json:"properties,omitempty"`
 	// Source object of the external lineage relationship.
 	Source ExternalLineageObject `json:"source"`
@@ -3518,12 +3835,21 @@ func (s ExternalLineageRelationship) MarshalJSON() ([]byte, error) {
 	return marshal.Marshal(s)
 }
 
+// A lineage relationship between a source object and a target object, where at
+// least one of the two is an external metadata object. The other object can be
+// a Unity Catalog table, a cloud storage path, a model version, or another
+// external metadata object. A relationship is identified by its source and
+// target; optional column mappings and key-value properties describe the data
+// flow between them.
 type ExternalLineageRelationshipInfo struct {
-	// List of column relationships between source and target objects.
+	// List of column relationships between source and target objects. The
+	// combined size of all source and target column names is limited.
 	Columns []ColumnRelationship `json:"columns,omitempty"`
 	// Unique identifier of the external lineage relationship.
 	Id string `json:"id,omitempty"`
 	// Key-value properties associated with the external lineage relationship.
+	// The combined length of all keys and values must not exceed 5000
+	// characters.
 	Properties map[string]string `json:"properties,omitempty"`
 	// Source object of the external lineage relationship.
 	Source ExternalLineageObject `json:"source"`
@@ -3541,7 +3867,9 @@ func (s ExternalLineageRelationshipInfo) MarshalJSON() ([]byte, error) {
 	return marshal.Marshal(s)
 }
 
+// A Unity Catalog table at one end of an external lineage relationship.
 type ExternalLineageTable struct {
+	// Full name of the table, in the form `catalog.schema.table`.
 	Name string `json:"name,omitempty" url:"name,omitempty"`
 
 	ForceSendFields []string `json:"-" url:"-"`
@@ -3577,6 +3905,11 @@ func (s ExternalLineageTableInfo) MarshalJSON() ([]byte, error) {
 	return marshal.Marshal(s)
 }
 
+// An external location combines a cloud storage path with a storage credential
+// that authorizes access to that path. Privileges granted on the external
+// location control which users and groups can access the cloud storage path,
+// for example to create external tables, external volumes, or managed storage
+// locations under it.
 type ExternalLocationInfo struct {
 	// Indicates whether the principal is limited to retrieving metadata for the
 	// associated object through the BROWSE privilege when include_browse is
@@ -3600,21 +3933,24 @@ type ExternalLocationInfo struct {
 	// whether the user explicitly set `enable_file_events`. Use this field
 	// instead of `file_event_queue` for reading the actual queue state.
 	EffectiveFileEventQueue *FileEventQueue `json:"effective_file_event_queue,omitempty"`
-	// Whether to enable file events on this external location. Default to
+	// Whether to enable file events on this external location. Defaults to
 	// `true`. Set to `false` to disable file events. The actual applied value
 	// may differ due to server-side defaults; check
 	// `effective_enable_file_events` for the effective state.
 	EnableFileEvents bool `json:"enable_file_events,omitempty"`
-
+	// Encryption options that apply to clients connecting to cloud storage.
 	EncryptionDetails *EncryptionDetails `json:"encryption_details,omitempty"`
 	// Indicates whether fallback mode is enabled for this external location.
 	// When fallback mode is enabled, the access to the location falls back to
 	// cluster credentials if UC credentials are not sufficient.
 	Fallback bool `json:"fallback,omitempty"`
-	// File event queue settings. If `enable_file_events` is not `false`, must
-	// be defined and have exactly one of the documented properties.
+	// File event queue settings. When `enable_file_events` is `true`, exactly
+	// one of the queue options must be set. Must be omitted when
+	// `enable_file_events` is `false`.
 	FileEventQueue *FileEventQueue `json:"file_event_queue,omitempty"`
-
+	// Whether the current securable is accessible from all workspaces or a
+	// specific set of workspaces. Cannot be set when creating an external
+	// location.
 	IsolationMode IsolationMode `json:"isolation_mode,omitempty"`
 	// Unique identifier of metastore hosting the external location.
 	MetastoreId string `json:"metastore_id,omitempty"`
@@ -3624,12 +3960,13 @@ type ExternalLocationInfo struct {
 	Owner string `json:"owner,omitempty"`
 	// Indicates whether the external location is read-only.
 	ReadOnly bool `json:"read_only,omitempty"`
-	// Time at which external location this was last modified, in epoch
+	// Time at which this external location was last modified, in epoch
 	// milliseconds.
 	UpdatedAt int64 `json:"updated_at,omitempty"`
 	// Username of user who last modified the external location.
 	UpdatedBy string `json:"updated_by,omitempty"`
-	// Path URL of the external location.
+	// URL of the cloud storage path that the external location points to,
+	// including the scheme (for example `s3://`, `abfss://`, or `gs://`).
 	Url string `json:"url,omitempty"`
 
 	ForceSendFields []string `json:"-" url:"-"`
@@ -3643,34 +3980,57 @@ func (s ExternalLocationInfo) MarshalJSON() ([]byte, error) {
 	return marshal.Marshal(s)
 }
 
+// Metadata about an object that lives outside of Databricks, such as a Kafka
+// topic, a Tableau dashboard, or a Salesforce table. An external metadata
+// object is a Unity Catalog securable that can be the source or the target of
+// external lineage relationships, so that data flows into and out of Databricks
+// appear in the Unity Catalog lineage graph. See [External lineage].
+//
+// [External lineage]: https://docs.databricks.com/aws/en/data-governance/unity-catalog/external-lineage
 type ExternalMetadata struct {
-	// List of columns associated with the external metadata object.
+	// Names of the columns of the object, used for column-level mappings in
+	// external lineage relationships. Column names must be unique within the
+	// list, and the combined size of all column names is limited.
 	Columns []string `json:"columns,omitempty"`
 	// Time at which this external metadata object was created.
 	CreateTime string `json:"create_time,omitempty"`
 	// Username of external metadata object creator.
 	CreatedBy string `json:"created_by,omitempty"`
-	// User-provided free-form text description.
+	// User-provided free-form text description of the object. The description
+	// must not exceed 5000 characters.
 	Description string `json:"description,omitempty"`
-	// Type of entity within the external system.
+	// Type of the object within the external system, such as a table, a report,
+	// or a dashboard. The value is free-form text of at most 255 characters.
 	EntityType string `json:"entity_type"`
-	// Unique identifier of the external metadata object.
+	// Unique identifier of the external metadata object. The ID is a UUID that
+	// the system assigns on creation.
 	Id string `json:"id,omitempty"`
 	// Unique identifier of parent metastore.
 	MetastoreId string `json:"metastore_id,omitempty"`
-	// Name of the external metadata object.
+	// Name of the external metadata object. The name is unique within the
+	// metastore, must follow the [Unity Catalog naming requirements], and is
+	// stored in lowercase. It cannot be changed after creation, and external
+	// lineage relationships refer to the object by this name.
+	//
+	// [Unity Catalog naming requirements]: https://docs.databricks.com/aws/en/data-governance/unity-catalog/requirements#naming-requirements
 	Name string `json:"name"`
-	// Owner of the external metadata object.
+	// Owner of the external metadata object. Defaults to the creator. To change
+	// the owner, send an update whose update mask includes `owner`.
 	Owner string `json:"owner,omitempty"`
-	// A map of key-value properties attached to the external metadata object.
+	// Key-value properties attached to the object. Keys and values must be
+	// non-empty, and the combined length of all keys and values must not exceed
+	// 5000 characters.
 	Properties map[string]string `json:"properties,omitempty"`
-	// Type of external system.
+	// Type of the external system that holds the object. Use `OTHER` for a
+	// system that is not in the list.
 	SystemType SystemType `json:"system_type"`
 	// Time at which this external metadata object was last modified.
 	UpdateTime string `json:"update_time,omitempty"`
 	// Username of user who last modified external metadata object.
 	UpdatedBy string `json:"updated_by,omitempty"`
-	// URL associated with the external metadata object.
+	// URL of the object in the external system. When set, lineage graph viewers
+	// can follow it to the external asset. The URL must not exceed 2048
+	// characters.
 	Url string `json:"url,omitempty"`
 
 	ForceSendFields []string `json:"-" url:"-"`
@@ -3738,15 +4098,20 @@ func (s *FinalizeSkillRequest) UnmarshalJSON(b []byte) error {
 }
 
 type ForeignKeyConstraint struct {
-	// Column names for this constraint.
+	// The names of the columns in this table that reference the parent table.
 	ChildColumns []string `json:"child_columns"`
 	// The name of the constraint.
 	Name string `json:"name"`
-	// Column names for this constraint.
+	// The names of the referenced columns in the parent table, matched by
+	// position to `child_columns`. Each parent column must have the same type
+	// as its child column.
 	ParentColumns []string `json:"parent_columns"`
-	// The full name of the parent constraint.
+	// The full name of the parent table that the foreign key references, in the
+	// form `catalog.schema.table`.
 	ParentTable string `json:"parent_table"`
-	// True if the constraint is RELY, false or unset if NORELY.
+	// True if the constraint is RELY, false or unset if NORELY. With RELY, the
+	// query optimizer can assume that the constraint holds and use it to
+	// rewrite queries.
 	Rely bool `json:"rely,omitempty"`
 
 	ForceSendFields []string `json:"-" url:"-"`
@@ -3803,6 +4168,11 @@ func (s *FunctionDependency) UnmarshalJSON(b []byte) error {
 	return marshal.Unmarshal(b, s)
 }
 
+// A user-defined function (UDF) registered in Unity Catalog. A function belongs
+// to a schema and is referenced as catalog_name.schema_name.function_name. Its
+// body is either a SQL expression or query, or source code in an external
+// language such as Python. See
+// https://docs.databricks.com/aws/en/udf/unity-catalog for an overview.
 type FunctionInfo struct {
 	// Indicates whether the principal is limited to retrieving metadata for the
 	// associated object through the BROWSE privilege when include_browse is
@@ -3816,24 +4186,33 @@ type FunctionInfo struct {
 	CreatedAt int64 `json:"created_at,omitempty"`
 	// Username of function creator.
 	CreatedBy string `json:"created_by,omitempty"`
-	// Scalar function return data type.
+	// Data type of the value the function returns. A table function uses
+	// TABLE_TYPE and describes its result columns in return_params, except for
+	// a polymorphic Python UDTF, which omits them.
 	DataType ColumnTypeName `json:"data_type,omitempty"`
-	// External function language.
+	// Language of the function body for an EXTERNAL function. It is required
+	// when routine_body is EXTERNAL.
 	ExternalLanguage string `json:"external_language,omitempty"`
-	// External function name.
+	// Name of the function in its external language. It is reserved for future
+	// use.
 	ExternalName string `json:"external_name,omitempty"`
-	// Pretty printed function data type.
+	// Return data type of the function in SQL syntax, including any type
+	// parameters such as precision and scale.
 	FullDataType string `json:"full_data_type,omitempty"`
 	// Full name of Function, in form of
 	// **catalog_name**.**schema_name**.**function_name**
 	FullName string `json:"full_name,omitempty"`
 	// Id of Function, relative to parent schema.
 	FunctionId string `json:"function_id,omitempty"`
-	// Function input parameters.
+	// Input parameters of the function. When it is set, parameters must contain
+	// at least one entry. A function that takes no arguments omits
+	// input_params, even though the Create request schema marks it as required.
 	InputParams *FunctionParameterInfos `json:"input_params,omitempty"`
-	// Whether the function is deterministic.
+	// Whether the function returns the same result for the same arguments. It
+	// corresponds to the DETERMINISTIC characteristic of CREATE FUNCTION.
 	IsDeterministic bool `json:"is_deterministic,omitempty"`
-	// Function null call.
+	// Whether the function is a null-call function in the sense of the SQL
+	// standard, which returns NULL whenever any argument is NULL.
 	IsNullCall bool `json:"is_null_call,omitempty"`
 	// Unique identifier of parent metastore.
 	MetastoreId string `json:"metastore_id,omitempty"`
@@ -3841,32 +4220,41 @@ type FunctionInfo struct {
 	Name string `json:"name,omitempty"`
 	// Username of current owner of the function.
 	Owner string `json:"owner,omitempty"`
-	// Function parameter style. **S** is the value for SQL.
+	// How arguments are passed to the function body. S means that each argument
+	// is passed as a single scalar value.
 	ParameterStyle FunctionInfoParameterStyle `json:"parameter_style,omitempty"`
 	// JSON-serialized key-value pair map, encoded (escaped) as a string.
 	Properties string `json:"properties,omitempty"`
-	// Table function return parameters.
+	// Result columns of a table function. Set it when data_type is TABLE_TYPE,
+	// except for a polymorphic Python UDTF (an EXTERNAL Python function with
+	// full_data_type "()"), which must not set it.
 	ReturnParams *FunctionParameterInfos `json:"return_params,omitempty"`
-	// Function language. When **EXTERNAL** is used, the language of the routine
-	// function should be specified in the **external_language** field, and the
-	// **return_params** of the function cannot be used (as **TABLE** return
-	// type is not supported), and the **sql_data_access** field must be
-	// **NO_SQL**.
+	// Language of the function body. SQL means that routine_definition holds a
+	// SQL expression or query. EXTERNAL means that it holds source code in the
+	// language named by external_language, and sql_data_access must then be
+	// NO_SQL.
 	RoutineBody FunctionInfoRoutineBody `json:"routine_body,omitempty"`
-	// Function body.
+	// Body of the function. For a SQL function it is the expression or query
+	// that computes the result; for an EXTERNAL function it is the source code
+	// of the function. It is omitted when the caller can only browse the
+	// function.
 	RoutineDefinition string `json:"routine_definition,omitempty"`
 	// Function dependencies. For external UDFs, dependencies may contain only
-	// credential, secret, or volume objects.
+	// credential, secret, volume, or connection objects.
 	RoutineDependencies *DependencyList `json:"routine_dependencies,omitempty"`
 	// Name of parent Schema relative to its parent Catalog.
 	SchemaName string `json:"schema_name,omitempty"`
-	// Function security type.
+	// Whose privileges the function body runs with. DEFINER runs it with the
+	// privileges of the function owner.
 	SecurityType FunctionInfoSecurityType `json:"security_type,omitempty"`
-	// Specific name of the function; Reserved for future use.
+	// Specific name of the function. Set it to the same value as name.
 	SpecificName string `json:"specific_name,omitempty"`
-	// Function SQL data access.
+	// How the function body interacts with SQL data. CONTAINS_SQL means that
+	// the body contains SQL but reads no table or view, READS_SQL_DATA means
+	// that it reads a table or view, and NO_SQL is required for EXTERNAL
+	// functions.
 	SqlDataAccess FunctionInfoSqlDataAccess `json:"sql_data_access,omitempty"`
-	// List of schemes whose objects can be referenced without qualification.
+	// List of schemas whose objects can be referenced without qualification.
 	SqlPath string `json:"sql_path,omitempty"`
 	// Time at which this function was last modified, in epoch milliseconds.
 	UpdatedAt int64 `json:"updated_at,omitempty"`
@@ -4034,17 +4422,23 @@ type FunctionParameterInfo struct {
 	Comment string `json:"comment,omitempty"`
 	// Name of Parameter.
 	Name string `json:"name"`
-	// Default value of the parameter.
+	// Default value of the parameter as a SQL expression, used when a call
+	// omits the argument.
 	ParameterDefault string `json:"parameter_default,omitempty"`
-	// Function parameter mode.
+	// Direction of the parameter. Only IN parameters, which pass a value into
+	// the function, are supported.
 	ParameterMode FunctionParameterMode `json:"parameter_mode,omitempty"`
-	// Function parameter type.
+	// Whether the entry is an input parameter (PARAM) or a result column of a
+	// table function (COLUMN).
 	ParameterType FunctionParameterType `json:"parameter_type,omitempty"`
-	// Ordinal position of column (starting at position 0).
+	// Zero-based position of the parameter in the parameter list. Positions
+	// must be unique and consecutive.
 	Position int `json:"position"`
-	// Format of IntervalType.
+	// Unit range of the data type for INTERVAL parameters. It is unset for
+	// other types.
 	TypeIntervalType string `json:"type_interval_type,omitempty"`
-	// Full data type spec, JSON-serialized.
+	// Data type of the parameter as the JSON representation of a Spark SQL
+	// struct field, with name, type, nullable and metadata keys.
 	TypeJson string `json:"type_json,omitempty"`
 	// Name of type (INT, STRUCT, MAP, etc.)
 	TypeName ColumnTypeName `json:"type_name"`
@@ -4052,7 +4446,8 @@ type FunctionParameterInfo struct {
 	TypePrecision int `json:"type_precision,omitempty"`
 	// Digits to right of decimal; Required on Create for DecimalTypes.
 	TypeScale int `json:"type_scale,omitempty"`
-	// Full data type spec, SQL/catalogString text.
+	// Data type of the parameter in SQL syntax, including any type parameters
+	// such as precision and scale.
 	TypeText string `json:"type_text"`
 
 	ForceSendFields []string `json:"-" url:"-"`
@@ -4067,6 +4462,7 @@ func (s FunctionParameterInfo) MarshalJSON() ([]byte, error) {
 }
 
 type FunctionParameterInfos struct {
+	// The parameters that make up the list, ordered by position.
 	Parameters []FunctionParameterInfo `json:"parameters,omitempty"`
 }
 
@@ -4148,6 +4544,8 @@ func (f *FunctionParameterType) Type() string {
 // GCP temporary credentials for API authentication. Read more at
 // https://developers.google.com/identity/protocols/oauth2/service-account
 type GcpOauthToken struct {
+	// The OAuth 2.0 access token to pass as a bearer token to Google Cloud
+	// APIs.
 	OauthToken string `json:"oauth_token,omitempty"`
 
 	ForceSendFields []string `json:"-" url:"-"`
@@ -4166,7 +4564,7 @@ type GcpPubsub struct {
 	// resources.
 	ManagedResourceId string `json:"managed_resource_id,omitempty"`
 	// The Pub/Sub subscription name in the format
-	// projects/{project}/subscriptions/{subscription name}. Only required for
+	// `projects/{project}/subscriptions/{subscription name}`. Only required for
 	// provided_pubsub.
 	SubscriptionName string `json:"subscription_name,omitempty"`
 
@@ -4204,17 +4602,22 @@ func (s GenerateTemporaryPathCredentialRequest) MarshalJSON() ([]byte, error) {
 }
 
 type GenerateTemporaryPathCredentialResponse struct {
+	// Temporary AWS credentials that can be used to sign AWS API requests.
 	AwsTempCredentials *AwsCredentials `json:"aws_temp_credentials,omitempty"`
-
+	// A Microsoft Entra ID (formerly Azure Active Directory) token that is
+	// issued for the credential's identity.
 	AzureAad *AzureActiveDirectoryToken `json:"azure_aad,omitempty"`
-
+	// An Azure user delegation shared access signature (SAS) that grants access
+	// to the requested storage path.
 	AzureUserDelegationSas *AzureUserDelegationSas `json:"azure_user_delegation_sas,omitempty"`
 	// Server time when the credential will expire, in epoch milliseconds. The
 	// API client is advised to cache the credential given this expiration time.
 	ExpirationTime int64 `json:"expiration_time,omitempty"`
-
+	// A GCP OAuth 2.0 access token that is issued for the credential's service
+	// account.
 	GcpOauthToken *GcpOauthToken `json:"gcp_oauth_token,omitempty"`
-
+	// Temporary Cloudflare R2 credentials that can be used with the R2
+	// S3-compatible API.
 	R2TempCredentials *R2Credentials `json:"r2_temp_credentials,omitempty"`
 	// The URL of the storage path accessible by the temporary credential.
 	Url string `json:"url,omitempty"`
@@ -4234,7 +4637,9 @@ func (s GenerateTemporaryPathCredentialResponse) MarshalJSON() ([]byte, error) {
 type GenerateTemporaryServiceCredentialAzureOptions struct {
 	// The resources to which the temporary Azure credential should apply. These
 	// resources are the scopes that are passed to the token provider (see
-	// https://learn.microsoft.com/python/api/azure-core/azure.core.credentials.tokencredential?view=azure-python)
+	// https://learn.microsoft.com/python/api/azure-core/azure.core.credentials.tokencredential?view=azure-python).
+	// Exactly one resource is supported, and its URL must end with the
+	// `.default` scope.
 	Resources []string `json:"resources,omitempty"`
 }
 
@@ -4246,7 +4651,9 @@ func (s *GenerateTemporaryServiceCredentialAzureOptions) UnmarshalJSON(b []byte)
 type GenerateTemporaryServiceCredentialGcpOptions struct {
 	// The scopes to which the temporary GCP credential should apply. These
 	// resources are the scopes that are passed to the token provider (see
-	// https://google-auth.readthedocs.io/en/latest/reference/google.auth.html#google.auth.credentials.Credentials)
+	// https://google-auth.readthedocs.io/en/latest/reference/google.auth.html#google.auth.credentials.Credentials).
+	// Each scope must be a Google OAuth 2.0 scope URL on the `googleapis.com`
+	// or `www.googleapis.com` host.
 	Scopes []string `json:"scopes,omitempty"`
 }
 
@@ -4255,11 +4662,14 @@ func (s *GenerateTemporaryServiceCredentialGcpOptions) UnmarshalJSON(b []byte) e
 }
 
 type GenerateTemporaryServiceCredentialRequest struct {
+	// Options for an Azure service credential. They are required when the
+	// service credential uses an Azure managed identity.
 	AzureOptions *GenerateTemporaryServiceCredentialAzureOptions `json:"azure_options,omitempty"`
 	// The name of the service credential used to generate a temporary
 	// credential
 	CredentialName string `json:"credential_name"`
-
+	// Options for a GCP service credential. They are required when the service
+	// credential uses a Databricks-managed GCP service account.
 	GcpOptions *GenerateTemporaryServiceCredentialGcpOptions `json:"gcp_options,omitempty"`
 }
 
@@ -4287,17 +4697,22 @@ func (s GenerateTemporaryTableCredentialRequest) MarshalJSON() ([]byte, error) {
 }
 
 type GenerateTemporaryTableCredentialResponse struct {
+	// Temporary AWS credentials that can be used to sign AWS API requests.
 	AwsTempCredentials *AwsCredentials `json:"aws_temp_credentials,omitempty"`
-
+	// A Microsoft Entra ID (formerly Azure Active Directory) token that is
+	// issued for the credential's identity.
 	AzureAad *AzureActiveDirectoryToken `json:"azure_aad,omitempty"`
-
+	// An Azure user delegation shared access signature (SAS) that grants access
+	// to the requested storage path.
 	AzureUserDelegationSas *AzureUserDelegationSas `json:"azure_user_delegation_sas,omitempty"`
 	// Server time when the credential will expire, in epoch milliseconds. The
 	// API client is advised to cache the credential given this expiration time.
 	ExpirationTime int64 `json:"expiration_time,omitempty"`
-
+	// A GCP OAuth 2.0 access token that is issued for the credential's service
+	// account.
 	GcpOauthToken *GcpOauthToken `json:"gcp_oauth_token,omitempty"`
-
+	// Temporary Cloudflare R2 credentials that can be used with the R2
+	// S3-compatible API.
 	R2TempCredentials *R2Credentials `json:"r2_temp_credentials,omitempty"`
 	// The URL of the storage path accessible by the temporary credential.
 	Url string `json:"url,omitempty"`
@@ -4334,17 +4749,22 @@ func (s GenerateTemporaryVolumeCredentialRequest) MarshalJSON() ([]byte, error) 
 }
 
 type GenerateTemporaryVolumeCredentialResponse struct {
+	// Temporary AWS credentials that can be used to sign AWS API requests.
 	AwsTempCredentials *AwsCredentials `json:"aws_temp_credentials,omitempty"`
-
+	// A Microsoft Entra ID (formerly Azure Active Directory) token that is
+	// issued for the credential's identity.
 	AzureAad *AzureActiveDirectoryToken `json:"azure_aad,omitempty"`
-
+	// An Azure user delegation shared access signature (SAS) that grants access
+	// to the requested storage path.
 	AzureUserDelegationSas *AzureUserDelegationSas `json:"azure_user_delegation_sas,omitempty"`
 	// Server time when the credential will expire, in epoch milliseconds. The
 	// API client is advised to cache the credential given this expiration time.
 	ExpirationTime int64 `json:"expiration_time,omitempty"`
-
+	// A GCP OAuth 2.0 access token that is issued for the credential's service
+	// account.
 	GcpOauthToken *GcpOauthToken `json:"gcp_oauth_token,omitempty"`
-
+	// Temporary Cloudflare R2 credentials that can be used with the R2
+	// S3-compatible API.
 	R2TempCredentials *R2Credentials `json:"r2_temp_credentials,omitempty"`
 	// The URL of the storage path accessible by the temporary credential.
 	Url string `json:"url,omitempty"`
@@ -4361,9 +4781,11 @@ func (s GenerateTemporaryVolumeCredentialResponse) MarshalJSON() ([]byte, error)
 }
 
 type GetAccessRequestDestinationsRequest struct {
-	// The full name of the securable.
+	// The full name of the securable: the names of its parents followed by its
+	// own name, separated by dots, for example `main.sales.orders` for a table.
 	FullName string `json:"-" url:"-"`
-	// The type of the securable.
+	// The type of the securable. Matching is case-insensitive, and hyphens may
+	// replace underscores in multi-word types.
 	SecurableType string `json:"-" url:"-"`
 }
 
@@ -4457,8 +4879,9 @@ func (s GetByAliasRequest) MarshalJSON() ([]byte, error) {
 }
 
 type GetCatalogRequest struct {
-	// Whether to include catalogs in the response for which the principal can
-	// only access selective metadata for
+	// Whether to return the catalog when the principal can only access
+	// selective metadata for it through the BROWSE privilege. The response then
+	// has browse_only set to true.
 	IncludeBrowse bool `json:"-" url:"include_browse,omitempty"`
 	// The name of the catalog.
 	Name string `json:"-" url:"-"`
@@ -4475,7 +4898,7 @@ func (s GetCatalogRequest) MarshalJSON() ([]byte, error) {
 }
 
 type GetCatalogWorkspaceBindingsResponse struct {
-	// A list of workspace IDs
+	// The IDs of the workspaces that are bound to the catalog.
 	Workspaces []int64 `json:"workspaces,omitempty"`
 }
 
@@ -4539,7 +4962,9 @@ func (s GetEffectiveRequest) MarshalJSON() ([]byte, error) {
 type GetEntityTagAssignmentRequest struct {
 	// The fully qualified name of the entity to which the tag is assigned
 	EntityName string `json:"-" url:"-"`
-	// The type of the entity to which the tag is assigned.
+	// The type of the entity to which the tag is assigned. Canonical values are
+	// plural, kebab-case strings, e.g. "catalogs", "schemas", "tables",
+	// "volumes", "model-versions", "model-services", "mcp-services".
 	EntityType string `json:"-" url:"-"`
 	// Required. The key of the tag
 	TagKey string `json:"-" url:"-"`
@@ -4551,7 +4976,7 @@ func (s *GetEntityTagAssignmentRequest) UnmarshalJSON(b []byte) error {
 
 type GetExternalLocationRequest struct {
 	// Whether to include external locations in the response for which the
-	// principal can only access selective metadata for
+	// principal can only access selective metadata.
 	IncludeBrowse bool `json:"-" url:"include_browse,omitempty"`
 	// Name of the external location.
 	Name string `json:"-" url:"-"`
@@ -4568,6 +4993,7 @@ func (s GetExternalLocationRequest) MarshalJSON() ([]byte, error) {
 }
 
 type GetExternalMetadataRequest struct {
+	// Name of the external metadata object to get.
 	Name string `json:"-" url:"-"`
 }
 
@@ -4580,7 +5006,7 @@ type GetFunctionRequest struct {
 	// only access selective metadata for
 	IncludeBrowse bool `json:"-" url:"include_browse,omitempty"`
 	// The fully-qualified name of the function (of the form
-	// __catalog_name__.__schema_name__.__function__name__).
+	// __catalog_name__.__schema_name__.__function_name__).
 	Name string `json:"-" url:"-"`
 
 	ForceSendFields []string `json:"-" url:"-"`
@@ -4595,7 +5021,9 @@ func (s GetFunctionRequest) MarshalJSON() ([]byte, error) {
 }
 
 type GetGrantRequest struct {
-	// Full name of securable.
+	// Full name of the securable. Tables, views, volumes and functions use the
+	// three-level name `catalog.schema.object`; a metastore uses its metastore
+	// ID.
 	FullName string `json:"-" url:"-"`
 	// Specifies the maximum number of privileges to return (page length). Every
 	// PrivilegeAssignment present in a single page response is guaranteed to
@@ -4615,7 +5043,8 @@ type GetGrantRequest struct {
 	// If provided, only the permissions for the specified principal (user or
 	// group) are returned.
 	Principal string `json:"-" url:"principal,omitempty"`
-	// Type of securable.
+	// Type of the securable, such as `catalog`, `schema`, `table` or `volume`.
+	// The value is case-insensitive.
 	SecurableType string `json:"-" url:"-"`
 
 	ForceSendFields []string `json:"-" url:"-"`
@@ -4660,6 +5089,13 @@ func (s *GetMetastoreRequest) UnmarshalJSON(b []byte) error {
 }
 
 type GetMetastoreSummaryResponse struct {
+	// Whether clean room recipients on the metastore use SecureConnect. Applies
+	// to existing and new clean rooms. A clean room recipient set to `ENABLED`
+	// uses SecureConnect regardless of this setting, but setting it to
+	// `DISABLED` does not opt it out. Share-level settings can override it.
+	// Unset behaves as `DISABLED`. Returned unset for accounts where this
+	// setting is not supported.
+	CleanRoomSecureConnectEnablement CleanRoomSecureConnectEnablementEnum `json:"clean_room_secure_connect_enablement,omitempty"`
 	// Cloud vendor of the metastore home shard (e.g., `aws`, `azure`, `gcp`).
 	Cloud string `json:"cloud,omitempty"`
 	// Time at which this metastore was created, in epoch milliseconds.
@@ -4675,6 +5111,12 @@ type GetMetastoreSummaryResponse struct {
 	DeltaSharingRecipientTokenLifetimeInSeconds int64 `json:"delta_sharing_recipient_token_lifetime_in_seconds,omitempty"`
 	// The scope of Delta Sharing enabled for the metastore.
 	DeltaSharingScope DeltaSharingScopeEnum `json:"delta_sharing_scope,omitempty"`
+	// The default SecureConnect setting applied to new Delta Sharing
+	// recipients, except clean room recipients, created on the metastore.
+	// Changing it does not affect existing recipients. Unset behaves as
+	// `PER_RECIPIENT_ENABLEMENT`. Returned unset for accounts where this
+	// setting is not supported.
+	DeltaSharingSecureConnectEnablement DeltaSharingSecureConnectEnablementEnum `json:"delta_sharing_secure_connect_enablement,omitempty"`
 	// Whether to allow non-DBR clients to directly access entities under the
 	// metastore.
 	ExternalAccessEnabled bool `json:"external_access_enabled,omitempty"`
@@ -4737,7 +5179,8 @@ func (s *GetModelServiceRequest) UnmarshalJSON(b []byte) error {
 }
 
 type GetModelVersionRequest struct {
-	// The three-level (fully qualified) name of the model version
+	// The three-level (fully qualified) name of the parent registered model, in
+	// the form `catalog_name.schema_name.model_name`.
 	FullName string `json:"-" url:"-"`
 	// Whether to include aliases associated with the model version in the
 	// response
@@ -4814,10 +5257,11 @@ type GetQuotaRequest struct {
 	// Full name of the parent resource. Provide the metastore ID if the parent
 	// is a metastore.
 	ParentFullName string `json:"-" url:"-"`
-	// Securable type of the quota parent.
+	// Securable type of the quota parent, in lowercase, such as schema or
+	// metastore.
 	ParentSecurableType string `json:"-" url:"-"`
-	// Name of the quota. Follows the pattern of the quota type, with "-quota"
-	// added as a suffix.
+	// Name of the quota: the lowercase securable type followed by "-quota",
+	// such as table-quota or schema-quota.
 	QuotaName string `json:"-" url:"-"`
 }
 
@@ -4866,10 +5310,11 @@ func (s GetRegisteredModelRequest) MarshalJSON() ([]byte, error) {
 }
 
 type GetSchemaRequest struct {
-	// Full name of the schema.
+	// Full name of the schema, in the form catalog_name.schema_name.
 	FullName string `json:"-" url:"-"`
-	// Whether to include schemas in the response for which the principal can
-	// only access selective metadata for
+	// Whether to return the schema when the principal can only access selective
+	// metadata for it through the BROWSE privilege. The response then has
+	// browse_only set to true.
 	IncludeBrowse bool `json:"-" url:"include_browse,omitempty"`
 
 	ForceSendFields []string `json:"-" url:"-"`
@@ -5006,6 +5451,10 @@ func (s *GrantOptions) UnmarshalJSON(b []byte) error {
 // inference table. When this configuration is present, payload logging is
 // enabled by default.
 type InferenceTableConfig struct {
+	// Whether payload logging is disabled. Logging is enabled by default. Set
+	// this to `true` to pause logging without deleting the inference table or
+	// its configuration. `parent` remains required when logging is disabled.
+	Disabled bool `json:"disabled,omitempty"`
 	// Whether the referenced inference table has been deleted. The
 	// configuration remains visible so you can identify the broken dependency.
 	// Payload logging cannot continue until the table is restored or the
@@ -5016,8 +5465,8 @@ type InferenceTableConfig struct {
 	// table. After the inference table is created, this field cannot be
 	// changed.
 	Parent string `json:"parent"`
-	// Resolved UC table for payload logs. Format:
-	// `tables/{catalog}.{schema}.{table}`.
+	// Resource name of the Unity Catalog table that receives the payload logs.
+	// Format: `tables/{catalog}.{schema}.{table}`.
 	Table string `json:"table,omitempty"`
 	// Prefix used to form the inference table's registered name. AI Gateway
 	// appends `_payload`; for example, `table_name_prefix = "orders"` creates
@@ -5149,8 +5598,9 @@ func (s *ListAccountStorageCredentialsResponse) UnmarshalJSON(b []byte) error {
 }
 
 type ListCatalogsRequest struct {
-	// Whether to include catalogs in the response for which the principal can
-	// only access selective metadata for
+	// Whether to include catalogs for which the principal can only access
+	// selective metadata through the BROWSE privilege. Such catalogs are
+	// returned with browse_only set to true.
 	IncludeBrowse bool `json:"-" url:"include_browse,omitempty"`
 	// Whether to include catalogs not bound to the workspace. Effective only if
 	// the user has permission to update the catalog–workspace binding.
@@ -5344,7 +5794,9 @@ func (s ListEffectivePrivilegeAssignmentsResponse) MarshalJSON() ([]byte, error)
 type ListEntityTagAssignmentsRequest struct {
 	// The fully qualified name of the entity to which the tag is assigned
 	EntityName string `json:"-" url:"-"`
-	// The type of the entity to which the tag is assigned.
+	// The type of the entity to which the tag is assigned. Canonical values are
+	// plural, kebab-case strings, e.g. "catalogs", "schemas", "tables",
+	// "volumes", "model-versions", "model-services", "mcp-services".
 	EntityType string `json:"-" url:"-"`
 	// Optional. Maximum number of tag assignments to return in a single page
 	MaxResults int `json:"-" url:"max_results,omitempty"`
@@ -5380,7 +5832,10 @@ func (s ListEntityTagAssignmentsResponse) MarshalJSON() ([]byte, error) {
 }
 
 type ListExternalLineageRelationshipsRequest struct {
-	// The lineage direction to filter on.
+	// Direction of the relationships to return, relative to `object_info`.
+	// `UPSTREAM` returns the relationships in which the object is the target,
+	// so each result describes a source; `DOWNSTREAM` returns the relationships
+	// in which the object is the source, so each result describes a target.
 	LineageDirection LineageDirection `json:"-" url:"lineage_direction"`
 	// The object to query external lineage relationships for. Since this field
 	// is a query parameter, please flatten the nested fields. For example, if
@@ -5405,8 +5860,13 @@ func (s ListExternalLineageRelationshipsRequest) MarshalJSON() ([]byte, error) {
 }
 
 type ListExternalLineageRelationshipsResponse struct {
+	// Relationships that match the query. Each entry describes the object at
+	// the other end of the relationship in one of `table_info`, `file_info`,
+	// `model_info`, or `external_metadata_info`, together with the relationship
+	// itself in `external_lineage_info`.
 	ExternalLineageRelationships []ExternalLineageInfo `json:"external_lineage_relationships,omitempty"`
-
+	// Opaque token to retrieve the next page of results. Omitted when there are
+	// no more results.
 	NextPageToken string `json:"next_page_token,omitempty"`
 
 	ForceSendFields []string `json:"-" url:"-"`
@@ -5422,7 +5882,7 @@ func (s ListExternalLineageRelationshipsResponse) MarshalJSON() ([]byte, error) 
 
 type ListExternalLocationsRequest struct {
 	// Whether to include external locations in the response for which the
-	// principal can only access selective metadata for
+	// principal can only access selective metadata.
 	IncludeBrowse bool `json:"-" url:"include_browse,omitempty"`
 	// Whether to include external locations not bound to the workspace.
 	// Effective only if the user has permission to update the
@@ -5470,7 +5930,8 @@ func (s ListExternalLocationsResponse) MarshalJSON() ([]byte, error) {
 
 type ListExternalMetadataRequest struct {
 	// Specifies the maximum number of external metadata objects to return in a
-	// single response. The value must be less than or equal to 1000.
+	// single response. The value must be less than or equal to 1000. Defaults
+	// to 1000 when omitted.
 	PageSize int `json:"-" url:"page_size,omitempty"`
 	// Opaque pagination token to go to next page based on previous query.
 	PageToken string `json:"-" url:"page_token,omitempty"`
@@ -5552,7 +6013,8 @@ func (s ListFunctionsResponse) MarshalJSON() ([]byte, error) {
 
 type ListMcpServicesRequest struct {
 	// Maximum number of MCP services to return. Defaults to 200 when unset or
-	// 0; the maximum is 200. Use `page_token` to retrieve additional pages.
+	// 0; the maximum is 1000 for `view = BASIC` and 200 for `view = FULL`. Use
+	// `page_token` to retrieve additional pages.
 	PageSize int `json:"-" url:"page_size,omitempty"`
 	// Opaque pagination token from the previous response.
 	PageToken string `json:"-" url:"page_token,omitempty"`
@@ -5682,7 +6144,8 @@ func (s ListMetastoresResponse) MarshalJSON() ([]byte, error) {
 
 type ListModelProviderServicesRequest struct {
 	// Maximum number of provider services to return. Defaults to 200 when unset
-	// or 0; the maximum is 200. Use `page_token` to retrieve additional pages.
+	// or 0; the maximum is 1000 for `view = BASIC` and 200 for `view = FULL`.
+	// Use `page_token` to retrieve additional pages.
 	PageSize int `json:"-" url:"page_size,omitempty"`
 	// Opaque pagination token from the previous response.
 	PageToken string `json:"-" url:"page_token,omitempty"`
@@ -5768,7 +6231,8 @@ func (s ListModelProviderServicesResponse) MarshalJSON() ([]byte, error) {
 
 type ListModelServicesRequest struct {
 	// Maximum number of model services to return. Defaults to 200 when unset or
-	// 0; the maximum is 200. Use `page_token` to retrieve additional pages.
+	// 0; the maximum is 1000 for `view = BASIC` and 200 for `view = FULL`. Use
+	// `page_token` to retrieve additional pages.
 	PageSize int `json:"-" url:"page_size,omitempty"`
 	// Opaque pagination token from the previous response.
 	PageToken string `json:"-" url:"page_token,omitempty"`
@@ -6001,7 +6465,8 @@ func (s ListPrivilegeAssignmentsResponse) MarshalJSON() ([]byte, error) {
 }
 
 type ListQuotasRequest struct {
-	// The number of quotas to return.
+	// The maximum number of quotas to return in one page. Defaults to 100 when
+	// not set, and the server caps the page size at 500.
 	MaxResults int `json:"-" url:"max_results,omitempty"`
 	// Opaque token for the next page of results.
 	PageToken string `json:"-" url:"page_token,omitempty"`
@@ -6109,8 +6574,9 @@ func (s ListRegisteredModelsResponse) MarshalJSON() ([]byte, error) {
 type ListSchemasRequest struct {
 	// Parent catalog for schemas of interest.
 	CatalogName string `json:"-" url:"catalog_name"`
-	// Whether to include schemas in the response for which the principal can
-	// only access selective metadata for
+	// Whether to include schemas for which the principal can only access
+	// selective metadata through the BROWSE privilege. Such schemas are
+	// returned with browse_only set to true.
 	IncludeBrowse bool `json:"-" url:"include_browse,omitempty"`
 	// Maximum number of schemas to return. If not set, all the schemas are
 	// returned (not recommended). - when set to a value greater than 0, the
@@ -6163,8 +6629,8 @@ type ListSecretsRequest struct {
 	// 1000. - If set to 0, the page length is set to 1000. - If set to a value
 	// less than 0, an invalid parameter error is returned.
 	PageSize int `json:"-" url:"page_size,omitempty"`
-	// Opaque pagination token to go to the next page based on previous query.
-	// The maximum page length is determined by a server configured value.
+	// Opaque pagination token for the next page of results. Set it to the
+	// **next_page_token** value from the previous response.
 	PageToken string `json:"-" url:"page_token,omitempty"`
 	// The name of the schema under which to list secrets. Both **catalog_name**
 	// and **schema_name** must be specified together.
@@ -6208,10 +6674,9 @@ type ListSkillsRequest struct {
 	// Opaque pagination token from a previous request.
 	PageToken string `json:"-" url:"page_token,omitempty"`
 	// Name of the parent schema. Format: `schemas/{catalog}.{schema}`. Each
-	// `{...}` component is capped at 255 characters individually.
-	//
-	// Required: skill listing is schema-scoped, so `parent` must be set; an
-	// unset or empty `parent` is rejected with INVALID_PARAMETER_VALUE.
+	// `{...}` component is capped at 255 characters individually. Required:
+	// skill listing is schema-scoped, so `parent` must be set; an unset or
+	// empty `parent` is rejected with INVALID_PARAMETER_VALUE.
 	Parent string `json:"-" url:"parent"`
 
 	ForceSendFields []string `json:"-" url:"-"`
@@ -6442,10 +6907,10 @@ func (s ListTablesResponse) MarshalJSON() ([]byte, error) {
 }
 
 type ListVolumesRequest struct {
-	// The identifier of the catalog
+	// The name of the catalog that contains the schema.
 	CatalogName string `json:"-" url:"catalog_name"`
-	// Whether to include volumes in the response for which the principal can
-	// only access selective metadata for
+	// Whether to include volumes for which the principal can only access
+	// selective metadata through the BROWSE privilege.
 	IncludeBrowse bool `json:"-" url:"include_browse,omitempty"`
 	// Maximum number of volumes to return (page length).
 	//
@@ -6463,7 +6928,7 @@ type ListVolumesRequest struct {
 	// Opaque token returned by a previous request. It must be included in the
 	// request to retrieve the next page of results (pagination).
 	PageToken string `json:"-" url:"page_token,omitempty"`
-	// The identifier of the schema
+	// The name of the schema whose volumes are listed.
 	SchemaName string `json:"-" url:"schema_name"`
 
 	ForceSendFields []string `json:"-" url:"-"`
@@ -6560,25 +7025,29 @@ type McpService struct {
 	Config *McpServiceConfig `json:"config,omitempty"`
 	// Time the MCP service was created.
 	CreateTime *time.Time `json:"create_time,omitempty"`
-	// Creator identity.
+	// Username or service principal application ID of the principal that
+	// created the MCP service.
 	CreatedBy string `json:"created_by,omitempty"`
-	// Owner of the MCP service.
+	// Username, group name, or service principal application ID of the MCP
+	// service owner.
 	EffectiveOwner string `json:"effective_owner,omitempty"`
 	// Optimistic concurrency token returned on every read. To make an Update or
 	// Delete conditional, pass the last-read value in that request's `etag`
 	// field. In REST responses, this value is a base64 string; URL-encode it
 	// when setting the `etag` query parameter.
 	Etag string `json:"etag,omitempty"`
-	// Metastore hosting the MCP service.
+	// Unique identifier of the metastore that contains the MCP service.
 	MetastoreId string `json:"metastore_id,omitempty"`
 	// Resource name of the MCP service. Format:
 	// `mcp-services/{catalog}.{schema}.{mcp_service}`. Each `{...}` component
-	// is capped at 255 characters individually. Server-derived on Create from
-	// `parent` + `mcp_service_id`; required and immutable on Update/Get/Delete.
+	// is capped at 255 characters individually. The server derives the name on
+	// Create from `parent` and `mcp_service_id`; it is required and immutable
+	// on Update, Get, and Delete.
 	Name string `json:"name,omitempty"`
 	// Time the MCP service was last modified.
 	UpdateTime *time.Time `json:"update_time,omitempty"`
-	// Identity of the last updater.
+	// Username or service principal application ID of the principal that last
+	// updated the MCP service.
 	UpdatedBy string `json:"updated_by,omitempty"`
 
 	ForceSendFields []string `json:"-" url:"-"`
@@ -6627,11 +7096,21 @@ type McpServiceConfigSourceConnection struct {
 	// Resource name of the Unity Catalog connection used to access the MCP
 	// server, in the form `connections/{catalog}.{schema}.{connection}`.
 	Name string `json:"name"`
-	// Options needed to build the U2M authorize request, returned as a flat
-	// map. When set, it includes: `authorization_endpoint` (OAuth authorize
-	// URL), `token_endpoint` (token-exchange URL), `oauth_scope`
-	// (space-separated scopes to request), `client_id` (OAuth client id), and
-	// `oauth_provider` (the OAuth provider).
+	// Read-only, non-secret connection options returned as a flat map. May
+	// include `authorization_endpoint` (OAuth authorize URL), `token_endpoint`
+	// (token-exchange URL), `oauth_scope` (space-separated scopes), `client_id`
+	// (OAuth client ID), and `oauth_provider` (the OAuth provider) for the U2M
+	// authorize request. Enterprise-managed authorization (EMA) also uses these
+	// keys: - `ema_enabled`: saved enablement, as the string `"true"` or
+	// `"false"`. - `aud_tenant`: configured enterprise audience. -
+	// `idp_connection_id`: UUID of the identity provider bound to a live
+	// backing connection. - `idp_connection_name`: current public name of that
+	// IdP; omitted if the IdP is deleted or its name cannot be resolved, even
+	// when its UUID remains. - `ema_supported`: `"true"` when a non-browse
+	// GetMcpService reports EMA as available; omitted from other responses and
+	// when EMA is unavailable. Unset or inapplicable keys are omitted.
+	// Configure EMA through the UC Connection API; these options are read-only
+	// on MCP services.
 	Options map[string]string `json:"options,omitempty"`
 
 	ForceSendFields []string `json:"-" url:"-"`
@@ -6696,6 +7175,14 @@ func (s MetastoreAssignment) MarshalJSON() ([]byte, error) {
 }
 
 type MetastoreInfo struct {
+	// Whether clean room recipients on the metastore use SecureConnect. Applies
+	// to existing and new clean rooms. A clean room recipient set to `ENABLED`
+	// uses SecureConnect regardless of this setting, but setting it to
+	// `DISABLED` does not opt it out. Share-level settings can override it.
+	// Unset behaves as `DISABLED`. Returned unset for accounts where this
+	// setting is not supported. On those accounts, requests that set `ENABLED`
+	// can be rejected; otherwise the setting is ignored.
+	CleanRoomSecureConnectEnablement CleanRoomSecureConnectEnablementEnum `json:"clean_room_secure_connect_enablement,omitempty"`
 	// Cloud vendor of the metastore home shard (e.g., `aws`, `azure`, `gcp`).
 	Cloud string `json:"cloud,omitempty"`
 	// Time at which this metastore was created, in epoch milliseconds.
@@ -6711,6 +7198,14 @@ type MetastoreInfo struct {
 	DeltaSharingRecipientTokenLifetimeInSeconds int64 `json:"delta_sharing_recipient_token_lifetime_in_seconds,omitempty"`
 	// The scope of Delta Sharing enabled for the metastore.
 	DeltaSharingScope DeltaSharingScopeEnum `json:"delta_sharing_scope,omitempty"`
+	// The default SecureConnect setting applied to new Delta Sharing
+	// recipients, except clean room recipients, created on the metastore.
+	// Changing it does not affect existing recipients. Unset behaves as
+	// `PER_RECIPIENT_ENABLEMENT`. Returned unset for accounts where this
+	// setting is not supported. On those accounts, requests that set
+	// `NEW_RECIPIENTS_ENABLED` can be rejected; otherwise the setting is
+	// ignored.
+	DeltaSharingSecureConnectEnablement DeltaSharingSecureConnectEnablementEnum `json:"delta_sharing_secure_connect_enablement,omitempty"`
 	// Whether to allow non-DBR clients to directly access entities under the
 	// metastore.
 	ExternalAccessEnabled bool `json:"external_access_enabled,omitempty"`
@@ -6768,26 +7263,28 @@ type ModelProviderService struct {
 	Config *ModelProviderServiceConfig `json:"config,omitempty"`
 	// Time the provider service was created.
 	CreateTime *time.Time `json:"create_time,omitempty"`
-	// Creator identity.
+	// Username of the user who created the model provider service.
 	CreatedBy string `json:"created_by,omitempty"`
-	// Owner of the model provider service.
+	// Username or group name of the model provider service owner.
 	EffectiveOwner string `json:"effective_owner,omitempty"`
 	// Optimistic concurrency token returned on every read. To make an Update or
 	// Delete conditional, pass the last-read value in that request's `etag`
 	// field. In REST responses, this value is a base64 string; URL-encode it
 	// when setting the `etag` query parameter.
 	Etag string `json:"etag,omitempty"`
-	// Metastore hosting the provider service.
+	// Unique identifier of the metastore that contains the model provider
+	// service.
 	MetastoreId string `json:"metastore_id,omitempty"`
 	// Resource name of the provider service. Format:
 	// `model-provider-services/{catalog}.{schema}.{model_provider_service}`.
-	// Each `{...}` component is capped at 255 characters individually.
-	// Server-derived on Create from `parent` + `model_provider_service_id`;
-	// required and immutable on Update/Get/Delete.
+	// Each `{...}` component is capped at 255 characters individually. The
+	// server derives the name on Create from `parent` and
+	// `model_provider_service_id`; it is required and immutable on Update, Get,
+	// and Delete.
 	Name string `json:"name,omitempty"`
 	// Time the provider service was last modified.
 	UpdateTime *time.Time `json:"update_time,omitempty"`
-	// Identity of the last updater.
+	// Username of the user who last updated the model provider service.
 	UpdatedBy string `json:"updated_by,omitempty"`
 
 	ForceSendFields []string `json:"-" url:"-"`
@@ -6807,19 +7304,27 @@ func (s ModelProviderService) MarshalJSON() ([]byte, error) {
 // parameters, and unmanaged subpaths cross the trust boundary to the upstream
 // provider.
 type ModelProviderServiceConfig struct {
-	// When true, accepts any model exposed by the upstream provider; `targets`
-	// is not required and does not restrict routability. When false, only
-	// models listed in `targets` are routable. Defaults to false.
+	// When true, allows models from the provider's built-in model catalog in
+	// addition to explicit `targets`. When false, only models listed in
+	// `targets` are routable. Defaults to false. CUSTOM providers have no
+	// built-in model catalog and must leave this false and list their models in
+	// `targets`.
 	AllowAllTargets bool `json:"allow_all_targets,omitempty"`
-
+	// Configuration for Amazon Bedrock. Set this field when `provider_type` is
+	// `EXTERNAL_MODEL_PROVIDER_TYPE_AMAZON_BEDROCK`.
 	AmazonBedrock *ModelProviderServiceConfigAmazonBedrockProviderConfig `json:"amazon_bedrock,omitempty"`
-
+	// Configuration for Anthropic. Set this field when `provider_type` is
+	// `EXTERNAL_MODEL_PROVIDER_TYPE_ANTHROPIC`.
 	Anthropic *ModelProviderServiceConfigAnthropicProviderConfig `json:"anthropic,omitempty"`
-
+	// Configuration for Azure OpenAI. Set this field when `provider_type` is
+	// `EXTERNAL_MODEL_PROVIDER_TYPE_AZURE_OPENAI`.
 	AzureOpenai *ModelProviderServiceConfigAzureOpenAiProviderConfig `json:"azure_openai,omitempty"`
-
+	// Configuration for Amazon Bedrock Mantle, with the same fields as
+	// `amazon_bedrock`. Set this field when `provider_type` is
+	// `EXTERNAL_MODEL_PROVIDER_TYPE_BEDROCK_MANTLE`.
 	BedrockMantle *ModelProviderServiceConfigAmazonBedrockProviderConfig `json:"bedrock_mantle,omitempty"`
-
+	// Configuration for a custom OpenAI-compatible provider. Set this field
+	// when `provider_type` is `EXTERNAL_MODEL_PROVIDER_TYPE_CUSTOM`.
 	Custom *ModelProviderServiceConfigCustomProviderConfig `json:"custom,omitempty"`
 	// Whether to forward incoming HTTP headers to the upstream provider.
 	// Defaults to false and is configured for the entire provider service, not
@@ -6838,15 +7343,18 @@ type ModelProviderServiceConfig struct {
 	// Policies on opaque unmanaged requests, so unmanaged requests are rejected
 	// whenever Service Policies are attached to this securable.
 	ForwardUnmanagedPaths bool `json:"forward_unmanaged_paths,omitempty"`
-
+	// Configuration for Google Gemini Enterprise. Set this field when
+	// `provider_type` is `EXTERNAL_MODEL_PROVIDER_TYPE_GEMINI_ENTERPRISE`.
 	GeminiEnterprise *ModelProviderServiceConfigGeminiEnterpriseProviderConfig `json:"gemini_enterprise,omitempty"`
 	// Payload logging configuration for requests sent directly to this provider
 	// service. Requests routed through a model service are captured by that
 	// model service's inference table instead.
 	InferenceTable *InferenceTableConfig `json:"inference_table,omitempty"`
-
+	// Configuration for Microsoft Foundry. Set this field when `provider_type`
+	// is `EXTERNAL_MODEL_PROVIDER_TYPE_MICROSOFT_FOUNDRY`.
 	MicrosoftFoundry *ModelProviderServiceConfigMicrosoftFoundryProviderConfig `json:"microsoft_foundry,omitempty"`
-
+	// Configuration for OpenAI. Set this field when `provider_type` is
+	// `EXTERNAL_MODEL_PROVIDER_TYPE_OPENAI`.
 	Openai *ModelProviderServiceConfigOpenAiProviderConfig `json:"openai,omitempty"`
 	// Pricing configuration for this provider service. An explicitly empty
 	// configuration is retained on Create and Update and applies no adjustment.
@@ -6863,8 +7371,9 @@ type ModelProviderServiceConfig struct {
 	// Each entry must include at least one `native_api_types` value. When
 	// `allow_all_targets` is false, at least one entry is required and model
 	// service destinations can reference only listed models. When
-	// `allow_all_targets` is true, any upstream model is routable; entries in
-	// this list provide API-type metadata without restricting other models.
+	// `allow_all_targets` is true, models from the provider's built-in model
+	// catalog are also routable. CUSTOM providers must explicitly list their
+	// models here and cannot enable `allow_all_targets`.
 	Targets []ModelProviderServiceConfigModelTargetConfig `json:"targets,omitempty"`
 
 	ForceSendFields []string `json:"-" url:"-"`
@@ -7042,7 +7551,7 @@ type ModelProviderServiceConfigCustomProviderApiKeyHeaderAuth struct {
 	// supplied via `api_key_value`.
 	ApiKeyName string `json:"api_key_name,omitempty"`
 	// Secret value forwarded under the `api_key_name` header on outbound
-	// requests. Supplied as inline plaintext via `ProviderSecret.plaintext`.
+	// requests. Supply the value in `api_key_value.plaintext`.
 	ApiKeyValue *ModelProviderServiceConfigProviderSecret `json:"api_key_value,omitempty"`
 
 	ForceSendFields []string `json:"-" url:"-"`
@@ -7357,9 +7866,10 @@ func (s ModelProviderServiceConfigProviderPricingConfig) MarshalJSON() ([]byte, 
 // encrypted. The `plaintext` field is `INPUT_ONLY` and never round-trips on
 // reads.
 type ModelProviderServiceConfigProviderSecret struct {
-	// Inline plaintext credential. INPUT_ONLY: the value never round-trips on
-	// reads. Get and List responses omit `plaintext`; the enclosing secret
-	// object remains present to indicate that a secret is configured.
+	// Inline plaintext credential. The value is write-only and never
+	// round-trips on reads. Get and List responses omit `plaintext`; the
+	// enclosing secret object remains present to indicate that a secret is
+	// configured.
 	Plaintext string `json:"plaintext,omitempty"`
 	// Reference to a customer-owned UC Secret that carries this secret value.
 	// The value is read at invoke time under the model provider service owner's
@@ -7420,22 +7930,22 @@ type ModelService struct {
 	Config *ModelServiceConfig `json:"config,omitempty"`
 	// Time the model service was created.
 	CreateTime *time.Time `json:"create_time,omitempty"`
-	// Creator identity.
+	// Username of the user who created the model service.
 	CreatedBy string `json:"created_by,omitempty"`
-	// Owner of the model service.
+	// Username or group name of the model service owner.
 	EffectiveOwner string `json:"effective_owner,omitempty"`
 	// Optimistic concurrency token returned on every read. To make an Update or
 	// Delete conditional, pass the last-read value in that request's `etag`
 	// field. In REST responses, this value is a base64 string; URL-encode it
 	// when setting the `etag` query parameter.
 	Etag string `json:"etag,omitempty"`
-	// Metastore hosting the model service.
+	// Unique identifier of the metastore that contains the model service.
 	MetastoreId string `json:"metastore_id,omitempty"`
 	// Resource name of the model service. Format:
 	// `model-services/{catalog}.{schema}.{model_service}`. Each `{...}`
-	// component is capped at 255 characters individually. Server-derived on
-	// Create from `parent` + `model_service_id`; required and immutable on
-	// Update/Get/Delete.
+	// component is capped at 255 characters individually. The server derives
+	// the name on Create from `parent` and `model_service_id`; it is required
+	// and immutable on Update, Get, and Delete.
 	Name string `json:"name,omitempty"`
 	// API types supported across this service's destinations, such as
 	// `openai/v1/chat/completions`, `openai/v1/embeddings`, and
@@ -7444,7 +7954,7 @@ type ModelService struct {
 	SupportedApiTypes []string `json:"supported_api_types,omitempty"`
 	// Time the model service was last modified.
 	UpdateTime *time.Time `json:"update_time,omitempty"`
-	// Identity of the last updater.
+	// Username of the user who last updated the model service.
 	UpdatedBy string `json:"updated_by,omitempty"`
 
 	ForceSendFields []string `json:"-" url:"-"`
@@ -7460,11 +7970,13 @@ func (s ModelService) MarshalJSON() ([]byte, error) {
 
 // Operational configuration wrapped around the ModelService resource.
 type ModelServiceConfig struct {
-	// Inference table configuration for payload logging.
+	// Configuration for logging request and response payloads to a Unity
+	// Catalog inference table. Omit this field to leave payload logging off.
 	InferenceTable *InferenceTableConfig `json:"inference_table,omitempty"`
 	// Rate limits applied to requests routed through this model service.
 	RateLimits []RateLimit `json:"rate_limits,omitempty"`
-	// Routing configuration: destinations and fallback.
+	// Routing configuration: the primary destinations that receive traffic and
+	// the fallback destinations tried when a primary destination fails.
 	Routing *ModelServiceConfigRoutingConfig `json:"routing,omitempty"`
 }
 
@@ -7487,7 +7999,9 @@ type ModelServiceConfigDestinationConfig struct {
 	// broken dependency. Requests cannot use this destination until the backing
 	// resource is restored or the destination is replaced.
 	IsDeleted bool `json:"is_deleted,omitempty"`
-	// User-facing label for this destination, used in routing references.
+	// Label that identifies this destination. Names are compared
+	// case-insensitively and must be unique within the primary destinations and
+	// within the fallback destinations.
 	Name string `json:"name"`
 	// Configuration for a pay-per-token Databricks foundation model.
 	PayPerTokenConfig *ModelServiceConfigPayPerTokenConfig `json:"pay_per_token_config,omitempty"`
@@ -7558,9 +8072,7 @@ func (f *ModelServiceConfigDestinationConfigDestinationType) Type() string {
 // platform resolves the provider at invocation time.
 type ModelServiceConfigExternalModelConfig struct {
 	// Resource name of the governed ModelProviderService that owns provider
-	// auth and provider-specific configuration. The referenced
-	// ModelProviderService also carries the provider type, so this message does
-	// not surface it directly. Format:
+	// auth and provider-specific configuration. Format:
 	// `model-provider-services/{catalog}.{schema}.{model_provider_service}`.
 	// Each `{...}` component is capped at 255 characters individually.
 	ModelProviderService string `json:"model_provider_service"`
@@ -7589,8 +8101,9 @@ func (s *ModelServiceConfigFallbackConfig) UnmarshalJSON(b []byte) error {
 // the foundation model by its UC resource name; the platform resolves it to a
 // Model Serving endpoint at request time.
 type ModelServiceConfigPayPerTokenConfig struct {
-	// Resource name of the Unity Catalog model. Format:
-	// `models/{catalog}.{schema}.{model}`.
+	// Resource name of the Unity Catalog foundation model. Pay-per-token
+	// foundation models live in the `system.ai` schema, so the name has the
+	// form `models/system.ai.{model}`.
 	Model string `json:"model"`
 }
 
@@ -7603,9 +8116,9 @@ func (s *ModelServiceConfigPayPerTokenConfig) UnmarshalJSON(b []byte) error {
 // sizing (provisioned throughput, burst scaling, model version) is owned by the
 // Model Serving endpoint itself, not by this message.
 type ModelServiceConfigProvisionedThroughputConfig struct {
-	// UC model FQN of the model served by the backing endpoint (e.g.,
-	// `system.ai.databricks-claude-opus-4-6`). Resolved from Model Serving at
-	// Create/Update time.
+	// Resource name of the Unity Catalog model served by the backing endpoint,
+	// in the form `models/{catalog}.{schema}.{model}`. Resolved from Model
+	// Serving when the model service is created or updated.
 	Model string `json:"model,omitempty"`
 	// Name of the backing Model Serving endpoint serving the provisioned-
 	// throughput foundation model, in the form `serving-endpoints/{name}`. The
@@ -7644,6 +8157,10 @@ func (s *ModelServiceConfigRoutingConfig) UnmarshalJSON(b []byte) error {
 	return marshal.Unmarshal(b, s)
 }
 
+// A numbered version of a registered model in Unity Catalog. A model version is
+// identified by the full name of its parent registered model and its version
+// number, or by an alias that points to it. See
+// https://docs.databricks.com/aws/en/machine-learning/manage-model-lifecycle/.
 type ModelVersionInfo struct {
 	// List of aliases associated with the model version
 	Aliases []RegisteredModelAlias `json:"aliases,omitempty"`
@@ -7651,7 +8168,7 @@ type ModelVersionInfo struct {
 	CatalogName string `json:"catalog_name,omitempty"`
 	// The comment attached to the model version
 	Comment string `json:"comment,omitempty"`
-
+	// Time at which the model version was created, in epoch milliseconds.
 	CreatedAt int64 `json:"created_at,omitempty"`
 	// The identifier of the user who created the model version
 	CreatedBy string `json:"created_by,omitempty"`
@@ -7684,7 +8201,7 @@ type ModelVersionInfo struct {
 	// The storage location on the cloud under which model version data files
 	// are stored
 	StorageLocation string `json:"storage_location,omitempty"`
-
+	// Time at which the model version was last updated, in epoch milliseconds.
 	UpdatedAt int64 `json:"updated_at,omitempty"`
 	// The identifier of the user who updated the model version last time
 	UpdatedBy string `json:"updated_by,omitempty"`
@@ -8651,8 +9168,7 @@ func (f *PathOperation) Type() string {
 type PermissionsChange struct {
 	// The set of privileges to add.
 	Add []Privilege `json:"add,omitempty"`
-	// The principal whose privileges we are changing. Only one of principal or
-	// principal_id should be specified, never both at the same time.
+	// The principal whose privileges we are changing.
 	Principal string `json:"principal,omitempty"`
 	// The set of privileges to remove.
 	Remove []Privilege `json:"remove,omitempty"`
@@ -8757,8 +9273,14 @@ type PolicyInfo struct {
 	// Full name of the securable on which the policy is defined. Required on
 	// create.
 	OnSecurableFullname string `json:"on_securable_fullname,omitempty"`
-	// Type of the securable on which the policy is defined. Only `CATALOG`,
-	// `SCHEMA` and `TABLE` are supported at this moment. Required on create.
+	// Type of the securable on which the policy is defined. Supported types
+	// depend on `policy_type`: - Row filter and column mask policies support
+	// `METASTORE`, `CATALOG`, `SCHEMA` and `TABLE`. - Grant and deny policies
+	// support `METASTORE`, `CATALOG`, `SCHEMA`, `MODEL`, `MODEL_SERVICE`,
+	// `MODEL_PROVIDER_SERVICE`, `MCP_SERVICE`, `AGENT_SERVICE` and `SKILL`. -
+	// Service policies support `METASTORE`, `CATALOG`, `SCHEMA`,
+	// `MODEL_SERVICE`, `MODEL_PROVIDER_SERVICE` and `MCP_SERVICE`. Required on
+	// create.
 	OnSecurableType SecurableType `json:"on_securable_type,omitempty"`
 	// Type of the policy. Required on create.
 	PolicyType PolicyType `json:"policy_type"`
@@ -8767,6 +9289,11 @@ type PolicyInfo struct {
 	// specified on update, the new options will replace the existing options as
 	// a whole.
 	RowFilter *RowFilterOptions `json:"row_filter,omitempty"`
+	// Options for service policies. Valid only if `policy_type` is
+	// `POLICY_TYPE_SERVICE`. Required on create and optional on update. When
+	// specified on update, the new options will replace the existing options as
+	// a whole.
+	Service *ServiceOptions `json:"service,omitempty"`
 	// List of user or group names that the policy applies to. Required on
 	// create and optional on update.
 	ToPrincipals []string `json:"to_principals"`
@@ -8799,6 +9326,8 @@ const PolicyTypePolicyTypeGrant PolicyType = `POLICY_TYPE_GRANT`
 
 const PolicyTypePolicyTypeRowFilter PolicyType = `POLICY_TYPE_ROW_FILTER`
 
+const PolicyTypePolicyTypeService PolicyType = `POLICY_TYPE_SERVICE`
+
 // String representation for [fmt.Print]
 func (f *PolicyType) String() string {
 	return string(*f)
@@ -8807,11 +9336,11 @@ func (f *PolicyType) String() string {
 // Set raw string value and validate it against allowed values
 func (f *PolicyType) Set(v string) error {
 	switch v {
-	case `POLICY_TYPE_COLUMN_MASK`, `POLICY_TYPE_DENY`, `POLICY_TYPE_GRANT`, `POLICY_TYPE_ROW_FILTER`:
+	case `POLICY_TYPE_COLUMN_MASK`, `POLICY_TYPE_DENY`, `POLICY_TYPE_GRANT`, `POLICY_TYPE_ROW_FILTER`, `POLICY_TYPE_SERVICE`:
 		*f = PolicyType(v)
 		return nil
 	default:
-		return fmt.Errorf(`value "%s" is not one of "POLICY_TYPE_COLUMN_MASK", "POLICY_TYPE_DENY", "POLICY_TYPE_GRANT", "POLICY_TYPE_ROW_FILTER"`, v)
+		return fmt.Errorf(`value "%s" is not one of "POLICY_TYPE_COLUMN_MASK", "POLICY_TYPE_DENY", "POLICY_TYPE_GRANT", "POLICY_TYPE_ROW_FILTER", "POLICY_TYPE_SERVICE"`, v)
 	}
 }
 
@@ -8824,6 +9353,7 @@ func (f *PolicyType) Values() []PolicyType {
 		PolicyTypePolicyTypeDeny,
 		PolicyTypePolicyTypeGrant,
 		PolicyTypePolicyTypeRowFilter,
+		PolicyTypePolicyTypeService,
 	}
 }
 
@@ -8833,13 +9363,19 @@ func (f *PolicyType) Type() string {
 }
 
 type PrimaryKeyConstraint struct {
-	// Column names for this constraint.
+	// The names of the primary key columns, in key order. Each column must
+	// exist in the table and must not be nullable.
 	ChildColumns []string `json:"child_columns"`
 	// The name of the constraint.
 	Name string `json:"name"`
-	// True if the constraint is RELY, false or unset if NORELY.
+	// True if the constraint is RELY, false or unset if NORELY. With RELY, the
+	// query optimizer can assume that the constraint holds and use it to
+	// rewrite queries.
 	Rely bool `json:"rely,omitempty"`
-	// Column names that represent a timeseries.
+	// The primary key column that orders the rows as a time series, as declared
+	// with the `TIMESERIES` keyword in SQL. At most one column is allowed. It
+	// must be one of `child_columns` and have type `BIGINT`, `DATE`,
+	// `TIMESTAMP` or `STRING`.
 	TimeseriesColumns []string `json:"timeseries_columns,omitempty"`
 
 	ForceSendFields []string `json:"-" url:"-"`
@@ -8856,7 +9392,8 @@ func (s PrimaryKeyConstraint) MarshalJSON() ([]byte, error) {
 type Principal struct {
 	// Databricks user, group or service principal ID.
 	Id string `json:"id,omitempty"`
-
+	// The type of principal that **id** identifies: a user, a group, or a
+	// service principal.
 	PrincipalType PrincipalType `json:"principal_type,omitempty"`
 
 	ForceSendFields []string `json:"-" url:"-"`
@@ -8934,6 +9471,8 @@ const PrivilegeCreateExternalTable Privilege = `CREATE_EXTERNAL_TABLE`
 
 const PrivilegeCreateExternalVolume Privilege = `CREATE_EXTERNAL_VOLUME`
 
+const PrivilegeCreateFeature Privilege = `CREATE_FEATURE`
+
 const PrivilegeCreateForeignCatalog Privilege = `CREATE_FOREIGN_CATALOG`
 
 const PrivilegeCreateForeignSecurable Privilege = `CREATE_FOREIGN_SECURABLE`
@@ -8980,6 +9519,8 @@ const PrivilegeModify Privilege = `MODIFY`
 
 const PrivilegeModifyCleanRoom Privilege = `MODIFY_CLEAN_ROOM`
 
+const PrivilegeReadFeature Privilege = `READ_FEATURE`
+
 const PrivilegeReadFiles Privilege = `READ_FILES`
 
 const PrivilegeReadMetadata Privilege = `READ_METADATA`
@@ -9001,6 +9542,8 @@ const PrivilegeUseCatalog Privilege = `USE_CATALOG`
 const PrivilegeUseConnection Privilege = `USE_CONNECTION`
 
 const PrivilegeUseMarketplaceAssets Privilege = `USE_MARKETPLACE_ASSETS`
+
+const PrivilegeUsePath Privilege = `USE_PATH`
 
 const PrivilegeUseProvider Privilege = `USE_PROVIDER`
 
@@ -9024,11 +9567,11 @@ func (f *Privilege) String() string {
 // Set raw string value and validate it against allowed values
 func (f *Privilege) Set(v string) error {
 	switch v {
-	case `ACCESS`, `ALL_PRIVILEGES`, `APPLY_TAG`, `BROWSE`, `CREATE`, `CREATE_CATALOG`, `CREATE_CLEAN_ROOM`, `CREATE_CONNECTION`, `CREATE_EXTERNAL_LOCATION`, `CREATE_EXTERNAL_TABLE`, `CREATE_EXTERNAL_VOLUME`, `CREATE_FOREIGN_CATALOG`, `CREATE_FOREIGN_SECURABLE`, `CREATE_FUNCTION`, `CREATE_MANAGED_STORAGE`, `CREATE_MATERIALIZED_VIEW`, `CREATE_MODEL`, `CREATE_PROVIDER`, `CREATE_RECIPIENT`, `CREATE_SCHEMA`, `CREATE_SERVICE_CREDENTIAL`, `CREATE_SHARE`, `CREATE_STORAGE_CREDENTIAL`, `CREATE_TABLE`, `CREATE_VIEW`, `CREATE_VOLUME`, `EXECUTE`, `EXECUTE_CLEAN_ROOM_TASK`, `EXTERNAL_USE_LOCATION`, `EXTERNAL_USE_SCHEMA`, `MANAGE`, `MANAGE_ALLOWLIST`, `MODIFY`, `MODIFY_CLEAN_ROOM`, `READ_FILES`, `READ_METADATA`, `READ_PRIVATE_FILES`, `READ_VOLUME`, `REFRESH`, `SELECT`, `SET_SHARE_PERMISSION`, `USAGE`, `USE_CATALOG`, `USE_CONNECTION`, `USE_MARKETPLACE_ASSETS`, `USE_PROVIDER`, `USE_RECIPIENT`, `USE_SCHEMA`, `USE_SHARE`, `WRITE_FILES`, `WRITE_PRIVATE_FILES`, `WRITE_VOLUME`:
+	case `ACCESS`, `ALL_PRIVILEGES`, `APPLY_TAG`, `BROWSE`, `CREATE`, `CREATE_CATALOG`, `CREATE_CLEAN_ROOM`, `CREATE_CONNECTION`, `CREATE_EXTERNAL_LOCATION`, `CREATE_EXTERNAL_TABLE`, `CREATE_EXTERNAL_VOLUME`, `CREATE_FEATURE`, `CREATE_FOREIGN_CATALOG`, `CREATE_FOREIGN_SECURABLE`, `CREATE_FUNCTION`, `CREATE_MANAGED_STORAGE`, `CREATE_MATERIALIZED_VIEW`, `CREATE_MODEL`, `CREATE_PROVIDER`, `CREATE_RECIPIENT`, `CREATE_SCHEMA`, `CREATE_SERVICE_CREDENTIAL`, `CREATE_SHARE`, `CREATE_STORAGE_CREDENTIAL`, `CREATE_TABLE`, `CREATE_VIEW`, `CREATE_VOLUME`, `EXECUTE`, `EXECUTE_CLEAN_ROOM_TASK`, `EXTERNAL_USE_LOCATION`, `EXTERNAL_USE_SCHEMA`, `MANAGE`, `MANAGE_ALLOWLIST`, `MODIFY`, `MODIFY_CLEAN_ROOM`, `READ_FEATURE`, `READ_FILES`, `READ_METADATA`, `READ_PRIVATE_FILES`, `READ_VOLUME`, `REFRESH`, `SELECT`, `SET_SHARE_PERMISSION`, `USAGE`, `USE_CATALOG`, `USE_CONNECTION`, `USE_MARKETPLACE_ASSETS`, `USE_PATH`, `USE_PROVIDER`, `USE_RECIPIENT`, `USE_SCHEMA`, `USE_SHARE`, `WRITE_FILES`, `WRITE_PRIVATE_FILES`, `WRITE_VOLUME`:
 		*f = Privilege(v)
 		return nil
 	default:
-		return fmt.Errorf(`value "%s" is not one of "ACCESS", "ALL_PRIVILEGES", "APPLY_TAG", "BROWSE", "CREATE", "CREATE_CATALOG", "CREATE_CLEAN_ROOM", "CREATE_CONNECTION", "CREATE_EXTERNAL_LOCATION", "CREATE_EXTERNAL_TABLE", "CREATE_EXTERNAL_VOLUME", "CREATE_FOREIGN_CATALOG", "CREATE_FOREIGN_SECURABLE", "CREATE_FUNCTION", "CREATE_MANAGED_STORAGE", "CREATE_MATERIALIZED_VIEW", "CREATE_MODEL", "CREATE_PROVIDER", "CREATE_RECIPIENT", "CREATE_SCHEMA", "CREATE_SERVICE_CREDENTIAL", "CREATE_SHARE", "CREATE_STORAGE_CREDENTIAL", "CREATE_TABLE", "CREATE_VIEW", "CREATE_VOLUME", "EXECUTE", "EXECUTE_CLEAN_ROOM_TASK", "EXTERNAL_USE_LOCATION", "EXTERNAL_USE_SCHEMA", "MANAGE", "MANAGE_ALLOWLIST", "MODIFY", "MODIFY_CLEAN_ROOM", "READ_FILES", "READ_METADATA", "READ_PRIVATE_FILES", "READ_VOLUME", "REFRESH", "SELECT", "SET_SHARE_PERMISSION", "USAGE", "USE_CATALOG", "USE_CONNECTION", "USE_MARKETPLACE_ASSETS", "USE_PROVIDER", "USE_RECIPIENT", "USE_SCHEMA", "USE_SHARE", "WRITE_FILES", "WRITE_PRIVATE_FILES", "WRITE_VOLUME"`, v)
+		return fmt.Errorf(`value "%s" is not one of "ACCESS", "ALL_PRIVILEGES", "APPLY_TAG", "BROWSE", "CREATE", "CREATE_CATALOG", "CREATE_CLEAN_ROOM", "CREATE_CONNECTION", "CREATE_EXTERNAL_LOCATION", "CREATE_EXTERNAL_TABLE", "CREATE_EXTERNAL_VOLUME", "CREATE_FEATURE", "CREATE_FOREIGN_CATALOG", "CREATE_FOREIGN_SECURABLE", "CREATE_FUNCTION", "CREATE_MANAGED_STORAGE", "CREATE_MATERIALIZED_VIEW", "CREATE_MODEL", "CREATE_PROVIDER", "CREATE_RECIPIENT", "CREATE_SCHEMA", "CREATE_SERVICE_CREDENTIAL", "CREATE_SHARE", "CREATE_STORAGE_CREDENTIAL", "CREATE_TABLE", "CREATE_VIEW", "CREATE_VOLUME", "EXECUTE", "EXECUTE_CLEAN_ROOM_TASK", "EXTERNAL_USE_LOCATION", "EXTERNAL_USE_SCHEMA", "MANAGE", "MANAGE_ALLOWLIST", "MODIFY", "MODIFY_CLEAN_ROOM", "READ_FEATURE", "READ_FILES", "READ_METADATA", "READ_PRIVATE_FILES", "READ_VOLUME", "REFRESH", "SELECT", "SET_SHARE_PERMISSION", "USAGE", "USE_CATALOG", "USE_CONNECTION", "USE_MARKETPLACE_ASSETS", "USE_PATH", "USE_PROVIDER", "USE_RECIPIENT", "USE_SCHEMA", "USE_SHARE", "WRITE_FILES", "WRITE_PRIVATE_FILES", "WRITE_VOLUME"`, v)
 	}
 }
 
@@ -9048,6 +9591,7 @@ func (f *Privilege) Values() []Privilege {
 		PrivilegeCreateExternalLocation,
 		PrivilegeCreateExternalTable,
 		PrivilegeCreateExternalVolume,
+		PrivilegeCreateFeature,
 		PrivilegeCreateForeignCatalog,
 		PrivilegeCreateForeignSecurable,
 		PrivilegeCreateFunction,
@@ -9071,6 +9615,7 @@ func (f *Privilege) Values() []Privilege {
 		PrivilegeManageAllowlist,
 		PrivilegeModify,
 		PrivilegeModifyCleanRoom,
+		PrivilegeReadFeature,
 		PrivilegeReadFiles,
 		PrivilegeReadMetadata,
 		PrivilegeReadPrivateFiles,
@@ -9082,6 +9627,7 @@ func (f *Privilege) Values() []Privilege {
 		PrivilegeUseCatalog,
 		PrivilegeUseConnection,
 		PrivilegeUseMarketplaceAssets,
+		PrivilegeUsePath,
 		PrivilegeUseProvider,
 		PrivilegeUseRecipient,
 		PrivilegeUseSchema,
@@ -9098,8 +9644,7 @@ func (f *Privilege) Type() string {
 }
 
 type PrivilegeAssignment struct {
-	// The principal (user email address or group name). For deleted principals,
-	// `principal` is empty while `principal_id` is populated.
+	// The principal (user email address or group name).
 	Principal string `json:"principal,omitempty"`
 	// The privileges assigned to the principal.
 	Privileges []Privilege `json:"privileges,omitempty"`
@@ -9186,19 +9731,22 @@ func (s *ProvisioningStatus) UnmarshalJSON(b []byte) error {
 	return marshal.Unmarshal(b, s)
 }
 
+// A usage count and limit for one resource quota, identified by its parent and
+// its quota name.
 type QuotaInfo struct {
-	// The timestamp that indicates when the quota count was last updated.
+	// The time, in epoch milliseconds, when the quota count was last updated.
 	LastRefreshedAt int64 `json:"last_refreshed_at,omitempty"`
 	// Name of the parent resource. Returns metastore ID if the parent is a
 	// metastore.
 	ParentFullName string `json:"parent_full_name,omitempty"`
 	// The quota parent securable type.
 	ParentSecurableType SecurableType `json:"parent_securable_type,omitempty"`
-	// The current usage of the resource quota.
+	// The number of resources counted against the quota. The count is refreshed
+	// asynchronously, so it can lag behind recent changes.
 	QuotaCount int `json:"quota_count,omitempty"`
-	// The current limit of the resource quota.
+	// The maximum number of resources allowed under the quota.
 	QuotaLimit int `json:"quota_limit,omitempty"`
-	// The name of the quota.
+	// The name of the quota: the lowercase securable type followed by "-quota".
 	QuotaName string `json:"quota_name,omitempty"`
 
 	ForceSendFields []string `json:"-" url:"-"`
@@ -9244,7 +9792,7 @@ type RateLimit struct {
 	// principal application ID. Required when `key` applies to a user, group,
 	// or service principal; otherwise it must be unset.
 	Principal string `json:"principal,omitempty"`
-	// Renewal period.
+	// Interval after which the request and token counters reset.
 	RenewalPeriod RateLimitRateLimitRenewalPeriod `json:"renewal_period"`
 	// Maximum requests allowed in one renewal period. Leave unset for no
 	// request limit. Set to `0` to deny all requests.
@@ -9350,10 +9898,10 @@ func (f *RateLimitRateLimitRenewalPeriod) Type() string {
 }
 
 type ReadVolumeRequest struct {
-	// Whether to include volumes in the response for which the principal can
-	// only access selective metadata for
+	// Whether to include volumes for which the principal can only access
+	// selective metadata through the BROWSE privilege.
 	IncludeBrowse bool `json:"-" url:"include_browse,omitempty"`
-	// The three-level (fully qualified) name of the volume
+	// The fully qualified name of the volume.
 	Name string `json:"-" url:"-"`
 
 	ForceSendFields []string `json:"-" url:"-"`
@@ -9501,6 +10049,11 @@ func (s *RunRefreshRequest) UnmarshalJSON(b []byte) error {
 	return marshal.Unmarshal(b, s)
 }
 
+// A schema (also called a database) is the second layer of Unity Catalog's
+// three-level namespace and groups the tables, views, volumes, models, and
+// functions under its parent catalog. Managed tables and volumes in the schema
+// are stored under the schema's storage root when it has one, and otherwise
+// under the storage of the parent catalog or the metastore.
 type SchemaInfo struct {
 	// Indicates whether the principal is limited to retrieving metadata for the
 	// associated object through the BROWSE privilege when include_browse is
@@ -9508,7 +10061,7 @@ type SchemaInfo struct {
 	BrowseOnly bool `json:"browse_only,omitempty"`
 	// Name of parent catalog.
 	CatalogName string `json:"catalog_name,omitempty"`
-	// The type of the parent catalog.
+	// The type of the parent catalog, which the server copies from the catalog.
 	CatalogType CatalogType `json:"catalog_type,omitempty"`
 	// User-provided free-form text description.
 	Comment string `json:"comment,omitempty"`
@@ -9516,12 +10069,19 @@ type SchemaInfo struct {
 	CreatedAt int64 `json:"created_at,omitempty"`
 	// Username of schema creator.
 	CreatedBy string `json:"created_by,omitempty"`
-	// Custom maximum retention period in hours for the schema.
+	// Dropped objects in the schema remain recoverable for this number of hours
+	// before they are permanently purged. The value must be 0 or within the
+	// range allowed for the metastore. Schemas that do not set their own value
+	// inherit the parent catalog's value.
 	CustomMaxRetentionHours int64 `json:"custom_max_retention_hours,omitempty"`
-
+	// Indicates the predictive optimization setting that is in effect for the
+	// schema once inherited values are resolved.
 	EffectivePredictiveOptimizationFlag *EffectivePredictiveOptimizationFlag `json:"effective_predictive_optimization_flag,omitempty"`
-	// Whether predictive optimization should be enabled for this object and
-	// objects under it.
+	// Whether predictive optimization is enabled for this schema and the
+	// objects under it. Valid values are ENABLE, DISABLE, and INHERIT, where
+	// INHERIT applies the parent catalog's setting. New schemas start as
+	// INHERIT. It cannot be set when creating a schema; use the update method
+	// instead.
 	EnablePredictiveOptimization EnablePredictiveOptimization `json:"enable_predictive_optimization,omitempty"`
 	// Full name of schema, in form of __catalog_name__.__schema_name__.
 	FullName string `json:"full_name,omitempty"`
@@ -9529,17 +10089,44 @@ type SchemaInfo struct {
 	MetastoreId string `json:"metastore_id,omitempty"`
 	// Name of schema, relative to parent catalog.
 	Name string `json:"name,omitempty"`
-	// Username of current owner of schema.
+	// The user or group that owns the schema. The creator becomes the owner,
+	// and the owner can be changed only through the update method.
 	Owner string `json:"owner,omitempty"`
 	// A map of key-value properties attached to the securable.
 	Properties map[string]string `json:"properties,omitempty"`
-	// The unique identifier of the schema.
+	// The unique identifier (UUID) that the server assigns to the schema when
+	// it is created.
 	SchemaId string `json:"schema_id,omitempty"`
-	// Storage location for managed tables within schema.
+	// Secret storage for a schema directly under a catalog. Create returns the
+	// resolved storage, defaulting to managed when omitted. Nested schemas
+	// reject this setting and omit it on Create. A full GetSchema returns the
+	// external binding or a recorded explicit MANAGED selection. It omits an
+	// implicit managed default.
+	//
+	// On update, omitting this field preserves the binding. An empty object or
+	// STORAGE_TYPE_UNSPECIFIED without a connection name resets storage to the
+	// managed default. To request managed storage explicitly, set storage_type
+	// to STORAGE_TYPE_MANAGED. Switching from managed to external checks that
+	// the schema's secret store is empty. After switching between external
+	// connections, earlier imports can remain visible until reconciliation.
+	// Switching to managed hides imported Unity Catalog entries. Reads can
+	// remove those entries, and remaining entries can prevent switching back.
+	// Reimport creates new entries with new IDs, so direct grants must be
+	// reapplied. Values remain in the external secret manager.
+	SecretStorage *SchemaInfoSchemaSecretStorage `json:"secret_storage,omitempty"`
+	// The server derives this full storage location URL for managed tables and
+	// volumes within the schema from storage_root and the schema ID. It is
+	// absent when the schema has no storage root of its own.
 	StorageLocation string `json:"storage_location,omitempty"`
-	// Storage root URL for managed tables within schema.
+	// Managed tables and volumes in the schema are stored under this storage
+	// root URL. The path must be inside an external location on which the
+	// caller has the CREATE MANAGED STORAGE privilege. If omitted, managed data
+	// is stored under the parent catalog's storage root, or under the
+	// metastore's root storage location when the catalog has none. Schemas in
+	// Delta Sharing catalogs cannot have a storage root, and schemas in a
+	// federated Hive metastore catalog must set one.
 	StorageRoot string `json:"storage_root,omitempty"`
-	// Time at which this schema was created, in epoch milliseconds.
+	// Time at which this schema was last modified, in epoch milliseconds.
 	UpdatedAt int64 `json:"updated_at,omitempty"`
 	// Username of user who last modified schema.
 	UpdatedBy string `json:"updated_by,omitempty"`
@@ -9553,6 +10140,66 @@ func (s *SchemaInfo) UnmarshalJSON(b []byte) error {
 
 func (s SchemaInfo) MarshalJSON() ([]byte, error) {
 	return marshal.Marshal(s)
+}
+
+// Configures how secrets in a schema are stored.
+type SchemaInfoSchemaSecretStorage struct {
+	// To bind external storage, set storage_type to STORAGE_TYPE_EXTERNAL and
+	// supply the secret-manager connection name. Omit the name for managed
+	// storage. Reads return the connection's current name when available.
+	// Updates resolve a supplied name at update time.
+	ConnectionName string `json:"connection_name,omitempty"`
+	// Whether secrets are managed by Databricks or imported from an external
+	// secret manager.
+	StorageType SchemaInfoSchemaSecretStorageStorageType `json:"storage_type,omitempty"`
+
+	ForceSendFields []string `json:"-" url:"-"`
+}
+
+func (s *SchemaInfoSchemaSecretStorage) UnmarshalJSON(b []byte) error {
+	return marshal.Unmarshal(b, s)
+}
+
+func (s SchemaInfoSchemaSecretStorage) MarshalJSON() ([]byte, error) {
+	return marshal.Marshal(s)
+}
+
+// Identifies where the schema's secrets are stored.
+type SchemaInfoSchemaSecretStorageStorageType string
+
+const SchemaInfoSchemaSecretStorageStorageTypeStorageTypeExternal SchemaInfoSchemaSecretStorageStorageType = `STORAGE_TYPE_EXTERNAL`
+
+const SchemaInfoSchemaSecretStorageStorageTypeStorageTypeManaged SchemaInfoSchemaSecretStorageStorageType = `STORAGE_TYPE_MANAGED`
+
+// String representation for [fmt.Print]
+func (f *SchemaInfoSchemaSecretStorageStorageType) String() string {
+	return string(*f)
+}
+
+// Set raw string value and validate it against allowed values
+func (f *SchemaInfoSchemaSecretStorageStorageType) Set(v string) error {
+	switch v {
+	case `STORAGE_TYPE_EXTERNAL`, `STORAGE_TYPE_MANAGED`:
+		*f = SchemaInfoSchemaSecretStorageStorageType(v)
+		return nil
+	default:
+		return fmt.Errorf(`value "%s" is not one of "STORAGE_TYPE_EXTERNAL", "STORAGE_TYPE_MANAGED"`, v)
+	}
+}
+
+// Values returns all possible values for SchemaInfoSchemaSecretStorageStorageType.
+//
+// There is no guarantee on the order of the values in the slice.
+func (f *SchemaInfoSchemaSecretStorageStorageType) Values() []SchemaInfoSchemaSecretStorageStorageType {
+	return []SchemaInfoSchemaSecretStorageStorageType{
+		SchemaInfoSchemaSecretStorageStorageTypeStorageTypeExternal,
+		SchemaInfoSchemaSecretStorageStorageTypeStorageTypeManaged,
+	}
+}
+
+// Type always returns SchemaInfoSchemaSecretStorageStorageType to satisfy [pflag.Value] interface
+func (f *SchemaInfoSchemaSecretStorageStorageType) Type() string {
+	return "SchemaInfoSchemaSecretStorageStorageType"
 }
 
 // A secret stored in Unity Catalog. Secrets are three-level namespace objects
@@ -9586,8 +10233,9 @@ type Secret struct {
 	MetastoreId string `json:"metastore_id,omitempty"`
 	// The name of the secret, relative to its parent schema.
 	Name string `json:"name"`
-	// The owner of the secret. Defaults to the creating principal on creation.
-	// Can be updated to transfer ownership of the secret to another principal.
+	// The owner of the secret. It cannot be set when creating a secret and
+	// defaults to the creating principal. Set it in UpdateSecret to transfer
+	// ownership of the secret to another principal.
 	Owner string `json:"owner,omitempty"`
 	// The name of the schema where the secret resides.
 	SchemaName string `json:"schema_name"`
@@ -9595,11 +10243,10 @@ type Secret struct {
 	UpdateTime *time.Time `json:"update_time,omitempty"`
 	// The principal that last updated the secret.
 	UpdatedBy string `json:"updated_by,omitempty"`
-	// The secret value to store. This field is input-only and is not returned
-	// in responses — use the **effective_value** field (via GetSecret with
-	// **include_value** set to true) to read the secret value. The maximum size
-	// is 60 KiB (pre-encryption). Accepted content includes passwords, tokens,
-	// keys, and other sensitive credential data.
+	// The secret value to store, such as a password, token, or key. It is never
+	// returned in responses. To read it, call GetSecret with **include_value**
+	// set to true and use the **effective_value** field. The maximum size is 60
+	// KiB before encryption.
 	Value string `json:"value"`
 
 	ForceSendFields []string `json:"-" url:"-"`
@@ -9863,7 +10510,8 @@ func (f *SecurableKind) Type() string {
 	return "SecurableKind"
 }
 
-// Manifest of a specific securable kind.
+// Manifest of a specific securable kind, or of an Atlas-native securable type,
+// which has no kinds.
 type SecurableKindManifest struct {
 	// Privileges that can be assigned to the securable.
 	AssignablePrivileges []string `json:"assignable_privileges,omitempty"`
@@ -9871,7 +10519,8 @@ type SecurableKindManifest struct {
 	Capabilities []string `json:"capabilities,omitempty"`
 	// Detailed specs of allowed options.
 	Options []OptionSpec `json:"options,omitempty"`
-	// Securable kind to get manifest of.
+	// Securable kind to get manifest of. Unset for Atlas-native securable
+	// types.
 	SecurableKind SecurableKind `json:"securable_kind,omitempty"`
 	// Securable Type of the kind.
 	SecurableType SecurableType `json:"securable_type,omitempty"`
@@ -9884,8 +10533,7 @@ func (s *SecurableKindManifest) UnmarshalJSON(b []byte) error {
 type SecurablePermissions struct {
 	// List of requested Unity Catalog permissions.
 	Permissions []string `json:"permissions,omitempty"`
-	// The securable for which the access request destinations are being
-	// requested.
+	// The securable on which the permissions are requested.
 	Securable *Securable `json:"securable,omitempty"`
 }
 
@@ -9909,6 +10557,8 @@ const SecurableTypeCredential SecurableType = `CREDENTIAL`
 const SecurableTypeExternalLocation SecurableType = `EXTERNAL_LOCATION`
 
 const SecurableTypeExternalMetadata SecurableType = `EXTERNAL_METADATA`
+
+const SecurableTypeFeature SecurableType = `FEATURE`
 
 const SecurableTypeFunction SecurableType = `FUNCTION`
 
@@ -9950,11 +10600,11 @@ func (f *SecurableType) String() string {
 // Set raw string value and validate it against allowed values
 func (f *SecurableType) Set(v string) error {
 	switch v {
-	case `AGENT_SERVICE`, `CATALOG`, `CLEAN_ROOM`, `CONNECTION`, `CREDENTIAL`, `EXTERNAL_LOCATION`, `EXTERNAL_METADATA`, `FUNCTION`, `MCP_SERVICE`, `METASTORE`, `MODEL`, `MODEL_PROVIDER_SERVICE`, `MODEL_SERVICE`, `PIPELINE`, `PROVIDER`, `RECIPIENT`, `SCHEMA`, `SHARE`, `SKILL`, `STAGING_TABLE`, `STORAGE_CREDENTIAL`, `TABLE`, `VOLUME`:
+	case `AGENT_SERVICE`, `CATALOG`, `CLEAN_ROOM`, `CONNECTION`, `CREDENTIAL`, `EXTERNAL_LOCATION`, `EXTERNAL_METADATA`, `FEATURE`, `FUNCTION`, `MCP_SERVICE`, `METASTORE`, `MODEL`, `MODEL_PROVIDER_SERVICE`, `MODEL_SERVICE`, `PIPELINE`, `PROVIDER`, `RECIPIENT`, `SCHEMA`, `SHARE`, `SKILL`, `STAGING_TABLE`, `STORAGE_CREDENTIAL`, `TABLE`, `VOLUME`:
 		*f = SecurableType(v)
 		return nil
 	default:
-		return fmt.Errorf(`value "%s" is not one of "AGENT_SERVICE", "CATALOG", "CLEAN_ROOM", "CONNECTION", "CREDENTIAL", "EXTERNAL_LOCATION", "EXTERNAL_METADATA", "FUNCTION", "MCP_SERVICE", "METASTORE", "MODEL", "MODEL_PROVIDER_SERVICE", "MODEL_SERVICE", "PIPELINE", "PROVIDER", "RECIPIENT", "SCHEMA", "SHARE", "SKILL", "STAGING_TABLE", "STORAGE_CREDENTIAL", "TABLE", "VOLUME"`, v)
+		return fmt.Errorf(`value "%s" is not one of "AGENT_SERVICE", "CATALOG", "CLEAN_ROOM", "CONNECTION", "CREDENTIAL", "EXTERNAL_LOCATION", "EXTERNAL_METADATA", "FEATURE", "FUNCTION", "MCP_SERVICE", "METASTORE", "MODEL", "MODEL_PROVIDER_SERVICE", "MODEL_SERVICE", "PIPELINE", "PROVIDER", "RECIPIENT", "SCHEMA", "SHARE", "SKILL", "STAGING_TABLE", "STORAGE_CREDENTIAL", "TABLE", "VOLUME"`, v)
 	}
 }
 
@@ -9970,6 +10620,7 @@ func (f *SecurableType) Values() []SecurableType {
 		SecurableTypeCredential,
 		SecurableTypeExternalLocation,
 		SecurableTypeExternalMetadata,
+		SecurableTypeFeature,
 		SecurableTypeFunction,
 		SecurableTypeMcpService,
 		SecurableTypeMetastore,
@@ -9994,8 +10645,466 @@ func (f *SecurableType) Type() string {
 	return "SecurableType"
 }
 
+// LINT.IfChange(service_policy_limits) Configuration of a service policy, which
+// evaluates requests to and responses from model services, model provider
+// services, and MCP services. Exactly one of `builtin`, `custom`, or `external`
+// is required.
+type ServiceOptions struct {
+	// A Databricks-provided policy.
+	Builtin *ServiceOptionsBuiltin `json:"builtin,omitempty"`
+	// Conversation history made available to the policy evaluator. Supported
+	// only for policies on model services and model provider services, and
+	// requires the PRE_CALL phase unless the policy is external. Not supported
+	// for sensitive-data or HALLUCINATION policies.
+	//
+	// How the window applies depends on the policy: - LLM judges (built-in and
+	// custom) evaluate the windowed conversation in PRE_CALL. In POST_CALL they
+	// evaluate only the response. - External policies receive the model request
+	// trimmed to the window, in both phases. - SQL and Python functions receive
+	// the windowed conversation in `event.context.conversation`, in both
+	// phases. The rest of `event` is not trimmed.
+	//
+	// If unset, the entire conversation is made available, the same as an empty
+	// window.
+	ConversationWindow *ServiceOptionsConversationWindow `json:"conversation_window,omitempty"`
+	// A user-defined policy, such as a Unity Catalog function or an LLM judge
+	// with your prompt.
+	Custom *ServiceOptionsCustom `json:"custom,omitempty"`
+	// A policy evaluated by a partner or another external provider.
+	External *ServiceOptionsExternal `json:"external,omitempty"`
+	// Whether policy outcomes are enforced or only recorded.
+	Mode ServiceOptionsMode `json:"mode"`
+	// Invocation phases in which the policy runs. Required for every policy
+	// except SQL and Python function policies, which always run in both
+	// PRE_CALL and POST_CALL and distinguish them with `event.type`; for those,
+	// leave it unset or specify both.
+	Phases []ServiceOptionsExecutionPhase `json:"phases,omitempty"`
+	// Order in which policies that apply to the same invocation run, from 1 to
+	// 100. Lower ranks run first on the request and last on the response. If
+	// unset, the policy runs after all ranked policies on the request and
+	// before them on the response.
+	Rank int `json:"rank,omitempty"`
+	// How POST_CALL policies are evaluated on streamed responses. If unset,
+	// responses use full response evaluation (FULLY_BUFFERED) and do not
+	// stream. Applies when the policy and request support streaming evaluation.
+	// Not supported for policies on MCP services.
+	StreamMode ServiceOptionsStreamMode `json:"stream_mode,omitempty"`
+
+	ForceSendFields []string `json:"-" url:"-"`
+}
+
+func (s *ServiceOptions) UnmarshalJSON(b []byte) error {
+	return marshal.Unmarshal(b, s)
+}
+
+func (s ServiceOptions) MarshalJSON() ([]byte, error) {
+	return marshal.Marshal(s)
+}
+
+// Action taken when a service policy detects a violation.
+type ServiceOptionsAction string
+
+const ServiceOptionsActionAsk ServiceOptionsAction = `ASK`
+
+const ServiceOptionsActionBlock ServiceOptionsAction = `BLOCK`
+
+const ServiceOptionsActionMask ServiceOptionsAction = `MASK`
+
+// String representation for [fmt.Print]
+func (f *ServiceOptionsAction) String() string {
+	return string(*f)
+}
+
+// Set raw string value and validate it against allowed values
+func (f *ServiceOptionsAction) Set(v string) error {
+	switch v {
+	case `ASK`, `BLOCK`, `MASK`:
+		*f = ServiceOptionsAction(v)
+		return nil
+	default:
+		return fmt.Errorf(`value "%s" is not one of "ASK", "BLOCK", "MASK"`, v)
+	}
+}
+
+// Values returns all possible values for ServiceOptionsAction.
+//
+// There is no guarantee on the order of the values in the slice.
+func (f *ServiceOptionsAction) Values() []ServiceOptionsAction {
+	return []ServiceOptionsAction{
+		ServiceOptionsActionAsk,
+		ServiceOptionsActionBlock,
+		ServiceOptionsActionMask,
+	}
+}
+
+// Type always returns ServiceOptionsAction to satisfy [pflag.Value] interface
+func (f *ServiceOptionsAction) Type() string {
+	return "ServiceOptionsAction"
+}
+
+// A Databricks-provided policy. Exactly one option is required.
+type ServiceOptionsBuiltin struct {
+	// A Databricks-provided LLM judge.
+	LlmJudge *ServiceOptionsBuiltinLlmJudge `json:"llm_judge,omitempty"`
+	// Deterministic sensitive-data detection.
+	SensitiveData *ServiceOptionsBuiltinSensitiveData `json:"sensitive_data,omitempty"`
+}
+
+func (s *ServiceOptionsBuiltin) UnmarshalJSON(b []byte) error {
+	return marshal.Unmarshal(b, s)
+}
+
+// A Databricks-provided LLM judge that checks requests or responses for a
+// guardrail.
+type ServiceOptionsBuiltinLlmJudge struct {
+	// Databricks-provided guardrail to run.
+	Guardrail ServiceOptionsBuiltinLlmJudgeGuardrail `json:"guardrail"`
+	// Whether the referenced model service has been deleted or can no longer be
+	// found. If its name can no longer be determined, `model_service_name` is
+	// empty.
+	IsDeleted bool `json:"is_deleted,omitempty"`
+	// Resource name of the model service that evaluates the request or
+	// response, in the form
+	// `model-services/{catalog}.{schema}.{model_service}`.
+	ModelServiceName string `json:"model_service_name"`
+
+	ForceSendFields []string `json:"-" url:"-"`
+}
+
+func (s *ServiceOptionsBuiltinLlmJudge) UnmarshalJSON(b []byte) error {
+	return marshal.Unmarshal(b, s)
+}
+
+func (s ServiceOptionsBuiltinLlmJudge) MarshalJSON() ([]byte, error) {
+	return marshal.Marshal(s)
+}
+
+// Databricks-provided guardrails.
+type ServiceOptionsBuiltinLlmJudgeGuardrail string
+
+const ServiceOptionsBuiltinLlmJudgeGuardrailHallucination ServiceOptionsBuiltinLlmJudgeGuardrail = `HALLUCINATION`
+
+const ServiceOptionsBuiltinLlmJudgeGuardrailJailbreak ServiceOptionsBuiltinLlmJudgeGuardrail = `JAILBREAK`
+
+const ServiceOptionsBuiltinLlmJudgeGuardrailUnsafeContent ServiceOptionsBuiltinLlmJudgeGuardrail = `UNSAFE_CONTENT`
+
+// String representation for [fmt.Print]
+func (f *ServiceOptionsBuiltinLlmJudgeGuardrail) String() string {
+	return string(*f)
+}
+
+// Set raw string value and validate it against allowed values
+func (f *ServiceOptionsBuiltinLlmJudgeGuardrail) Set(v string) error {
+	switch v {
+	case `HALLUCINATION`, `JAILBREAK`, `UNSAFE_CONTENT`:
+		*f = ServiceOptionsBuiltinLlmJudgeGuardrail(v)
+		return nil
+	default:
+		return fmt.Errorf(`value "%s" is not one of "HALLUCINATION", "JAILBREAK", "UNSAFE_CONTENT"`, v)
+	}
+}
+
+// Values returns all possible values for ServiceOptionsBuiltinLlmJudgeGuardrail.
+//
+// There is no guarantee on the order of the values in the slice.
+func (f *ServiceOptionsBuiltinLlmJudgeGuardrail) Values() []ServiceOptionsBuiltinLlmJudgeGuardrail {
+	return []ServiceOptionsBuiltinLlmJudgeGuardrail{
+		ServiceOptionsBuiltinLlmJudgeGuardrailHallucination,
+		ServiceOptionsBuiltinLlmJudgeGuardrailJailbreak,
+		ServiceOptionsBuiltinLlmJudgeGuardrailUnsafeContent,
+	}
+}
+
+// Type always returns ServiceOptionsBuiltinLlmJudgeGuardrail to satisfy [pflag.Value] interface
+func (f *ServiceOptionsBuiltinLlmJudgeGuardrail) Type() string {
+	return "ServiceOptionsBuiltinLlmJudgeGuardrail"
+}
+
+// Detects selected categories of sensitive data in requests or responses.
+type ServiceOptionsBuiltinSensitiveData struct {
+	// Action taken when a selected data category is detected: BLOCK, MASK, or
+	// ASK. ASK is supported only for MCP services and only in the PRE_CALL
+	// phase.
+	Action ServiceOptionsAction `json:"action"`
+	// One to 15 data classifiers to apply. Classifier names must be unique. A
+	// PATCH request that selects only `service.builtin.sensitive_data.action`
+	// in the update mask can omit this field. The policy keeps its stored
+	// classifiers.
+	Classifiers []ServiceOptionsBuiltinSensitiveDataClassifier `json:"classifiers"`
+}
+
+func (s *ServiceOptionsBuiltinSensitiveData) UnmarshalJSON(b []byte) error {
+	return marshal.Unmarshal(b, s)
+}
+
+// A data classifier that detects one category of sensitive data.
+type ServiceOptionsBuiltinSensitiveDataClassifier struct {
+	// Resource name of a built-in data classifier, in the form
+	// `classifiers/system.data_classification.{classifier}`, such as
+	// `classifiers/system.data_classification.us_ssn`. The classifier name must
+	// be lowercase.
+	ClassifierName string `json:"classifier_name"`
+}
+
+func (s *ServiceOptionsBuiltinSensitiveDataClassifier) UnmarshalJSON(b []byte) error {
+	return marshal.Unmarshal(b, s)
+}
+
+// Limits the conversation history supplied to the policy evaluator.
+type ServiceOptionsConversationWindow struct {
+	// Maximum number of recent conversation turns made available to the
+	// evaluator, from 1 to 100. Unset means the entire conversation.
+	MaxTurns int `json:"max_turns,omitempty"`
+
+	ForceSendFields []string `json:"-" url:"-"`
+}
+
+func (s *ServiceOptionsConversationWindow) UnmarshalJSON(b []byte) error {
+	return marshal.Unmarshal(b, s)
+}
+
+func (s ServiceOptionsConversationWindow) MarshalJSON() ([]byte, error) {
+	return marshal.Marshal(s)
+}
+
+// A user-defined policy. Exactly one of `llm_judge`, `sql_function`, or
+// `python_function` is required.
+type ServiceOptionsCustom struct {
+	// A Unity Catalog model service that evaluates requests or responses
+	// against your prompt.
+	LlmJudge *ServiceOptionsCustomLlmJudge `json:"llm_judge,omitempty"`
+	// A Python Unity Catalog function.
+	PythonFunction *ServiceOptionsCustomPythonFunction `json:"python_function,omitempty"`
+	// A SQL Unity Catalog function.
+	SqlFunction *ServiceOptionsCustomSqlFunction `json:"sql_function,omitempty"`
+}
+
+func (s *ServiceOptionsCustom) UnmarshalJSON(b []byte) error {
+	return marshal.Unmarshal(b, s)
+}
+
+// A Unity Catalog model service that evaluates requests or responses against
+// your prompt.
+type ServiceOptionsCustomLlmJudge struct {
+	// Action taken when the judge detects a violation: BLOCK or ASK. ASK is
+	// supported only for MCP services and only in the PRE_CALL phase.
+	Action ServiceOptionsAction `json:"action"`
+	// Whether the referenced model service has been deleted or can no longer be
+	// found. If its name can no longer be determined, `model_service_name` is
+	// empty.
+	IsDeleted bool `json:"is_deleted,omitempty"`
+	// Resource name of the model service that evaluates the request or
+	// response, in the form
+	// `model-services/{catalog}.{schema}.{model_service}`.
+	ModelServiceName string `json:"model_service_name"`
+	// Policy prompt evaluated by the LLM judge. Must not exceed 8 KiB.
+	Prompt string `json:"prompt"`
+
+	ForceSendFields []string `json:"-" url:"-"`
+}
+
+func (s *ServiceOptionsCustomLlmJudge) UnmarshalJSON(b []byte) error {
+	return marshal.Unmarshal(b, s)
+}
+
+func (s ServiceOptionsCustomLlmJudge) MarshalJSON() ([]byte, error) {
+	return marshal.Marshal(s)
+}
+
+// A Python Unity Catalog function that evaluates the policy event.
+type ServiceOptionsCustomPythonFunction struct {
+	// Configuration supplied to the Python function as its `config` argument.
+	// Up to 32 entries with keys of up to 256 characters; the serialized
+	// configuration must not exceed 8 KiB.
+	Config map[string]string `json:"config,omitempty"`
+	// Resource name of the existing Python Unity Catalog function, in the form
+	// `functions/{catalog}.{schema}.{function}`.
+	FunctionName string `json:"function_name"`
+	// Whether the referenced function has been deleted or can no longer be
+	// found. If its name can no longer be determined, `function_name` is empty.
+	IsDeleted bool `json:"is_deleted,omitempty"`
+
+	ForceSendFields []string `json:"-" url:"-"`
+}
+
+func (s *ServiceOptionsCustomPythonFunction) UnmarshalJSON(b []byte) error {
+	return marshal.Unmarshal(b, s)
+}
+
+func (s ServiceOptionsCustomPythonFunction) MarshalJSON() ([]byte, error) {
+	return marshal.Marshal(s)
+}
+
+// A SQL Unity Catalog function that evaluates the policy event. Model-service
+// events expose `context.message`; MCP-service events expose `context.tool`.
+type ServiceOptionsCustomSqlFunction struct {
+	// Resource name of the existing Unity Catalog function, in the form
+	// `functions/{catalog}.{schema}.{function}`. The function must take one
+	// VARIANT parameter (`event`) or two (`event`, `config`) and return VARIANT
+	// or STRUCT.
+	FunctionName string `json:"function_name"`
+	// Whether the referenced function has been deleted or can no longer be
+	// found. If its name can no longer be determined, `function_name` is empty.
+	IsDeleted bool `json:"is_deleted,omitempty"`
+
+	ForceSendFields []string `json:"-" url:"-"`
+}
+
+func (s *ServiceOptionsCustomSqlFunction) UnmarshalJSON(b []byte) error {
+	return marshal.Unmarshal(b, s)
+}
+
+func (s ServiceOptionsCustomSqlFunction) MarshalJSON() ([]byte, error) {
+	return marshal.Marshal(s)
+}
+
+// Point in the service invocation at which the policy runs.
+type ServiceOptionsExecutionPhase string
+
+const ServiceOptionsExecutionPhasePostCall ServiceOptionsExecutionPhase = `POST_CALL`
+
+const ServiceOptionsExecutionPhasePreCall ServiceOptionsExecutionPhase = `PRE_CALL`
+
+// String representation for [fmt.Print]
+func (f *ServiceOptionsExecutionPhase) String() string {
+	return string(*f)
+}
+
+// Set raw string value and validate it against allowed values
+func (f *ServiceOptionsExecutionPhase) Set(v string) error {
+	switch v {
+	case `POST_CALL`, `PRE_CALL`:
+		*f = ServiceOptionsExecutionPhase(v)
+		return nil
+	default:
+		return fmt.Errorf(`value "%s" is not one of "POST_CALL", "PRE_CALL"`, v)
+	}
+}
+
+// Values returns all possible values for ServiceOptionsExecutionPhase.
+//
+// There is no guarantee on the order of the values in the slice.
+func (f *ServiceOptionsExecutionPhase) Values() []ServiceOptionsExecutionPhase {
+	return []ServiceOptionsExecutionPhase{
+		ServiceOptionsExecutionPhasePostCall,
+		ServiceOptionsExecutionPhasePreCall,
+	}
+}
+
+// Type always returns ServiceOptionsExecutionPhase to satisfy [pflag.Value] interface
+func (f *ServiceOptionsExecutionPhase) Type() string {
+	return "ServiceOptionsExecutionPhase"
+}
+
+// A policy evaluated by an external provider, called through a Unity Catalog
+// connection.
+type ServiceOptionsExternal struct {
+	// Resource name of the Unity Catalog connection used to call the external
+	// provider, in the form `connections/{catalog}.{schema}.{connection}`.
+	ConnectionName string `json:"connection_name"`
+	// Whether the referenced connection has been deleted or can no longer be
+	// found. If its name can no longer be determined, `connection_name` is
+	// empty.
+	IsDeleted bool `json:"is_deleted,omitempty"`
+	// Subpath appended to the connection's base URL. If unset, `/` is used.
+	Path string `json:"path,omitempty"`
+	// Provider-specific configuration supplied on every evaluation, as a JSON
+	// object.
+	PolicyConfig string `json:"policy_config,omitempty"`
+	// Maximum external evaluation time, from 1ms to 10s. If unset, 5 seconds is
+	// used.
+	Timeout *duration.Duration `json:"timeout,omitempty"`
+
+	ForceSendFields []string `json:"-" url:"-"`
+}
+
+func (s *ServiceOptionsExternal) UnmarshalJSON(b []byte) error {
+	return marshal.Unmarshal(b, s)
+}
+
+func (s ServiceOptionsExternal) MarshalJSON() ([]byte, error) {
+	return marshal.Marshal(s)
+}
+
+// Whether policy outcomes affect the invocation or are only recorded.
+type ServiceOptionsMode string
+
+const ServiceOptionsModeEnforce ServiceOptionsMode = `ENFORCE`
+
+const ServiceOptionsModeLog ServiceOptionsMode = `LOG`
+
+// String representation for [fmt.Print]
+func (f *ServiceOptionsMode) String() string {
+	return string(*f)
+}
+
+// Set raw string value and validate it against allowed values
+func (f *ServiceOptionsMode) Set(v string) error {
+	switch v {
+	case `ENFORCE`, `LOG`:
+		*f = ServiceOptionsMode(v)
+		return nil
+	default:
+		return fmt.Errorf(`value "%s" is not one of "ENFORCE", "LOG"`, v)
+	}
+}
+
+// Values returns all possible values for ServiceOptionsMode.
+//
+// There is no guarantee on the order of the values in the slice.
+func (f *ServiceOptionsMode) Values() []ServiceOptionsMode {
+	return []ServiceOptionsMode{
+		ServiceOptionsModeEnforce,
+		ServiceOptionsModeLog,
+	}
+}
+
+// Type always returns ServiceOptionsMode to satisfy [pflag.Value] interface
+func (f *ServiceOptionsMode) Type() string {
+	return "ServiceOptionsMode"
+}
+
+// Streaming evaluation modes for POST_CALL policies.
+type ServiceOptionsStreamMode string
+
+const ServiceOptionsStreamModeFullyBuffered ServiceOptionsStreamMode = `FULLY_BUFFERED`
+
+const ServiceOptionsStreamModeWindowedSync ServiceOptionsStreamMode = `WINDOWED_SYNC`
+
+// String representation for [fmt.Print]
+func (f *ServiceOptionsStreamMode) String() string {
+	return string(*f)
+}
+
+// Set raw string value and validate it against allowed values
+func (f *ServiceOptionsStreamMode) Set(v string) error {
+	switch v {
+	case `FULLY_BUFFERED`, `WINDOWED_SYNC`:
+		*f = ServiceOptionsStreamMode(v)
+		return nil
+	default:
+		return fmt.Errorf(`value "%s" is not one of "FULLY_BUFFERED", "WINDOWED_SYNC"`, v)
+	}
+}
+
+// Values returns all possible values for ServiceOptionsStreamMode.
+//
+// There is no guarantee on the order of the values in the slice.
+func (f *ServiceOptionsStreamMode) Values() []ServiceOptionsStreamMode {
+	return []ServiceOptionsStreamMode{
+		ServiceOptionsStreamModeFullyBuffered,
+		ServiceOptionsStreamModeWindowedSync,
+	}
+}
+
+// Type always returns ServiceOptionsStreamMode to satisfy [pflag.Value] interface
+func (f *ServiceOptionsStreamMode) Type() string {
+	return "ServiceOptionsStreamMode"
+}
+
 type SetArtifactAllowlist struct {
-	// A list of allowed artifact match patterns.
+	// A list of allowed artifact match patterns. The server caps the number of
+	// patterns in the list.
 	ArtifactMatchers []ArtifactMatcher `json:"artifact_matchers"`
 	// The artifact type of the allowlist.
 	ArtifactType ArtifactType `json:"-" url:"-"`
@@ -10018,11 +11127,13 @@ func (s SetArtifactAllowlist) MarshalJSON() ([]byte, error) {
 }
 
 type SetRegisteredModelAliasRequest struct {
-	// The name of the alias
+	// The name of the alias, at most 255 characters. Names in the form v
+	// followed by a number are reserved.
 	Alias string `json:"-" url:"-"`
 	// The three-level (fully qualified) name of the registered model
 	FullName string `json:"-" url:"-"`
-	// The version number of the model version to which the alias points
+	// The version number of the model version that the alias points to. It must
+	// be at least 1.
 	VersionNum int `json:"version_num"`
 }
 
@@ -10038,21 +11149,23 @@ type Skill struct {
 	// differ from the final component of the Skill resource name. Unset until
 	// FinalizeSkill succeeds.
 	BundleName string `json:"bundle_name,omitempty"`
-	// User-provided comment for the skill. Free-text, user-editable via
-	// UpdateSkill (listed in its `update_mask`). DISTINCT from `description`,
-	// which is the server-parsed, OUTPUT_ONLY SKILL.md frontmatter value:
-	// `comment` is the customer's own annotation and is preserved across bundle
-	// re-uploads. When `comment` is in the update mask, omitting it clears the
-	// field, while an explicitly empty string is retained.
+	// User-provided comment for the skill, which you can change with
+	// UpdateSkill. It is separate from `description`, which the server reads
+	// from the SKILL.md frontmatter, and it is preserved across bundle
+	// re-uploads and FinalizeSkill. When `comment` is in the update mask,
+	// omitting it clears the field, while an explicitly empty string is
+	// retained.
 	Comment string `json:"comment,omitempty"`
 	// Time the skill was created.
 	CreateTime *time.Time `json:"create_time,omitempty"`
-	// Creator identity.
+	// Username or service principal application ID of the principal that
+	// created the skill.
 	CreatedBy string `json:"created_by,omitempty"`
 	// Description from the most recently successfully finalized SKILL.md. Unset
 	// until FinalizeSkill succeeds.
 	Description string `json:"description,omitempty"`
-	// Owner of the skill.
+	// Username, group name, or service principal application ID of the skill
+	// owner.
 	EffectiveOwner string `json:"effective_owner,omitempty"`
 	// Optimistic concurrency token returned on every read. To make an Update or
 	// Delete conditional, pass the last-read value in that request's `etag`
@@ -10062,17 +11175,18 @@ type Skill struct {
 	// Time of the most recent successful FinalizeSkill. Unset until one
 	// succeeds.
 	FinalizeTime *time.Time `json:"finalize_time,omitempty"`
-	// Metastore hosting the skill.
+	// Unique identifier of the metastore that contains the skill.
 	MetastoreId string `json:"metastore_id,omitempty"`
 	// Resource name of the skill. Format: `skills/{catalog}.{schema}.{skill}`.
-	// Each `{...}` component is capped at 255 characters individually.
-	// Server-derived on Create from `parent` + `skill_id`; required and
-	// immutable on Update/Get/Delete.
+	// Each `{...}` component is capped at 255 characters individually. The
+	// server derives the name on Create from `parent` and `skill_id`; it is
+	// required and immutable on Update, Get, and Delete.
 	Name string `json:"name,omitempty"`
 	// Time of the most recent Skill metadata mutation. Uploading bundle files
 	// alone does not change this value.
 	UpdateTime *time.Time `json:"update_time,omitempty"`
-	// Identity of the last updater.
+	// Username or service principal application ID of the principal that last
+	// updated the skill.
 	UpdatedBy string `json:"updated_by,omitempty"`
 
 	ForceSendFields []string `json:"-" url:"-"`
@@ -10205,6 +11319,11 @@ func (f *SseEncryptionDetailsAlgorithm) Type() string {
 	return "SseEncryptionDetailsAlgorithm"
 }
 
+// A storage credential represents an authentication and authorization mechanism
+// for accessing data stored on your cloud tenant. It holds exactly one cloud
+// credential, for example an AWS IAM role, an Azure managed identity or service
+// principal, or a GCP service account. Only the field for the selected
+// credential type is set in requests and responses.
 type StorageCredentialInfo struct {
 	// The AWS IAM role configuration.
 	AwsIamRole *AwsIamRoleResponse `json:"aws_iam_role,omitempty"`
@@ -10258,13 +11377,20 @@ func (s StorageCredentialInfo) MarshalJSON() ([]byte, error) {
 	return marshal.Marshal(s)
 }
 
+// A system schema of a metastore, with its current enablement state. System
+// schemas hold Databricks-provided system tables, such as audit logs and
+// billing usage. They live in the `system` catalog unless they are enabled in
+// another supported catalog. See
+// https://docs.databricks.com/aws/en/admin/system-tables/.
 type SystemSchemaInfo struct {
-	// Name of the system schema.
+	// Name of the system schema, without the catalog prefix.
 	Schema string `json:"schema"`
-	// The current state of enablement for the system schema. An empty string
-	// means the system schema is available and ready for opt-in. Possible
-	// values: AVAILABLE | ENABLE_INITIALIZED | ENABLE_COMPLETED |
-	// DISABLE_INITIALIZED | UNAVAILABLE | MANAGED
+	// The current enablement state of the system schema. Possible values are
+	// `AVAILABLE` (the schema can be enabled), `ENABLE_INITIALIZED` (enablement
+	// is in progress), `ENABLE_COMPLETED` (the schema is enabled),
+	// `DISABLE_INITIALIZED` (disablement is in progress), `UNAVAILABLE` (the
+	// schema cannot be enabled at the moment) and `MANAGED` (Databricks enables
+	// the schema automatically).
 	State string `json:"state"`
 }
 
@@ -10374,12 +11500,15 @@ func (f *SystemType) Type() string {
 
 // A table constraint, as defined by *one* of the following fields being set:
 // __primary_key_constraint__, __foreign_key_constraint__,
-// __named_table_constraint__.
+// __named_table_constraint__. Constraints are informational: Databricks stores
+// them as table metadata and does not enforce them on the data. A constraint
+// name must be unique among the constraints in the table's schema.
 type TableConstraint struct {
+	// A foreign key constraint that references a key of a parent table.
 	ForeignKeyConstraint *ForeignKeyConstraint `json:"foreign_key_constraint,omitempty"`
-
+	// A constraint that is identified only by its name.
 	NamedTableConstraint *NamedTableConstraint `json:"named_table_constraint,omitempty"`
-
+	// A primary key constraint. A table can have at most one primary key.
 	PrimaryKeyConstraint *PrimaryKeyConstraint `json:"primary_key_constraint,omitempty"`
 }
 
@@ -10413,14 +11542,20 @@ func (s TableExistsResponse) MarshalJSON() ([]byte, error) {
 	return marshal.Marshal(s)
 }
 
+// A table resides in the third layer of Unity Catalog's three-level namespace
+// and holds rows of data organized in columns. Besides managed and external
+// tables, it covers views, materialized views, streaming tables, metric views,
+// foreign tables and shallow clones, which table_type distinguishes.
 type TableInfo struct {
-	// The AWS access point to use when accesing s3 for this external location.
+	// The AWS access point to use when accessing S3 for the storage location of
+	// this table.
 	AccessPoint string `json:"access_point,omitempty"`
 	// Indicates whether the principal is limited to retrieving metadata for the
 	// associated object through the BROWSE privilege when include_browse is
 	// enabled in the request.
 	BrowseOnly bool `json:"browse_only,omitempty"`
-	// Name of parent catalog.
+	// Name of parent catalog. Required for creation using catalog and schema
+	// names.
 	CatalogName string `json:"catalog_name,omitempty"`
 	// The array of __ColumnInfo__ definitions of the table's columns.
 	Columns []ColumnInfo `json:"columns,omitempty"`
@@ -10432,16 +11567,23 @@ type TableInfo struct {
 	CreatedBy string `json:"created_by,omitempty"`
 	// Unique ID of the Data Access Configuration to use with the table data.
 	DataAccessConfigurationId string `json:"data_access_configuration_id,omitempty"`
-
+	// The format of the data that backs the table, such as DELTA, PARQUET, CSV
+	// or JSON. Foreign tables report the external system that holds them, for
+	// example SNOWFLAKE_FORMAT or MYSQL_FORMAT.
 	DataSourceFormat DataSourceFormat `json:"data_source_format,omitempty"`
 	// Time at which this table was deleted, in epoch milliseconds. Field is
 	// omitted if table is not deleted.
 	DeletedAt int64 `json:"deleted_at,omitempty"`
 	// Information pertaining to current state of the delta table.
 	DeltaRuntimePropertiesKvpairs *DeltaRuntimePropertiesKvPairs `json:"delta_runtime_properties_kvpairs,omitempty"`
-
+	// The predictive optimization setting that is in effect for the table once
+	// inherited values are resolved.
 	EffectivePredictiveOptimizationFlag *EffectivePredictiveOptimizationFlag `json:"effective_predictive_optimization_flag,omitempty"`
-
+	// Whether predictive optimization is enabled for this table. Valid values
+	// are ENABLE, DISABLE and INHERIT, where INHERIT applies the setting of the
+	// parent schema. It is ignored when creating a table. See
+	// https://docs.databricks.com/aws/en/optimizations/predictive-optimization
+	// for details.
 	EnablePredictiveOptimization EnablePredictiveOptimization `json:"enable_predictive_optimization,omitempty"`
 
 	EncryptionDetails *EncryptionDetails `json:"encryption_details,omitempty"`
@@ -10452,16 +11594,21 @@ type TableInfo struct {
 	MetastoreId string `json:"metastore_id,omitempty"`
 	// Name of table, relative to parent schema.
 	Name string `json:"name,omitempty"`
-	// Username of current owner of table.
+	// The user or group that owns the table. The principal that creates the
+	// table becomes its owner.
 	Owner string `json:"owner,omitempty"`
 	// The pipeline ID of the table. Applicable for tables created by pipelines
 	// (Materialized View, Streaming Table, etc.).
 	PipelineId string `json:"pipeline_id,omitempty"`
 	// A map of key-value properties attached to the securable.
 	Properties map[string]string `json:"properties,omitempty"`
-
+	// The row filter function applied to the table, if any. A row filter is a
+	// SQL user-defined function that decides which rows a query returns. See
+	// https://docs.databricks.com/aws/en/tables/row-and-column-filters for
+	// details.
 	RowFilter *TableRowFilter `json:"row_filter,omitempty"`
-	// Name of parent schema relative to its parent catalog.
+	// Name of parent schema relative to its parent catalog. Required for
+	// creation using catalog and schema names.
 	SchemaName string `json:"schema_name,omitempty"`
 	// SecurableKindManifest of table, including capabilities the table has.
 	SecurableKindManifest *SecurableKindManifest `json:"securable_kind_manifest,omitempty"`
@@ -10470,14 +11617,25 @@ type TableInfo struct {
 	// Name of the storage credential, when a storage credential is configured
 	// for use with this table.
 	StorageCredentialName string `json:"storage_credential_name,omitempty"`
-	// Storage root URL for table (for **MANAGED**, **EXTERNAL** tables).
+	// The cloud storage URL under which the data files of the table are stored.
+	// For an EXTERNAL table, it must be set on creation to a path within an
+	// existing external location. For a MANAGED table, the server assigns a
+	// path under the managed storage location of the parent schema, catalog or
+	// metastore and returns it in this field. Views have no storage location.
 	StorageLocation string `json:"storage_location,omitempty"`
 	// List of table constraints. Note: this field is not set in the output of
 	// the __listTables__ API.
 	TableConstraints []TableConstraint `json:"table_constraints,omitempty"`
 	// The unique identifier of the table.
 	TableId string `json:"table_id,omitempty"`
-
+	// The type of the table. MANAGED tables store their data in storage that
+	// Unity Catalog manages, EXTERNAL tables store it in a registered external
+	// location, FOREIGN tables mirror objects of an external database through a
+	// connection, and the shallow clone types reference the data files of a
+	// base table. VIEW, MATERIALIZED_VIEW, STREAMING_TABLE and METRIC_VIEW are
+	// defined by a view definition. See
+	// https://docs.databricks.com/aws/en/tables/ for an overview of the table
+	// types.
 	TableType TableType `json:"table_type,omitempty"`
 	// Time at which this table was last modified, in epoch milliseconds.
 	UpdatedAt int64 `json:"updated_at,omitempty"`
@@ -10565,7 +11723,7 @@ type TableSummary struct {
 	FullName string `json:"full_name,omitempty"`
 	// SecurableKindManifest of table, including capabilities the table has.
 	SecurableKindManifest *SecurableKindManifest `json:"securable_kind_manifest,omitempty"`
-
+	// The type of the table, with the same meaning as table_type on TableInfo.
 	TableType TableType `json:"table_type,omitempty"`
 
 	ForceSendFields []string `json:"-" url:"-"`
@@ -10712,15 +11870,19 @@ func (s *TagValueExtraction) UnmarshalJSON(b []byte) error {
 }
 
 type TemporaryCredentials struct {
+	// Temporary AWS credentials that can be used to sign AWS API requests.
 	AwsTempCredentials *AwsCredentials `json:"aws_temp_credentials,omitempty"`
-
+	// A Microsoft Entra ID (formerly Azure Active Directory) token that is
+	// issued for the credential's identity.
 	AzureAad *AzureActiveDirectoryToken `json:"azure_aad,omitempty"`
 	// Server time when the credential will expire, in epoch milliseconds. The
 	// API client is advised to cache the credential given this expiration time.
 	ExpirationTime int64 `json:"expiration_time,omitempty"`
-
+	// A GCP OAuth 2.0 access token that is issued for the credential's service
+	// account.
 	GcpOauthToken *GcpOauthToken `json:"gcp_oauth_token,omitempty"`
-
+	// Temporary Cloudflare R2 credentials that can be used with the R2
+	// S3-compatible API.
 	R2TempCredentials *R2Credentials `json:"r2_temp_credentials,omitempty"`
 
 	ForceSendFields []string `json:"-" url:"-"`
@@ -10759,13 +11921,23 @@ func (s TriggeredUpdateStatus) MarshalJSON() ([]byte, error) {
 }
 
 type UnassignRequest struct {
-	// Query for the ID of the metastore to delete.
+	// The ID of the metastore to unassign from the workspace.
 	MetastoreId string `json:"-" url:"metastore_id"`
-	// A workspace ID.
+	// The ID of the workspace to unassign from its metastore.
 	WorkspaceId int64 `json:"-" url:"-"`
 }
 
 func (s *UnassignRequest) UnmarshalJSON(b []byte) error {
+	return marshal.Unmarshal(b, s)
+}
+
+// Request to restore a soft-deleted metastore by ID.
+type UndropMetastoreByIdRequest struct {
+	// Required. Id of the metastore to undrop.
+	Id string `json:"id"`
+}
+
+func (s *UndropMetastoreByIdRequest) UnmarshalJSON(b []byte) error {
 	return marshal.Unmarshal(b, s)
 }
 
@@ -10774,17 +11946,8 @@ type UpdateAccessRequestDestinationsRequest struct {
 	// destination, a **destination_id** and **destination_type** must be
 	// defined.
 	AccessRequestDestinations AccessRequestDestinations `json:"access_request_destinations"`
-	// The field mask must be a single string, with multiple fields separated by
-	// commas (no spaces). The field path is relative to the resource object,
-	// using a dot (`.`) to navigate sub-fields (e.g., `author.given_name`).
-	// Specification of elements in sequence or map fields is not allowed, as
-	// only the entire collection field can be specified. Field names must
-	// exactly match the resource field names.
-	//
-	// A field mask of `*` indicates full replacement. It’s recommended to
-	// always explicitly list the fields being updated and avoid using `*`
-	// wildcards, as it can lead to unintended results if the API changes in the
-	// future.
+	// The paths of the field mask are not evaluated, because an update always
+	// replaces the full list of destinations.
 	UpdateMask string `json:"-" url:"update_mask"`
 }
 
@@ -10793,6 +11956,14 @@ func (s *UpdateAccessRequestDestinationsRequest) UnmarshalJSON(b []byte) error {
 }
 
 type UpdateAccountsMetastore struct {
+	// Whether clean room recipients on the metastore use SecureConnect. Applies
+	// to existing and new clean rooms. A clean room recipient set to `ENABLED`
+	// uses SecureConnect regardless of this setting, but setting it to
+	// `DISABLED` does not opt it out. Share-level settings can override it.
+	// Unset behaves as `DISABLED`. Returned unset for accounts where this
+	// setting is not supported. On those accounts, requests that set `ENABLED`
+	// can be rejected; otherwise the setting is ignored.
+	CleanRoomSecureConnectEnablement CleanRoomSecureConnectEnablementEnum `json:"clean_room_secure_connect_enablement,omitempty"`
 	// The organization name of a Delta Sharing entity, to be used in
 	// Databricks-to-Databricks Delta Sharing as the official name.
 	DeltaSharingOrganizationName string `json:"delta_sharing_organization_name,omitempty"`
@@ -10800,6 +11971,14 @@ type UpdateAccountsMetastore struct {
 	DeltaSharingRecipientTokenLifetimeInSeconds int64 `json:"delta_sharing_recipient_token_lifetime_in_seconds,omitempty"`
 	// The scope of Delta Sharing enabled for the metastore.
 	DeltaSharingScope DeltaSharingScopeEnum `json:"delta_sharing_scope,omitempty"`
+	// The default SecureConnect setting applied to new Delta Sharing
+	// recipients, except clean room recipients, created on the metastore.
+	// Changing it does not affect existing recipients. Unset behaves as
+	// `PER_RECIPIENT_ENABLEMENT`. Returned unset for accounts where this
+	// setting is not supported. On those accounts, requests that set
+	// `NEW_RECIPIENTS_ENABLED` can be rejected; otherwise the setting is
+	// ignored.
+	DeltaSharingSecureConnectEnablement DeltaSharingSecureConnectEnablementEnum `json:"delta_sharing_secure_connect_enablement,omitempty"`
 	// Whether to allow non-DBR clients to directly access entities under the
 	// metastore.
 	ExternalAccessEnabled bool `json:"external_access_enabled,omitempty"`
@@ -10822,6 +12001,11 @@ func (s UpdateAccountsMetastore) MarshalJSON() ([]byte, error) {
 	return marshal.Marshal(s)
 }
 
+// A storage credential represents an authentication and authorization mechanism
+// for accessing data stored on your cloud tenant. It holds exactly one cloud
+// credential, for example an AWS IAM role, an Azure managed identity or service
+// principal, or a GCP service account. Only the field for the selected
+// credential type is set in requests and responses.
 type UpdateAccountsStorageCredential struct {
 	// The AWS IAM role configuration.
 	AwsIamRole *AwsIamRoleRequest `json:"aws_iam_role,omitempty"`
@@ -10858,15 +12042,27 @@ func (s UpdateAccountsStorageCredential) MarshalJSON() ([]byte, error) {
 type UpdateCatalog struct {
 	// User-provided free-form text description.
 	Comment string `json:"comment,omitempty"`
-	// Custom maximum retention period in hours for the catalog
+	// Dropped objects in the catalog remain recoverable for this number of
+	// hours before they are permanently purged. The value applies to standard
+	// catalogs only, must be 0 or within the range allowed for the metastore,
+	// and is inherited by schemas and tables that do not set their own value.
 	CustomMaxRetentionHours int64 `json:"custom_max_retention_hours,omitempty"`
-	// Whether predictive optimization should be enabled for this object and
-	// objects under it.
+	// Whether predictive optimization is enabled for this catalog and the
+	// objects under it. Valid values are ENABLE, DISABLE, and INHERIT, where
+	// INHERIT applies the account-level setting. Standard catalogs start as
+	// INHERIT and other catalog types as DISABLE. It cannot be set when
+	// creating a catalog; use the update method instead.
 	EnablePredictiveOptimization EnablePredictiveOptimization `json:"enable_predictive_optimization,omitempty"`
-	// Whether the current securable is accessible from all workspaces or a
-	// specific set of workspaces.
+	// Whether the catalog is accessible from all workspaces attached to the
+	// metastore (OPEN) or only from the workspaces bound to it (ISOLATED). It
+	// cannot be set when creating a catalog; change it with the update method
+	// and manage the bound workspaces with the workspace bindings API. See
+	// [Workspace-catalog binding].
+	//
+	// [Workspace-catalog binding]: https://docs.databricks.com/aws/en/catalogs/binding
 	IsolationMode CatalogIsolationMode `json:"isolation_mode,omitempty"`
-	// Control CMK encryption for managed catalog data
+	// Customer-managed key (CMK) settings control the encryption at rest of the
+	// catalog's managed data.
 	ManagedEncryptionSettings *EncryptionSettings `json:"managed_encryption_settings,omitempty"`
 	// The name of the catalog.
 	Name string `json:"-" url:"-"`
@@ -10891,7 +12087,7 @@ func (s UpdateCatalog) MarshalJSON() ([]byte, error) {
 }
 
 type UpdateCatalogWorkspaceBindingsResponse struct {
-	// A list of workspace IDs
+	// The IDs of the workspaces that are bound to the catalog.
 	Workspaces []int64 `json:"workspaces,omitempty"`
 }
 
@@ -10900,8 +12096,8 @@ func (s *UpdateCatalogWorkspaceBindingsResponse) UnmarshalJSON(b []byte) error {
 }
 
 type UpdateConnection struct {
-	// [Create,Update:OPT] Connection environment settings as
-	// EnvironmentSettings object.
+	// Environment settings for the connection, such as the Java libraries that
+	// it needs and the environment version.
 	EnvironmentSettings *EnvironmentSettings `json:"environment_settings,omitempty"`
 	// Name of the connection.
 	Name string `json:"-" url:"-"`
@@ -10909,7 +12105,8 @@ type UpdateConnection struct {
 	NewName string `json:"new_name,omitempty"`
 	// A map of key-value properties attached to the securable.
 	Options map[string]string `json:"options"`
-	// Username of current owner of the connection.
+	// Username of the current owner of the connection. The creator becomes the
+	// owner at creation, and ownership can be transferred on update.
 	Owner string `json:"owner,omitempty"`
 	// A map of option names to UC Secret references. Keys are connection option
 	// names (same as in OptionsKVPairs) and values are UC Secret fully
@@ -10972,7 +12169,9 @@ func (s UpdateCredentialRequest) MarshalJSON() ([]byte, error) {
 type UpdateEntityTagAssignmentRequest struct {
 	// The fully qualified name of the entity to which the tag is assigned
 	EntityName string `json:"-" url:"-"`
-	// The type of the entity to which the tag is assigned.
+	// The type of the entity to which the tag is assigned. Canonical values are
+	// plural, kebab-case strings, e.g. "catalogs", "schemas", "tables",
+	// "volumes", "model-versions", "model-services", "mcp-services".
 	EntityType string `json:"-" url:"-"`
 
 	TagAssignment EntityTagAssignment `json:"tag_assignment"`
@@ -10998,17 +12197,10 @@ func (s *UpdateEntityTagAssignmentRequest) UnmarshalJSON(b []byte) error {
 
 type UpdateExternalLineageRelationshipRequest struct {
 	ExternalLineageRelationship UpdateRequestExternalLineage `json:"external_lineage_relationship"`
-	// The field mask must be a single string, with multiple fields separated by
-	// commas (no spaces). The field path is relative to the resource object,
-	// using a dot (`.`) to navigate sub-fields (e.g., `author.given_name`).
-	// Specification of elements in sequence or map fields is not allowed, as
-	// only the entire collection field can be specified. Field names must
-	// exactly match the resource field names.
-	//
-	// A field mask of `*` indicates full replacement. It’s recommended to
-	// always explicitly list the fields being updated and avoid using `*`
-	// wildcards, as it can lead to unintended results if the API changes in the
-	// future.
+	// The fields of the relationship to update. The field mask must be a single
+	// string, with multiple fields separated by commas (no spaces), for example
+	// `columns,properties`. The `source` and `target` identify the relationship
+	// and cannot be changed.
 	UpdateMask string `json:"-" url:"update_mask"`
 }
 
@@ -11029,24 +12221,27 @@ type UpdateExternalLocation struct {
 	// whether the user explicitly set `enable_file_events`. Use this field
 	// instead of `file_event_queue` for reading the actual queue state.
 	EffectiveFileEventQueue *FileEventQueue `json:"effective_file_event_queue,omitempty"`
-	// Whether to enable file events on this external location. Default to
+	// Whether to enable file events on this external location. Defaults to
 	// `true`. Set to `false` to disable file events. The actual applied value
 	// may differ due to server-side defaults; check
 	// `effective_enable_file_events` for the effective state.
 	EnableFileEvents bool `json:"enable_file_events,omitempty"`
-
+	// Encryption options that apply to clients connecting to cloud storage.
 	EncryptionDetails *EncryptionDetails `json:"encryption_details,omitempty"`
 	// Indicates whether fallback mode is enabled for this external location.
 	// When fallback mode is enabled, the access to the location falls back to
 	// cluster credentials if UC credentials are not sufficient.
 	Fallback bool `json:"fallback,omitempty"`
-	// File event queue settings. If `enable_file_events` is not `false`, must
-	// be defined and have exactly one of the documented properties.
+	// File event queue settings. When `enable_file_events` is `true`, exactly
+	// one of the queue options must be set. Must be omitted when
+	// `enable_file_events` is `false`.
 	FileEventQueue *FileEventQueue `json:"file_event_queue,omitempty"`
 	// Force update even if changing url invalidates dependent external tables
 	// or mounts.
 	Force bool `json:"force,omitempty"`
-
+	// Whether the current securable is accessible from all workspaces or a
+	// specific set of workspaces. Cannot be set when creating an external
+	// location.
 	IsolationMode IsolationMode `json:"isolation_mode,omitempty"`
 	// Name of the external location.
 	Name string `json:"-" url:"-"`
@@ -11059,7 +12254,8 @@ type UpdateExternalLocation struct {
 	// Skips validation of the storage credential associated with the external
 	// location.
 	SkipValidation bool `json:"skip_validation,omitempty"`
-	// Path URL of the external location.
+	// URL of the cloud storage path that the external location points to,
+	// including the scheme (for example `s3://`, `abfss://`, or `gs://`).
 	Url string `json:"url,omitempty"`
 
 	ForceSendFields []string `json:"-" url:"-"`
@@ -11075,19 +12271,16 @@ func (s UpdateExternalLocation) MarshalJSON() ([]byte, error) {
 
 type UpdateExternalMetadataRequest struct {
 	ExternalMetadata ExternalMetadata `json:"external_metadata"`
-	// Name of the external metadata object.
-	Name string `json:"-" url:"-"`
-	// The field mask must be a single string, with multiple fields separated by
-	// commas (no spaces). The field path is relative to the resource object,
-	// using a dot (`.`) to navigate sub-fields (e.g., `author.given_name`).
-	// Specification of elements in sequence or map fields is not allowed, as
-	// only the entire collection field can be specified. Field names must
-	// exactly match the resource field names.
+	// Name of the external metadata object. The name is unique within the
+	// metastore, must follow the [Unity Catalog naming requirements], and is
+	// stored in lowercase. It cannot be changed after creation, and external
+	// lineage relationships refer to the object by this name.
 	//
-	// A field mask of `*` indicates full replacement. It’s recommended to
-	// always explicitly list the fields being updated and avoid using `*`
-	// wildcards, as it can lead to unintended results if the API changes in the
-	// future.
+	// [Unity Catalog naming requirements]: https://docs.databricks.com/aws/en/data-governance/unity-catalog/requirements#naming-requirements
+	Name string `json:"-" url:"-"`
+	// Comma-separated list of the fields to update, for example
+	// `description,properties`. Only the listed fields change. The other fields
+	// keep their current values. The mask must not be empty.
 	UpdateMask string `json:"-" url:"update_mask"`
 }
 
@@ -11097,7 +12290,7 @@ func (s *UpdateExternalMetadataRequest) UnmarshalJSON(b []byte) error {
 
 type UpdateFunction struct {
 	// The fully-qualified name of the function (of the form
-	// __catalog_name__.__schema_name__.__function__name__).
+	// __catalog_name__.__schema_name__.__function_name__).
 	Name string `json:"-" url:"-"`
 	// Username of current owner of the function.
 	Owner string `json:"owner,omitempty"`
@@ -11125,8 +12318,9 @@ type UpdateMcpServiceRequest struct {
 	McpService McpService `json:"mcp_service"`
 	// Resource name of the MCP service. Format:
 	// `mcp-services/{catalog}.{schema}.{mcp_service}`. Each `{...}` component
-	// is capped at 255 characters individually. Server-derived on Create from
-	// `parent` + `mcp_service_id`; required and immutable on Update/Get/Delete.
+	// is capped at 255 characters individually. The server derives the name on
+	// Create from `parent` and `mcp_service_id`; it is required and immutable
+	// on Update, Get, and Delete.
 	Name string `json:"-" url:"-"`
 	// Fields to update. Use `config` to replace the entire configuration. The
 	// replacement must include every required field; any optional field you
@@ -11147,6 +12341,14 @@ func (s UpdateMcpServiceRequest) MarshalJSON() ([]byte, error) {
 }
 
 type UpdateMetastore struct {
+	// Whether clean room recipients on the metastore use SecureConnect. Applies
+	// to existing and new clean rooms. A clean room recipient set to `ENABLED`
+	// uses SecureConnect regardless of this setting, but setting it to
+	// `DISABLED` does not opt it out. Share-level settings can override it.
+	// Unset behaves as `DISABLED`. Returned unset for accounts where this
+	// setting is not supported. On those accounts, requests that set `ENABLED`
+	// can be rejected; otherwise the setting is ignored.
+	CleanRoomSecureConnectEnablement CleanRoomSecureConnectEnablementEnum `json:"clean_room_secure_connect_enablement,omitempty"`
 	// The organization name of a Delta Sharing entity, to be used in
 	// Databricks-to-Databricks Delta Sharing as the official name.
 	DeltaSharingOrganizationName string `json:"delta_sharing_organization_name,omitempty"`
@@ -11154,6 +12356,14 @@ type UpdateMetastore struct {
 	DeltaSharingRecipientTokenLifetimeInSeconds int64 `json:"delta_sharing_recipient_token_lifetime_in_seconds,omitempty"`
 	// The scope of Delta Sharing enabled for the metastore.
 	DeltaSharingScope DeltaSharingScopeEnum `json:"delta_sharing_scope,omitempty"`
+	// The default SecureConnect setting applied to new Delta Sharing
+	// recipients, except clean room recipients, created on the metastore.
+	// Changing it does not affect existing recipients. Unset behaves as
+	// `PER_RECIPIENT_ENABLEMENT`. Returned unset for accounts where this
+	// setting is not supported. On those accounts, requests that set
+	// `NEW_RECIPIENTS_ENABLED` can be rejected; otherwise the setting is
+	// ignored.
+	DeltaSharingSecureConnectEnablement DeltaSharingSecureConnectEnablementEnum `json:"delta_sharing_secure_connect_enablement,omitempty"`
 	// Whether to allow non-DBR clients to directly access entities under the
 	// metastore.
 	ExternalAccessEnabled bool `json:"external_access_enabled,omitempty"`
@@ -11185,9 +12395,9 @@ type UpdateMetastoreAssignment struct {
 	// deprecated. Please use "Default Namespace API" to configure the default
 	// catalog for a Databricks workspace.
 	DefaultCatalogName string `json:"default_catalog_name,omitempty"`
-	// The unique ID of the metastore.
+	// The unique ID of the metastore. Omit it to keep the current metastore.
 	MetastoreId string `json:"metastore_id,omitempty"`
-	// A workspace ID.
+	// The ID of the workspace whose metastore assignment is being updated.
 	WorkspaceId int64 `json:"-" url:"-"`
 
 	ForceSendFields []string `json:"-" url:"-"`
@@ -11214,26 +12424,32 @@ type UpdateModelProviderServiceRequest struct {
 	ModelProviderService ModelProviderService `json:"model_provider_service"`
 	// Resource name of the provider service. Format:
 	// `model-provider-services/{catalog}.{schema}.{model_provider_service}`.
-	// Each `{...}` component is capped at 255 characters individually.
-	// Server-derived on Create from `parent` + `model_provider_service_id`;
-	// required and immutable on Update/Get/Delete.
+	// Each `{...}` component is capped at 255 characters individually. The
+	// server derives the name on Create from `parent` and
+	// `model_provider_service_id`; it is required and immutable on Update, Get,
+	// and Delete.
 	Name string `json:"-" url:"-"`
-	// Fields to update. Use `config` to replace the entire configuration. The
-	// replacement must include every required field; any optional field you
-	// omit is cleared. To preserve sibling fields, use one or more granular
-	// paths: `comment`; `config.provider` to replace the active
-	// provider-specific value (for example, `config.openai`; the mask path
-	// remains `config.provider`); `config.allow_all_targets`, `config.targets`,
-	// `config.forward_headers`, `config.forward_query_parameters`,
-	// `config.forward_unmanaged_paths`, `config.rate_limits`,
-	// `config.pricing.default_discount_basis_points`, or
+	// Fields to update. Use `config` to replace the configuration's supported
+	// fields. The replacement must include every required field. Omitted
+	// optional fields in the published schema are cleared, except for the
+	// authentication binding behavior described below. To preserve sibling
+	// fields, use granular paths: `comment`; `config.provider` to replace the
+	// active provider-specific value (for example, `config.openai`; the mask
+	// path remains `config.provider`); `config.allow_all_targets`,
+	// `config.targets`, `config.forward_headers`,
+	// `config.forward_query_parameters`, `config.forward_unmanaged_paths`,
+	// `config.rate_limits`, `config.pricing.default_discount_basis_points`, or
 	// `config.inference_table`. For a pricing update, an explicitly empty
 	// `pricing` object clears the discount but retains the object; omitting
 	// `pricing` clears it. `config.pricing` is not a supported mask path. The
 	// provider type is immutable. A `config` or `config.provider` replacement
 	// that carries no authentication material preserves the existing
 	// authentication binding; input-only plaintext does not need to be read
-	// back and re-sent.
+	// back and re-sent for metadata-only updates. When destination credential
+	// re-entry enforcement is enabled, changing the destination while retaining
+	// an owned bearer Connection requires explicitly re-entering the credential
+	// in the provider configuration. Re-entering the same credential is
+	// allowed.
 	UpdateMask fieldmask.FieldMask `json:"-" url:"update_mask"`
 
 	ForceSendFields []string `json:"-" url:"-"`
@@ -11259,17 +12475,17 @@ type UpdateModelServiceRequest struct {
 	ModelService ModelService `json:"model_service"`
 	// Resource name of the model service. Format:
 	// `model-services/{catalog}.{schema}.{model_service}`. Each `{...}`
-	// component is capped at 255 characters individually. Server-derived on
-	// Create from `parent` + `model_service_id`; required and immutable on
-	// Update/Get/Delete.
+	// component is capped at 255 characters individually. The server derives
+	// the name on Create from `parent` and `model_service_id`; it is required
+	// and immutable on Update, Get, and Delete.
 	Name string `json:"-" url:"-"`
-	// Fields to update. Use `config` to replace the entire configuration. The
-	// replacement must include every required field; any optional field you
-	// omit is cleared. To preserve sibling fields, use one or more granular
-	// paths: `comment`, `config.routing.destinations`,
-	// `config.routing.fallback.destinations`, `config.rate_limits`, or
-	// `config.inference_table`. Intermediate paths such as `config.routing` and
-	// `config.routing.fallback` are not supported.
+	// Fields to update. Use `config` to replace the configuration's supported
+	// fields. The replacement must include every required field. Omitted
+	// optional fields in the published schema are cleared. To preserve sibling
+	// fields, use one or more granular paths: `comment`,
+	// `config.routing.destinations`, `config.routing.fallback.destinations`,
+	// `config.rate_limits`, or `config.inference_table`. Intermediate paths
+	// such as `config.routing` and `config.routing.fallback` are not supported.
 	UpdateMask fieldmask.FieldMask `json:"-" url:"update_mask"`
 
 	ForceSendFields []string `json:"-" url:"-"`
@@ -11290,11 +12506,12 @@ type UpdateModelVersionRequest struct {
 	CatalogName string `json:"catalog_name,omitempty"`
 	// The comment attached to the model version
 	Comment string `json:"comment,omitempty"`
-
+	// Time at which the model version was created, in epoch milliseconds.
 	CreatedAt int64 `json:"created_at,omitempty"`
 	// The identifier of the user who created the model version
 	CreatedBy string `json:"created_by,omitempty"`
-	// The three-level (fully qualified) name of the model version
+	// The three-level (fully qualified) name of the parent registered model, in
+	// the form `catalog_name.schema_name.model_name`.
 	FullName string `json:"-" url:"-"`
 	// The unique identifier of the model version
 	Id string `json:"id,omitempty"`
@@ -11325,7 +12542,7 @@ type UpdateModelVersionRequest struct {
 	// The storage location on the cloud under which model version data files
 	// are stored
 	StorageLocation string `json:"storage_location,omitempty"`
-
+	// Time at which the model version was last updated, in epoch milliseconds.
 	UpdatedAt int64 `json:"updated_at,omitempty"`
 	// The identifier of the user who updated the model version last time
 	UpdatedBy string `json:"updated_by,omitempty"`
@@ -11396,12 +12613,16 @@ func (s UpdateMonitor) MarshalJSON() ([]byte, error) {
 type UpdatePermissions struct {
 	// Array of permissions change objects.
 	Changes []PermissionsChange `json:"changes,omitempty"`
-	// Full name of securable.
+	// Full name of the securable. Tables, views, volumes and functions use the
+	// three-level name `catalog.schema.object`; a metastore uses its metastore
+	// ID.
 	FullName string `json:"-" url:"-"`
-	// Optional, default false. Specifies whether all the permissions should be
-	// returned in the response.
+	// Whether to omit the privilege assignments from the response. When false,
+	// the response lists all direct privilege assignments on the securable
+	// after the update.
 	OmitPermissionsInResponse bool `json:"omit_permissions_in_response,omitempty"`
-	// Type of securable.
+	// Type of the securable, such as `catalog`, `schema`, `table` or `volume`.
+	// The value is case-insensitive.
 	SecurableType string `json:"-" url:"-"`
 
 	ForceSendFields []string `json:"-" url:"-"`
@@ -11433,13 +12654,15 @@ type UpdatePolicyRequest struct {
 	// Required. The type of the securable to update the policy for.
 	OnSecurableType string `json:"-" url:"-"`
 	// Optional fields to update. This is the request body for updating a
-	// policy. Use `update_mask` field to specify which fields in the request is
-	// to be updated. - If `update_mask` is empty or "*", all specified fields
-	// will be updated. - If `update_mask` is specified, only the fields
-	// specified in the `update_mask` will be updated. If a field is specified
-	// in `update_mask` and not set in the request, the field will be cleared.
-	// Users can use the update mask to explicitly unset optional fields such as
-	// `exception_principals` and `when_condition`.
+	// policy. Use the `update_mask` field to specify which fields in the
+	// request are updated. - If `update_mask` is unset, only the fields set in
+	// the request are updated. - If `update_mask` is empty, none of the request
+	// is applied. - If `update_mask` is "*", the request must set
+	// `for_securable_type`, `policy_type` and `to_principals`. Fields the
+	// request leaves out keep their stored values. - If `update_mask` lists
+	// fields, only those fields are updated. A listed `comment`,
+	// `except_principals`, `when_condition` or `match_columns` that the request
+	// leaves out is cleared.
 	PolicyInfo PolicyInfo `json:"policy_info"`
 	// Optional. The update mask field for specifying user intentions on which
 	// fields to update in the request.
@@ -11504,12 +12727,21 @@ func (s UpdateRegisteredModelRequest) MarshalJSON() ([]byte, error) {
 	return marshal.Marshal(s)
 }
 
+// A lineage relationship between a source object and a target object, where at
+// least one of the two is an external metadata object. The other object can be
+// a Unity Catalog table, a cloud storage path, a model version, or another
+// external metadata object. A relationship is identified by its source and
+// target; optional column mappings and key-value properties describe the data
+// flow between them.
 type UpdateRequestExternalLineage struct {
-	// List of column relationships between source and target objects.
+	// List of column relationships between source and target objects. The
+	// combined size of all source and target column names is limited.
 	Columns []ColumnRelationship `json:"columns,omitempty"`
 	// Unique identifier of the external lineage relationship.
 	Id string `json:"id,omitempty"`
 	// Key-value properties associated with the external lineage relationship.
+	// The combined length of all keys and values must not exceed 5000
+	// characters.
 	Properties map[string]string `json:"properties,omitempty"`
 	// Source object of the external lineage relationship.
 	Source ExternalLineageObject `json:"source"`
@@ -11530,19 +12762,43 @@ func (s UpdateRequestExternalLineage) MarshalJSON() ([]byte, error) {
 type UpdateSchema struct {
 	// User-provided free-form text description.
 	Comment string `json:"comment,omitempty"`
-	// Custom maximum retention period in hours for the schema.
+	// Dropped objects in the schema remain recoverable for this number of hours
+	// before they are permanently purged. The value must be 0 or within the
+	// range allowed for the metastore. Schemas that do not set their own value
+	// inherit the parent catalog's value.
 	CustomMaxRetentionHours int64 `json:"custom_max_retention_hours,omitempty"`
-	// Whether predictive optimization should be enabled for this object and
-	// objects under it.
+	// Whether predictive optimization is enabled for this schema and the
+	// objects under it. Valid values are ENABLE, DISABLE, and INHERIT, where
+	// INHERIT applies the parent catalog's setting. New schemas start as
+	// INHERIT. It cannot be set when creating a schema; use the update method
+	// instead.
 	EnablePredictiveOptimization EnablePredictiveOptimization `json:"enable_predictive_optimization,omitempty"`
-	// Full name of the schema.
+	// Full name of the schema, in the form catalog_name.schema_name.
 	FullName string `json:"-" url:"-"`
 	// New name for the schema.
 	NewName string `json:"new_name,omitempty"`
-	// Username of current owner of schema.
+	// The user or group that owns the schema. The creator becomes the owner,
+	// and the owner can be changed only through the update method.
 	Owner string `json:"owner,omitempty"`
 	// A map of key-value properties attached to the securable.
 	Properties map[string]string `json:"properties,omitempty"`
+	// Secret storage for a schema directly under a catalog. Create returns the
+	// resolved storage, defaulting to managed when omitted. Nested schemas
+	// reject this setting and omit it on Create. A full GetSchema returns the
+	// external binding or a recorded explicit MANAGED selection. It omits an
+	// implicit managed default.
+	//
+	// On update, omitting this field preserves the binding. An empty object or
+	// STORAGE_TYPE_UNSPECIFIED without a connection name resets storage to the
+	// managed default. To request managed storage explicitly, set storage_type
+	// to STORAGE_TYPE_MANAGED. Switching from managed to external checks that
+	// the schema's secret store is empty. After switching between external
+	// connections, earlier imports can remain visible until reconciliation.
+	// Switching to managed hides imported Unity Catalog entries. Reads can
+	// remove those entries, and remaining entries can prevent switching back.
+	// Reimport creates new entries with new IDs, so direct grants must be
+	// reapplied. Values remain in the external secret manager.
+	SecretStorage *SchemaInfoSchemaSecretStorage `json:"secret_storage,omitempty"`
 
 	ForceSendFields []string `json:"-" url:"-"`
 }
@@ -11564,10 +12820,10 @@ type UpdateSecretRequest struct {
 	Secret Secret `json:"secret"`
 	// The field mask specifying which fields of the secret to update. - If
 	// **update_mask** is **"*"**, all fields specified in **secret** are
-	// updated. - If **update_mask** specifies one or more fields, only those
-	// fields are updated. Each specified field must be set in **secret**.
-	// Supported fields: **value**, **comment**, **owner**, **expire_time**. To
-	// change the secret name, delete and recreate the secret.
+	// updated. - To update individual fields, list them in **update_mask** and
+	// supply their values in **secret**. Supported fields: **value**,
+	// **comment**, **owner**, **expire_time**. To change the secret name,
+	// delete and recreate the secret.
 	UpdateMask fieldmask.FieldMask `json:"-" url:"update_mask"`
 }
 
@@ -11582,16 +12838,16 @@ type UpdateSkillRequest struct {
 	// returned by the API when setting the `etag` query parameter.
 	Etag string `json:"-" url:"etag,omitempty"`
 	// Resource name of the skill. Format: `skills/{catalog}.{schema}.{skill}`.
-	// Each `{...}` component is capped at 255 characters individually.
-	// Server-derived on Create from `parent` + `skill_id`; required and
-	// immutable on Update/Get/Delete.
+	// Each `{...}` component is capped at 255 characters individually. The
+	// server derives the name on Create from `parent` and `skill_id`; it is
+	// required and immutable on Update, Get, and Delete.
 	Name string `json:"-" url:"-"`
 	// The skill with the updated field values. `name` identifies the resource
 	// (`skills/{catalog}.{schema}.{skill}`); only fields listed in
 	// `update_mask` are applied.
 	Skill Skill `json:"skill"`
-	// Fields to update; validated against `skill`. REQUIRED, matching the
-	// sibling Update RPCs. `comment` is the only mutable field.
+	// Comma-separated list of `skill` fields to update. `comment` is the only
+	// field that can be updated.
 	UpdateMask fieldmask.FieldMask `json:"-" url:"update_mask"`
 
 	ForceSendFields []string `json:"-" url:"-"`
@@ -11651,7 +12907,8 @@ func (s UpdateStorageCredential) MarshalJSON() ([]byte, error) {
 type UpdateTableRequest struct {
 	// Full name of the table.
 	FullName string `json:"-" url:"-"`
-	// Username of current owner of table.
+	// The user or group that owns the table. The principal that creates the
+	// table becomes its owner.
 	Owner string `json:"owner,omitempty"`
 
 	ForceSendFields []string `json:"-" url:"-"`
@@ -11670,9 +12927,10 @@ type UpdateVolumeRequestContent struct {
 	Comment string `json:"comment,omitempty"`
 	// The three-level (fully qualified) name of the volume
 	Name string `json:"-" url:"-"`
-	// New name for the volume.
+	// The new name for the volume. Set it to rename the volume.
 	NewName string `json:"new_name,omitempty"`
-	// The identifier of the user who owns the volume
+	// The user or group that owns the volume. The user who creates a volume
+	// becomes its owner; the owner can be changed afterwards with an update.
 	Owner string `json:"owner,omitempty"`
 
 	ForceSendFields []string `json:"-" url:"-"`
@@ -11687,11 +12945,11 @@ func (s UpdateVolumeRequestContent) MarshalJSON() ([]byte, error) {
 }
 
 type UpdateWorkspaceBindings struct {
-	// A list of workspace IDs.
+	// The IDs of the workspaces to bind to the catalog.
 	AssignWorkspaces []int64 `json:"assign_workspaces,omitempty"`
 	// The name of the catalog.
 	Name string `json:"-" url:"-"`
-	// A list of workspace IDs.
+	// The IDs of the workspaces to unbind from the catalog.
 	UnassignWorkspaces []int64 `json:"unassign_workspaces,omitempty"`
 }
 
@@ -11728,14 +12986,58 @@ func (s *UpdateWorkspaceBindingsResponse) UnmarshalJSON(b []byte) error {
 	return marshal.Unmarshal(b, s)
 }
 
-type ValidateCredentialRequest struct {
-	AwsIamRole *AwsIamRole `json:"aws_iam_role,omitempty"`
+// Access request URLs shared by every workspace in a metastore.
+type UrlConfiguration struct {
+	// The URL template for access requests on catalogs and the securables
+	// inside them, such as schemas, tables, volumes, functions, and registered
+	// models. Placeholders are replaced with percent-encoded values from the
+	// requested securable: `{catalog}` with the catalog name (`main`),
+	// `{catalog.schema}` with the catalog and schema names (`main.sales`),
+	// `{catalog.schema.object}` with the full name (`main.sales.orders`),
+	// `{securable_type}` with the securable type (`TABLE`), and
+	// `{securable_id}` with the securable ID. Name placeholders leave out
+	// levels the securable does not have, so `{catalog.schema.object}` is
+	// `main.sales` for a schema. When the deepest name placeholder stops above
+	// the requested securable, such as `{catalog.schema}` for a table,
+	// `{securable_type}` and `{securable_id}` describe that parent. If the
+	// filled-in URL is longer than 4,096 characters, the **redirect_url** is
+	// used instead.
+	//
+	// Must start with `http://` or `https://`, contain only printable ASCII
+	// characters without spaces or backslashes, and be at most 2,048
+	// characters. Braces are only allowed around a placeholder.
+	DynamicUrl string `json:"dynamic_url,omitempty"`
+	// The URL for access requests on the metastore and on securables outside
+	// catalogs, such as external locations, connections, and credentials. Also
+	// used for catalogs and the securables inside them when **dynamic_url** is
+	// not set or cannot produce a valid URL. Must start with `http://` or
+	// `https://`, contain only printable ASCII characters without spaces or
+	// backslashes, and be at most 2,048 characters.
+	RedirectUrl string `json:"redirect_url,omitempty"`
+	// The version of the placeholder syntax used in **dynamic_url**. The only
+	// supported version is `1`.
+	SyntaxVersion int `json:"syntax_version,omitempty"`
 
+	ForceSendFields []string `json:"-" url:"-"`
+}
+
+func (s *UrlConfiguration) UnmarshalJSON(b []byte) error {
+	return marshal.Unmarshal(b, s)
+}
+
+func (s UrlConfiguration) MarshalJSON() ([]byte, error) {
+	return marshal.Marshal(s)
+}
+
+type ValidateCredentialRequest struct {
+	// Deprecated: create a credential and pass its credential_name instead.
+	AwsIamRole *AwsIamRole `json:"aws_iam_role,omitempty"`
+	// Deprecated: create a credential and pass its credential_name instead.
 	AzureManagedIdentity *AzureManagedIdentity `json:"azure_managed_identity,omitempty"`
 	// Required. The name of an existing credential or long-lived cloud
 	// credential to validate.
 	CredentialName string `json:"credential_name,omitempty"`
-
+	// Deprecated: create a credential and pass its credential_name instead.
 	DatabricksGcpServiceAccount *DatabricksGcpServiceAccount `json:"databricks_gcp_service_account,omitempty"`
 	// The name of an existing external location to validate. Only applicable
 	// for storage credentials (purpose is **STORAGE**.)
@@ -11821,15 +13123,23 @@ func (f *ValidateCredentialResult) Type() string {
 }
 
 type ValidateStorageCredential struct {
-	// The AWS IAM role configuration.
+	// Deprecated: create a storage credential and pass its
+	// storage_credential_name instead. The AWS IAM role configuration.
 	AwsIamRole *AwsIamRoleRequest `json:"aws_iam_role,omitempty"`
-	// The Azure managed identity configuration.
+	// Deprecated: create a storage credential and pass its
+	// storage_credential_name instead. The Azure managed identity
+	// configuration.
 	AzureManagedIdentity *AzureManagedIdentityRequest `json:"azure_managed_identity,omitempty"`
-	// The Azure service principal configuration.
+	// Deprecated: create a storage credential and pass its
+	// storage_credential_name instead. The Azure service principal
+	// configuration.
 	AzureServicePrincipal *AzureServicePrincipal `json:"azure_service_principal,omitempty"`
-	// The Cloudflare API token configuration.
+	// Deprecated: create a storage credential and pass its
+	// storage_credential_name instead. The Cloudflare API token configuration.
 	CloudflareApiToken *CloudflareApiToken `json:"cloudflare_api_token,omitempty"`
-	// The Databricks created GCP service account configuration.
+	// Deprecated: create a storage credential and pass its
+	// storage_credential_name instead. The Databricks created GCP service
+	// account configuration.
 	DatabricksGcpServiceAccount *DatabricksGcpServiceAccountRequest `json:"databricks_gcp_service_account,omitempty"`
 	// The name of an existing external location to validate.
 	ExternalLocationName string `json:"external_location_name,omitempty"`
@@ -11978,7 +13288,8 @@ func (f *ValidationResultResult) Type() string {
 }
 
 type VolumeInfo struct {
-	// The AWS access point to use when accesing s3 for this external location.
+	// The AWS access point to use when accessing S3 for the storage location of
+	// this volume.
 	AccessPoint string `json:"access_point,omitempty"`
 	// Indicates whether the principal is limited to retrieving metadata for the
 	// associated object through the BROWSE privilege when include_browse is
@@ -11988,25 +13299,32 @@ type VolumeInfo struct {
 	CatalogName string `json:"catalog_name,omitempty"`
 	// The comment attached to the volume
 	Comment string `json:"comment,omitempty"`
-
+	// Time at which the volume was created, in epoch milliseconds.
 	CreatedAt int64 `json:"created_at,omitempty"`
 	// The identifier of the user who created the volume
 	CreatedBy string `json:"created_by,omitempty"`
 
 	EncryptionDetails *EncryptionDetails `json:"encryption_details,omitempty"`
-	// The three-level (fully qualified) name of the volume
+	// The three-level (fully qualified) name of the volume, in the form
+	// catalog_name.schema_name.name.
 	FullName string `json:"full_name,omitempty"`
 	// The unique identifier of the metastore
 	MetastoreId string `json:"metastore_id,omitempty"`
 	// The name of the volume
 	Name string `json:"name,omitempty"`
-	// The identifier of the user who owns the volume
+	// The user or group that owns the volume. The user who creates a volume
+	// becomes its owner; the owner can be changed afterwards with an update.
 	Owner string `json:"owner,omitempty"`
 	// The name of the schema where the volume is
 	SchemaName string `json:"schema_name,omitempty"`
-	// The storage location on the cloud
+	// The cloud storage URL where the files of the volume are stored. For an
+	// external volume, it must be set on creation to a path within an existing
+	// external location. For a managed volume, it must be omitted on creation;
+	// the volume is placed under the managed storage location of the parent
+	// schema, catalog, or metastore, and the assigned path is returned in this
+	// field.
 	StorageLocation string `json:"storage_location,omitempty"`
-
+	// Time at which the volume was last updated, in epoch milliseconds.
 	UpdatedAt int64 `json:"updated_at,omitempty"`
 	// The identifier of the user who updated the volume last time
 	UpdatedBy string `json:"updated_by,omitempty"`
@@ -12105,10 +13423,14 @@ func (f *VolumeType) Type() string {
 	return "VolumeType"
 }
 
+// A binding between a workspace and a securable. When the isolation mode of the
+// securable is `ISOLATED`, only bound workspaces can access it.
 type WorkspaceBinding struct {
-	// One of READ_WRITE/READ_ONLY. Default is READ_WRITE.
+	// One of READ_WRITE/READ_ONLY. Default is READ_WRITE. Only catalogs support
+	// `BINDING_TYPE_READ_ONLY`; other securable types accept only
+	// `BINDING_TYPE_READ_WRITE`.
 	BindingType WorkspaceBindingBindingType `json:"binding_type,omitempty"`
-	// Required
+	// The ID of the workspace that the binding applies to.
 	WorkspaceId int64 `json:"workspace_id"`
 }
 

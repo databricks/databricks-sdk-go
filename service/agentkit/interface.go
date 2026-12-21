@@ -20,14 +20,13 @@ type AgentKitService interface {
 
 	// Creates a memory entry using exclusive-create semantics. Callers may
 	// choose the entry ID; the service generates one when it is omitted.
-	// Returns `ALREADY_EXISTS` when an entry with the same actor, session, and
-	// path already exists. Omitted `session_id` is its own uniqueness key: two
-	// omitted-session entries with the same actor and path conflict, but an
-	// omitted-session entry does not conflict with a session-scoped entry at
-	// the same actor and path.
+	// Returns `ALREADY_EXISTS` when an entry with the same actor and path
+	// already exists. `session_id` is deprecated and ignored: a created entry
+	// is stored without a session, and an entry is unique by actor and path.
 	CreateMemory(ctx context.Context, request CreateManagedMemoryEntryRequest) (*ManagedMemoryEntry, error)
 
-	// Creates a memory store in the caller's workspace.
+	// Creates a memory store in the caller's workspace. Returns
+	// `ALREADY_EXISTS` when a store with the requested ID already exists.
 	CreateMemoryStore(ctx context.Context, request CreateManagedMemoryStoreRequest) (*ManagedMemoryStore, error)
 
 	// Creates a session within a session store.
@@ -37,11 +36,17 @@ type AgentKitService interface {
 	CreateSessionStore(ctx context.Context, request CreateSessionStoreRequest) (*SessionStore, error)
 
 	// Deletes a memory entry by resource name. Returns `NOT_FOUND` when the
-	// entry does not exist in the caller's workspace.
+	// entry does not exist in the caller's workspace. The entry stops appearing
+	// in Get, List and Search. In a store that records memory history, the
+	// versions written before the delete, including their content, stay
+	// readable through `ListMemoryChanges` and `GetMemoryChange` to anyone who
+	// can read the store, until the store itself is deleted.
 	DeleteMemory(ctx context.Context, request DeleteManagedMemoryEntryRequest) error
 
-	// Deletes a memory store by resource name. Returns `NOT_FOUND` when the
-	// store does not exist in the caller's workspace.
+	// Deletes a memory store by resource name. Deleting a store also deletes
+	// all of its memory entries, and its ID becomes available for reuse.
+	// Returns `NOT_FOUND` when the store does not exist in the caller's
+	// workspace.
 	DeleteMemoryStore(ctx context.Context, request DeleteManagedMemoryStoreRequest) error
 
 	// Deletes a session, its items, and any descendant sessions recursively.
@@ -57,17 +62,21 @@ type AgentKitService interface {
 	// memory store, returning the entries that were written.
 	ExtractMemories(ctx context.Context, request ExtractMemoriesRequest) (*ExtractMemoriesResponse, error)
 
-	// Forks a session into an independent top-level copy.
+	// Forks a session into an independent top-level copy. Copied items receive
+	// new IDs but keep their original `create_time`.
 	ForkSession(ctx context.Context, request ForkSessionRequest) (*ForkSessionResponse, error)
 
-	// Retrieves a memory entry by resource name. `view` controls whether the
-	// response includes memory content. Returns `NOT_FOUND` when the entry does
-	// not exist in the caller's workspace.
+	// Retrieves a memory entry by resource name. Returns `NOT_FOUND` when the
+	// entry does not exist in the caller's workspace.
 	GetMemory(ctx context.Context, request GetManagedMemoryEntryRequest) (*ManagedMemoryEntry, error)
 
 	// Retrieves a memory store by resource name. Returns `NOT_FOUND` when the
 	// store does not exist in the caller's workspace.
 	GetMemoryStore(ctx context.Context, request GetManagedMemoryStoreRequest) (*ManagedMemoryStore, error)
+
+	// Retrieves the current caller's effective memory store permission. Returns
+	// PERMISSION_LEVEL_UNSPECIFIED when the caller has no access.
+	GetMemoryStorePermission(ctx context.Context, request GetMemoryStorePermissionRequest) (*MemoryStorePermission, error)
 
 	// Gets a session by resource name.
 	GetSession(ctx context.Context, request GetSessionRequest) (*Session, error)
@@ -75,17 +84,38 @@ type AgentKitService interface {
 	// Gets a session store by resource name.
 	GetSessionStore(ctx context.Context, request GetSessionStoreRequest) (*SessionStore, error)
 
-	// Lists memory entries for one actor. An exact `path` filters entries
-	// across sessions, ignoring session metadata. Otherwise, `session_id` and
-	// `path_prefix` restrict the actor partition. `view` controls whether each
-	// returned entry includes memory content.
+	// Retrieves the current caller's effective session store permission.
+	// Returns PERMISSION_LEVEL_UNSPECIFIED when the caller has no access.
+	GetSessionStorePermission(ctx context.Context, request GetSessionStorePermissionRequest) (*SessionStorePermission, error)
+
+	// Grants a READ or WRITE permission on a memory store to a principal. Only
+	// the owner or a workspace admin may grant permissions.
+	GrantMemoryStorePermission(ctx context.Context, request GrantMemoryStorePermissionRequest) (*GrantMemoryStorePermissionResponse, error)
+
+	// Grants a READ or WRITE permission on a session store to a principal. Only
+	// the owner or a workspace admin may grant permissions.
+	GrantSessionStorePermission(ctx context.Context, request GrantSessionStorePermissionRequest) (*GrantSessionStorePermissionResponse, error)
+
+	// Lists memory entries for one actor. An exact `path` returns the actor's
+	// entries at that path, ignoring session metadata. Otherwise, `path_prefix`
+	// restricts the actor partition. Where the deprecated `session_id` is
+	// ignored, each returned entry is the newest for its actor and path. `view`
+	// controls whether each returned entry includes memory content.
 	ListMemories(ctx context.Context, request ListManagedMemoryEntriesRequest) (*ListManagedMemoryEntriesResponse, error)
+
+	// Lists explicit memory store grants. Only the owner or a workspace admin
+	// may list permissions.
+	ListMemoryStorePermissions(ctx context.Context, request ListMemoryStorePermissionsRequest) (*ListMemoryStorePermissionsResponse, error)
 
 	// Lists memory stores in the caller's workspace.
 	ListMemoryStores(ctx context.Context, request ListManagedMemoryStoresRequest) (*ListManagedMemoryStoresResponse, error)
 
 	// Lists items in a session.
 	ListSessionItems(ctx context.Context, request ListSessionItemsRequest) (*ListSessionItemsResponse, error)
+
+	// Lists explicit session store grants. Only the owner or a workspace admin
+	// may list permissions.
+	ListSessionStorePermissions(ctx context.Context, request ListSessionStorePermissionsRequest) (*ListSessionStorePermissionsResponse, error)
 
 	// Lists session stores.
 	ListSessionStores(ctx context.Context, request ListSessionStoresRequest) (*ListSessionStoresResponse, error)
@@ -96,9 +126,18 @@ type AgentKitService interface {
 	// Pops the newest item from a session.
 	PopSessionItem(ctx context.Context, request PopSessionItemRequest) (*PopSessionItemResponse, error)
 
+	// Removes a principal's explicit READ and WRITE grants on a memory store.
+	// Only the owner or a workspace admin may revoke permissions. Ownership and
+	// inherited access are unaffected.
+	RevokeMemoryStorePermission(ctx context.Context, request RevokeMemoryStorePermissionRequest) (*RevokeMemoryStorePermissionResponse, error)
+
+	// Removes a principal's explicit READ and WRITE grants on a session store.
+	// Only the owner or a workspace admin may revoke permissions. Ownership and
+	// inherited access are unaffected.
+	RevokeSessionStorePermission(ctx context.Context, request RevokeSessionStorePermissionRequest) (*RevokeSessionStorePermissionResponse, error)
+
 	// Searches memory entries by text query for one actor. Returns matching
-	// entries and scores ranked by relevance; `view` controls whether each
-	// returned entry includes content.
+	// entries and scores ranked by relevance.
 	SearchMemories(ctx context.Context, request SearchManagedMemoryEntriesRequest) (*SearchManagedMemoryEntriesResponse, error)
 
 	// Updates selected mutable fields on a memory entry. Identity fields are

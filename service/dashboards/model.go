@@ -13,16 +13,23 @@ import (
 
 type AuthorizationDetails struct {
 	// Represents downscoped permission rules with specific access rights. This
-	// field is specific to `workspace_rule_set` constraint.
+	// field is specific to the `workspace_rule_set` constraint.
 	GrantRules []AuthorizationDetailsGrantRule `json:"grant_rules,omitempty"`
-	// The acl path of the tree store resource resource.
+	// The legacy ACL path of the workspace object that the rule applies to.
 	ResourceLegacyAclPath string `json:"resource_legacy_acl_path,omitempty"`
 	// The resource name to which the authorization rule applies. This field is
-	// specific to `workspace_rule_set` constraint. Format:
-	// `workspaces/{workspace_id}/dashboards/{dashboard_id}`
+	// specific to the `workspace_rule_set` constraint. Format:
+	// `workspaces/{workspace_id}` for a workspace-level rule,
+	// `workspaces/{workspace_id}/dashboards/{dashboard_id}` or
+	// `workspaces/{workspace_id}/dashboards/{tree_node_id}` for a rule on a
+	// dashboard, or
+	// `workspaces/{workspace_id}/inference-endpoints/{endpoint_id}` for a rule
+	// on a serving endpoint. The dashboard's access check uses the
+	// `{tree_node_id}` form. Pass the entries returned by
+	// `GetPublishedDashboardTokenInfo` rather than building them.
 	ResourceName string `json:"resource_name,omitempty"`
-	// The type of authorization downscoping policy. Ex: `workspace_rule_set`
-	// defines access rules for a specific workspace resource
+	// The type of authorization downscoping policy. A `workspace_rule_set`
+	// policy defines access rules for a specific workspace resource.
 	Type string `json:"type,omitempty"`
 
 	ForceSendFields []string `json:"-" url:"-"`
@@ -37,9 +44,7 @@ func (s AuthorizationDetails) MarshalJSON() ([]byte, error) {
 }
 
 type AuthorizationDetailsGrantRule struct {
-	// Permission sets for dashboard are defined in
-	// iam-common/rbac-common/permission-sets/definitions/TreeStoreBasePermissionSets
-	// Ex: `permissionSets/dashboard.runner`
+	// The permission set that the rule grants on the resource.
 	PermissionSet string `json:"permission_set,omitempty"`
 
 	ForceSendFields []string `json:"-" url:"-"`
@@ -102,10 +107,10 @@ func (s *CreateSubscriptionRequest) UnmarshalJSON(b []byte) error {
 }
 
 type CronSchedule struct {
-	// A cron expression using quartz syntax. EX: `0 0 8 * * ?` represents
-	// everyday at 8am. See [Cron Trigger] for details.
+	// A cron expression in Quartz syntax that defines when the schedule runs.
+	// See the [Quartz cron trigger tutorial] for the syntax.
 	//
-	// [Cron Trigger]: http://www.quartz-scheduler.org/documentation/quartz-2.3.0/tutorials/crontrigger.html
+	// [Quartz cron trigger tutorial]: https://www.quartz-scheduler.org/documentation/quartz-2.3.0/tutorials/crontrigger.html
 	QuartzCronExpression string `json:"quartz_cron_expression"`
 	// A Java timezone id. The schedule will be resolved with respect to this
 	// timezone. See [Java TimeZone] for details.
@@ -123,7 +128,10 @@ type Dashboard struct {
 	CreateTime string `json:"create_time,omitempty"`
 	// UUID identifying the dashboard.
 	DashboardId string `json:"dashboard_id,omitempty"`
-	// The display name of the dashboard.
+	// The display name of the dashboard. It is also the file name of the
+	// dashboard asset in the workspace, so it must be unique within the parent
+	// folder, cannot contain `/`, and cannot end with `.json`, `.lvdash` or
+	// `.yml`. The display name must not exceed 500 characters.
 	DisplayName string `json:"display_name,omitempty"`
 	// The etag for the dashboard. Can be optionally provided on updates to
 	// ensure that the dashboard has not been modified since the last read. This
@@ -132,18 +140,21 @@ type Dashboard struct {
 	// The state of the dashboard resource. Used for tracking trashed status.
 	LifecycleState LifecycleState `json:"lifecycle_state,omitempty"`
 	// The workspace path of the folder containing the dashboard. Includes
-	// leading slash and no trailing slash. This field is excluded in List
-	// Dashboards responses.
+	// leading slash and no trailing slash. The folder must already exist; when
+	// omitted on create, the dashboard is created in the caller's home folder.
+	// This field is excluded in List Dashboards responses.
 	ParentPath string `json:"parent_path,omitempty"`
 	// The workspace path of the dashboard asset, including the file name.
 	// Exported dashboards always have the file extension `.lvdash.json`. This
 	// field is excluded in List Dashboards responses.
 	Path string `json:"path,omitempty"`
-	// The contents of the dashboard in serialized string form. This field is
-	// excluded in List Dashboards responses. Use the [get dashboard API] to
-	// retrieve an example response, which includes the `serialized_dashboard`
-	// field. This field provides the structure of the JSON string that
-	// represents the dashboard's layout and components.
+	// The dashboard definition (datasets, pages and widgets) as a JSON string,
+	// in the same format as a dashboard file exported from the workspace
+	// (`.lvdash.json`). When omitted on create, an empty dashboard is created;
+	// when omitted on update, the existing definition is kept and only the
+	// other fields change. Use the [get dashboard API] on an existing dashboard
+	// to see a complete example. This field is excluded in List Dashboards
+	// responses.
 	//
 	// [get dashboard API]: https://docs.databricks.com/api/workspace/lakeview/get
 	SerializedDashboard string `json:"serialized_dashboard,omitempty"`
@@ -219,12 +230,13 @@ func (s DeleteScheduleRequest) MarshalJSON() ([]byte, error) {
 }
 
 type DeleteSubscriptionRequest struct {
-	// UUID identifying the dashboard which the subscription belongs.
+	// UUID identifying the dashboard to which the subscription belongs.
 	DashboardId string `json:"-" url:"-"`
-	// The etag for the subscription. Can be optionally provided to ensure that
-	// the subscription has not been modified since the last read.
+	// The etag of the subscription, as returned when it was read. If it is
+	// provided and no longer matches, the request fails with ABORTED and the
+	// subscription is not deleted.
 	Etag string `json:"-" url:"etag,omitempty"`
-	// UUID identifying the schedule which the subscription belongs.
+	// UUID identifying the schedule to which the subscription belongs.
 	ScheduleId string `json:"-" url:"-"`
 	// UUID identifying the subscription.
 	SubscriptionId string `json:"-" url:"-"`
@@ -307,9 +319,11 @@ func (f *EvaluationStatusType) Type() string {
 	return "EvaluationStatusType"
 }
 
-// Genie AI Response
+// One part of Genie's response to a message. Exactly one of the attachment
+// fields is set.
 type GenieAttachment struct {
-	// Attachment ID
+	// The ID of the attachment. The attachment query-result, execute-query,
+	// download, and visualization endpoints take this ID.
 	AttachmentId string `json:"attachment_id,omitempty"`
 	// Query Attachment if Genie responds with a SQL query
 	Query *GenieQueryAttachment `json:"query,omitempty"`
@@ -353,15 +367,18 @@ func (s *GenieCancelResponseRequest) UnmarshalJSON(b []byte) error {
 type GenieConversation struct {
 	// Conversation ID
 	ConversationId string `json:"conversation_id"`
-	// Timestamp when the message was created
+	// Time when the conversation was created, in milliseconds since the Unix
+	// epoch.
 	CreatedTimestamp int64 `json:"created_timestamp,omitempty"`
 	// Conversation ID. Legacy identifier, use conversation_id instead
 	Id string `json:"id,omitempty"`
-	// Timestamp when the message was last updated
+	// Time when the conversation was last updated, in milliseconds since the
+	// Unix epoch.
 	LastUpdatedTimestamp int64 `json:"last_updated_timestamp,omitempty"`
 	// Genie space ID
 	SpaceId string `json:"space_id"`
-	// Conversation title
+	// Title of the conversation. Genie sets it to the text of the first
+	// message, truncated to 255 characters.
 	Title string `json:"title"`
 	// ID of the user who created the conversation
 	UserId int `json:"user_id,omitempty"`
@@ -377,16 +394,19 @@ func (s GenieConversation) MarshalJSON() ([]byte, error) {
 	return marshal.Marshal(s)
 }
 
+// A summary of a conversation, as returned when listing the conversations in a
+// space.
 type GenieConversationSummary struct {
 	// Whether this is a classic chat or an agent-mode conversation. Allows
 	// callers to route message retrieval (chat vs. agent endpoint) without an
 	// extra lookup.
 	AgentType GenieConversationType `json:"agent_type,omitempty"`
-
+	// The ID of the conversation.
 	ConversationId string `json:"conversation_id"`
-
+	// Time when the conversation was created, in milliseconds since the Unix
+	// epoch.
 	CreatedTimestamp int64 `json:"created_timestamp,omitempty"`
-
+	// The title of the conversation.
 	Title string `json:"title,omitempty"`
 
 	ForceSendFields []string `json:"-" url:"-"`
@@ -491,19 +511,22 @@ func (s *GenieCreateMessageCommentRequest) UnmarshalJSON(b []byte) error {
 }
 
 type GenieCreateSpaceRequest struct {
-	// Optional description
+	// Description of the space, up to 16384 bytes.
 	Description string `json:"description,omitempty"`
-	// Parent folder path where the space will be registered
+	// Path of the workspace folder in which to create the space.
 	ParentPath string `json:"parent_path,omitempty"`
-	// The contents of the Genie Space in serialized string form. Use the [Get
-	// Genie Space](:method:genie/getspace) API to retrieve an example response,
-	// which includes the `serialized_space` field. This field provides the
-	// structure of the JSON string that represents the space's layout and
-	// components.
+	// Configuration of the new space as a JSON string. The configuration must
+	// include at least one table, metric view, volume, MCP connection, or
+	// sub-agent data source. To copy an existing space, use the value that [Get
+	// Genie Space](:method:genie/getspace) returns when
+	// `include_serialized_space` is true. For the JSON format and its
+	// validation rules, see
+	// https://docs.databricks.com/aws/en/genie-agents/conversation-api.
 	SerializedSpace string `json:"serialized_space"`
-	// Optional title override
+	// Display name of the new space. A default name is assigned when omitted.
 	Title string `json:"title,omitempty"`
-	// Warehouse to associate with the new space
+	// ID of the SQL warehouse that runs the queries Genie generates for the
+	// space, as a 16-character hexadecimal string.
 	WarehouseId string `json:"warehouse_id"`
 
 	ForceSendFields []string `json:"-" url:"-"`
@@ -582,11 +605,15 @@ func (f *GenieEvalAssessment) Type() string {
 }
 
 type GenieEvalResponse struct {
-	// The response content (either text or SQL query).
+	// The content of this entry is the SQL statement when `response_type` is
+	// SQL, or Genie's text answer when it is TEXT.
 	Response string `json:"response,omitempty"`
-	// Type of response
+	// Whether this entry is a SQL statement or a text answer.
 	ResponseType GenieEvalResponseType `json:"response_type,omitempty"`
-	// SQL Statement Execution response.
+	// Result of executing the SQL statement, only set when `response_type` is
+	// SQL. The value has the structure of a [Statement Execution API response].
+	//
+	// [Statement Execution API response]: https://docs.databricks.com/api/statement-execution/v1/get-statement-result
 	SqlExecutionResult *sql.StatementResponse `json:"sql_execution_result,omitempty"`
 
 	ForceSendFields []string `json:"-" url:"-"`
@@ -641,19 +668,26 @@ func (f *GenieEvalResponseType) Type() string {
 // including SQL execution results, actual/expected responses, and assessment
 // scores, use GenieGetEvalResultDetails.
 type GenieEvalResult struct {
-	// Stored snapshot of original benchmark answer text.
+	// Benchmark SQL statement that defines the expected answer, as it was when
+	// the run started.
 	BenchmarkAnswer string `json:"benchmark_answer,omitempty"`
 	// The ID of the benchmark question that was evaluated.
 	BenchmarkQuestionId string `json:"benchmark_question_id"`
-	// User ID who created evaluation result.
+	// ID of the user who started the evaluation run.
 	CreatedByUser int64 `json:"created_by_user,omitempty"`
-	// Stored snapshot of original benchmark question text.
+	// Text of the benchmark question as it was when the run started. Later
+	// edits to the question do not change it.
 	Question string `json:"question,omitempty"`
 	// Unique identifier for this evaluation result.
 	ResultId string `json:"result_id"`
 	// The ID of the space the evaluation result belongs to.
 	SpaceId string `json:"space_id"`
-	// Current status of this evaluation result.
+	// Current status of this result. NOT_STARTED and RUNNING mean the question
+	// has not finished. DONE means Genie answered and the response was
+	// assessed. EVALUATION_FAILED means Genie could not answer the question or
+	// the benchmark SQL could not run. EVALUATION_CANCELLED and
+	// EVALUATION_TIMEOUT mean the run was cancelled or its background job
+	// stopped before this question finished.
 	Status EvaluationStatusType `json:"status,omitempty"`
 
 	ForceSendFields []string `json:"-" url:"-"`
@@ -669,9 +703,14 @@ func (s GenieEvalResult) MarshalJSON() ([]byte, error) {
 
 // Shows detailed information for an evaluation result.
 type GenieEvalResultDetails struct {
-	// The actual response generated by Genie.
+	// Genie's response to the benchmark question. A SQL entry carries the
+	// generated statement and its execution result, and a TEXT entry carries
+	// Genie's text answer. The list is empty when Genie produced no response.
 	ActualResponse []GenieEvalResponse `json:"actual_response,omitempty"`
-	// Assessment of the evaluation result: good, bad, or needs review
+	// Outcome of comparing Genie's response with the benchmark. GOOD means the
+	// results matched, BAD means they differed, and NEEDS_REVIEW means the
+	// comparison was inconclusive and a person should review the result. The
+	// value is only meaningful once the result status is DONE.
 	Assessment GenieEvalAssessment `json:"assessment,omitempty"`
 	// Reasons for the assessment score.
 	//
@@ -727,11 +766,16 @@ type GenieEvalResultDetails struct {
 	AssessmentReasons []ScoreReason `json:"assessment_reasons,omitempty"`
 	// The ID of the benchmark question that was evaluated.
 	BenchmarkQuestionId string `json:"benchmark_question_id"`
-	// Current status of the evaluation run.
+	// Current status of this evaluation result, not of the whole run. Once the
+	// status is DONE, the response and automatic assessment are complete. A
+	// user can still change the assessment manually.
 	EvalRunStatus EvaluationStatusType `json:"eval_run_status,omitempty"`
-	// The expected responses from the benchmark.
+	// The expected answer from the benchmark question: one SQL entry with the
+	// benchmark SQL statement and its execution result.
 	ExpectedResponse []GenieEvalResponse `json:"expected_response,omitempty"`
-	// Whether this evaluation was manually assessed.
+	// Whether a user set the assessment manually after reviewing the result. A
+	// manual assessment replaces the automatic one and clears
+	// `assessment_reasons`.
 	ManualAssessment bool `json:"manual_assessment,omitempty"`
 	// The unique identifier for the evaluation result.
 	ResultId string `json:"result_id"`
@@ -749,23 +793,38 @@ func (s GenieEvalResultDetails) MarshalJSON() ([]byte, error) {
 	return marshal.Marshal(s)
 }
 
-// A benchmark evaluation run. The public benchmark API currently evaluates
-// chat-mode responses.
+// A benchmark evaluation run. A run asks Genie each selected benchmark question
+// in a Genie space, compares every response with the benchmark SQL, and records
+// one evaluation result per question. Runs execute asynchronously; poll the run
+// until its status is terminal, then list its results. All evaluation run
+// methods require CAN EDIT permission on the space. The public benchmark API
+// currently evaluates chat-mode responses.
 type GenieEvalRunResponse struct {
 	// Timestamp when the evaluation run was created (milliseconds since epoch).
 	CreatedTimestamp int64 `json:"created_timestamp,omitempty"`
 	// The unique identifier for the evaluation run.
 	EvalRunId string `json:"eval_run_id"`
-	// Current status of the evaluation run.
+	// Current status of the run, derived from the statuses of its results.
+	// Unless a result has timed out or the run has been cancelled, the run is
+	// RUNNING while any question has not finished. It is DONE once every
+	// question has finished, whether it was scored or failed.
+	// EVALUATION_CANCELLED means the run was cancelled before all questions
+	// finished, and EVALUATION_TIMEOUT means the background evaluation job
+	// stopped before they did. DONE, EVALUATION_CANCELLED and
+	// EVALUATION_TIMEOUT are terminal run statuses. NOT_STARTED and
+	// EVALUATION_FAILED appear only on individual results.
 	EvalRunStatus EvaluationStatusType `json:"eval_run_status,omitempty"`
 	// Timestamp when the evaluation run was last updated (milliseconds since
 	// epoch).
 	LastUpdatedTimestamp int64 `json:"last_updated_timestamp,omitempty"`
-	// Number of questions answered correctly.
+	// Number of questions whose result is assessed GOOD, including results
+	// assessed manually.
 	NumCorrect int64 `json:"num_correct,omitempty"`
-	// Number of questions that have been completed.
+	// Number of questions that have finished, either scored (DONE) or failed
+	// (EVALUATION_FAILED). Cancelled and timed-out questions are not counted.
 	NumDone int64 `json:"num_done,omitempty"`
-	// Number of questions that need manual review.
+	// Number of finished questions whose result is assessed NEEDS_REVIEW and
+	// has not been reviewed manually yet.
 	NumNeedsReview int64 `json:"num_needs_review,omitempty"`
 	// Total number of questions in the evaluation run.
 	NumQuestions int64 `json:"num_questions,omitempty"`
@@ -965,6 +1024,7 @@ func (s *GenieGetEvalResultDetailsRequest) UnmarshalJSON(b []byte) error {
 }
 
 type GenieGetEvalRunRequest struct {
+	// The ID of the evaluation run, as returned when the run was created.
 	EvalRunId string `json:"-" url:"-"`
 	// The ID associated with the Genie space where the evaluation run is
 	// located.
@@ -1029,8 +1089,9 @@ func (s *GenieGetQueryResultByAttachmentRequest) UnmarshalJSON(b []byte) error {
 }
 
 type GenieGetSpaceRequest struct {
-	// Whether to include the serialized space export in the response. Requires
-	// at least CAN EDIT permission on the space.
+	// Whether to include the serialized space export in the response. When
+	// true, the response also carries the configuration `etag`. Requires at
+	// least CAN EDIT permission on the space.
 	IncludeSerializedSpace bool `json:"-" url:"include_serialized_space,omitempty"`
 	// The ID associated with the Genie space
 	SpaceId string `json:"-" url:"-"`
@@ -1312,13 +1373,14 @@ func (s GenieListSpacesResponse) MarshalJSON() ([]byte, error) {
 }
 
 type GenieMessage struct {
-	// AI-generated response to the message
+	// Genie's response to the message. Each attachment holds one part of the
+	// response, such as a text answer or a SQL query.
 	Attachments []GenieAttachment `json:"attachments,omitempty"`
 	// User message content
 	Content string `json:"content"`
 	// Conversation ID
 	ConversationId string `json:"conversation_id"`
-	// Timestamp when the message was created
+	// Time when the message was created, in milliseconds since the Unix epoch.
 	CreatedTimestamp int64 `json:"created_timestamp,omitempty"`
 	// Error message if Genie failed to respond to the message
 	Error *MessageError `json:"error,omitempty"`
@@ -1326,7 +1388,8 @@ type GenieMessage struct {
 	Feedback *GenieFeedback `json:"feedback,omitempty"`
 	// Message ID. Legacy identifier, use message_id instead
 	Id string `json:"id,omitempty"`
-	// Timestamp when the message was last updated
+	// Time when the message was last updated, in milliseconds since the Unix
+	// epoch.
 	LastUpdatedTimestamp int64 `json:"last_updated_timestamp,omitempty"`
 	// Message ID
 	MessageId string `json:"message_id"`
@@ -1387,7 +1450,7 @@ type GenieQueryAttachment struct {
 	Id string `json:"id,omitempty"`
 	// Time when the user updated the query last
 	LastUpdatedTimestamp int64 `json:"last_updated_timestamp,omitempty"`
-
+	// The parameters of the SQL query, when the query is parameterized.
 	Parameters []QueryAttachmentParameter `json:"parameters,omitempty"`
 	// AI generated SQL query
 	Query string `json:"query,omitempty"`
@@ -1453,6 +1516,10 @@ func (s GenieSendMessageFeedbackRequest) MarshalJSON() ([]byte, error) {
 	return marshal.Marshal(s)
 }
 
+// A Genie space that business users query in natural language. Its
+// configuration (data sources, instructions, sample questions and benchmarks)
+// travels as a JSON string in `serialized_space`; the other fields are metadata
+// about the space.
 type GenieSpace struct {
 	// Time when the Genie space was created.
 	CreateTime *time.Time `json:"create_time,omitempty"`
@@ -1461,13 +1528,14 @@ type GenieSpace struct {
 	// ETag for this space. Pass this value back in the update request to
 	// prevent overwriting concurrent changes.
 	Etag string `json:"etag,omitempty"`
-	// Parent folder path of the Genie Space
+	// Path of the workspace folder that contains the space.
 	ParentPath string `json:"parent_path,omitempty"`
-	// The contents of the Genie Space in serialized string form. This field is
-	// excluded in List Genie spaces responses. Use the [Get Genie
-	// Space](:method:genie/getspace) API to retrieve an example response, which
-	// includes the `serialized_space` field. This field provides the structure
-	// of the JSON string that represents the space's layout and components.
+	// Configuration of the space (data sources, instructions, sample questions
+	// and benchmarks) as a JSON string. [Get Genie
+	// Space](:method:genie/getspace) returns it only when
+	// `include_serialized_space` is true, and List Genie spaces never returns
+	// it. For the JSON format and its validation rules, see
+	// https://docs.databricks.com/aws/en/genie-agents/conversation-api.
 	SerializedSpace string `json:"serialized_space,omitempty"`
 	// Genie space ID
 	SpaceId string `json:"space_id"`
@@ -1476,7 +1544,8 @@ type GenieSpace struct {
 	// Time when the Genie space was last modified, matching the value shown in
 	// the Genie Agent UI.
 	UpdateTime *time.Time `json:"update_time,omitempty"`
-	// Warehouse associated with the Genie Space
+	// ID of the SQL warehouse that runs the queries Genie generates for this
+	// space.
 	WarehouseId string `json:"warehouse_id,omitempty"`
 
 	ForceSendFields []string `json:"-" url:"-"`
@@ -1511,10 +1580,11 @@ func (s GenieStartConversationMessageRequest) MarshalJSON() ([]byte, error) {
 }
 
 type GenieStartConversationResponse struct {
+	// The newly created conversation.
 	Conversation *GenieConversation `json:"conversation,omitempty"`
 	// Conversation ID
 	ConversationId string `json:"conversation_id"`
-
+	// The first message of the conversation, in its initial state.
 	Message *GenieMessage `json:"message,omitempty"`
 	// Message ID
 	MessageId string `json:"message_id"`
@@ -1544,7 +1614,7 @@ func (s *GenieTrashSpaceRequest) UnmarshalJSON(b []byte) error {
 }
 
 type GenieUpdateSpaceRequest struct {
-	// Optional description
+	// New description for the space, up to 16384 bytes.
 	Description string `json:"description,omitempty"`
 	// ETag returned by a previous GET or UPDATE. When set, the update will fail
 	// if the space has been modified since. Omit to apply the update
@@ -1552,17 +1622,19 @@ type GenieUpdateSpaceRequest struct {
 	Etag string `json:"etag,omitempty"`
 	// Parent workspace folder path to move this Genie space under.
 	ParentPath string `json:"parent_path,omitempty"`
-	// The contents of the Genie Space in serialized string form (full
-	// replacement). Use the [Get Genie Space](:method:genie/getspace) API to
-	// retrieve an example response, which includes the `serialized_space`
-	// field. This field provides the structure of the JSON string that
-	// represents the space's layout and components.
+	// New configuration of the space as a JSON string. It replaces the whole
+	// configuration; when omitted, the current configuration is kept. Start
+	// from the value that [Get Genie Space](:method:genie/getspace) returns
+	// when `include_serialized_space` is true. For the JSON format and its
+	// validation rules, see
+	// https://docs.databricks.com/aws/en/genie-agents/conversation-api.
 	SerializedSpace string `json:"serialized_space,omitempty"`
 	// Genie space ID
 	SpaceId string `json:"-" url:"-"`
-	// Optional title override
+	// New display name for the space. Cannot be empty or contain a slash.
 	Title string `json:"title,omitempty"`
-	// Optional warehouse override
+	// ID of the SQL warehouse that runs the queries Genie generates for the
+	// space.
 	WarehouseId string `json:"warehouse_id,omitempty"`
 
 	ForceSendFields []string `json:"-" url:"-"`
@@ -1616,10 +1688,32 @@ func (s *GetPublishedDashboardRequest) UnmarshalJSON(b []byte) error {
 type GetPublishedDashboardTokenInfoRequest struct {
 	// UUID identifying the published dashboard.
 	DashboardId string `json:"-" url:"-"`
-	// Provided external value to be included in the custom claim.
+	// Value to carry in the token for this viewer, such as a tenant or region
+	// key. Dashboard dataset queries can reference it as
+	// `__aibi_external_value` to filter data per viewer. The combined size of
+	// `external_value` and `external_viewer_id` must be less than 1 KB.
 	ExternalValue string `json:"-" url:"external_value,omitempty"`
-	// Provided external viewer id to be included in the custom claim.
+	// Identifier of the viewer in the external application. It is recorded in
+	// dashboard audit logs, so it should be unique per viewer and must not
+	// contain personally identifiable information.
 	ExternalViewerId string `json:"-" url:"external_viewer_id,omitempty"`
+	// IDs of the serving endpoints that the dashboard's datasets query, such as
+	// through `ai_query`. For each ID, the response's `authorization_details`
+	// include a grant that lets the minted token query that endpoint. Only
+	// dashboards published with individual data permissions need this field.
+	// Dashboards published with shared data permissions query endpoints with
+	// the publisher's credentials, so omit this field for those dashboards.
+	//
+	// Each ID is the 32-character `id` field returned by `GET
+	// /api/2.0/serving-endpoints/{name}`. Foundation Model API endpoints don't
+	// have an ID and don't need to be listed. Repeat the query parameter once
+	// per ID. Duplicate IDs count once, and at most 10 distinct IDs are
+	// allowed.
+	//
+	// The service principal that mints the token must have `CAN_QUERY` on every
+	// listed endpoint, or the OAuth token request fails. Set this field from
+	// your server's configuration, not from viewer input.
+	ServingEndpointIds []string `json:"-" url:"serving_endpoint_ids,omitempty"`
 
 	ForceSendFields []string `json:"-" url:"-"`
 }
@@ -1633,15 +1727,17 @@ func (s GetPublishedDashboardTokenInfoRequest) MarshalJSON() ([]byte, error) {
 }
 
 type GetPublishedDashboardTokenInfoResponse struct {
-	// Authorization constraints for accessing the published dashboard.
-	// Currently includes `workspace_rule_set` and could be enriched with
-	// `unity_catalog_privileges` before oAuth token generation.
+	// Authorization constraints that restrict the minted token to viewing the
+	// published dashboard and querying the serving endpoints listed in
+	// `serving_endpoint_ids`. Pass them to the OAuth token endpoint serialized
+	// as a JSON array.
 	AuthorizationDetails []AuthorizationDetails `json:"authorization_details,omitempty"`
-	// Custom claim generated from external_value and external_viewer_id.
-	// Format:
+	// Custom claim that carries `external_value` and `external_viewer_id` into
+	// the minted token. It is only present when at least one of those query
+	// parameters was provided. Format:
 	// `urn:aibi:external_data:<external_value>:<external_viewer_id>:<dashboard_id>`
 	CustomClaim string `json:"custom_claim,omitempty"`
-	// Scope defining access permissions.
+	// The space-separated OAuth scopes to request when minting the token.
 	Scope string `json:"scope,omitempty"`
 
 	ForceSendFields []string `json:"-" url:"-"`
@@ -1667,9 +1763,9 @@ func (s *GetScheduleRequest) UnmarshalJSON(b []byte) error {
 }
 
 type GetSubscriptionRequest struct {
-	// UUID identifying the dashboard which the subscription belongs.
+	// UUID identifying the dashboard to which the subscription belongs.
 	DashboardId string `json:"-" url:"-"`
-	// UUID identifying the schedule which the subscription belongs.
+	// UUID identifying the schedule to which the subscription belongs.
 	ScheduleId string `json:"-" url:"-"`
 	// UUID identifying the subscription.
 	SubscriptionId string `json:"-" url:"-"`
@@ -1757,7 +1853,7 @@ func (s ListDashboardsResponse) MarshalJSON() ([]byte, error) {
 }
 
 type ListSchedulesRequest struct {
-	// UUID identifying the dashboard to which the schedules belongs.
+	// UUID identifying the dashboard to which the schedules belong.
 	DashboardId string `json:"-" url:"-"`
 	// The number of schedules to return per page.
 	PageSize int `json:"-" url:"page_size,omitempty"`
@@ -1796,14 +1892,14 @@ func (s ListSchedulesResponse) MarshalJSON() ([]byte, error) {
 }
 
 type ListSubscriptionsRequest struct {
-	// UUID identifying the dashboard which the subscriptions belongs.
+	// UUID identifying the dashboard to which the subscriptions belong.
 	DashboardId string `json:"-" url:"-"`
 	// The number of subscriptions to return per page.
 	PageSize int `json:"-" url:"page_size,omitempty"`
 	// A page token, received from a previous `ListSubscriptions` call. Use this
 	// to retrieve the subsequent page.
 	PageToken string `json:"-" url:"page_token,omitempty"`
-	// UUID identifying the schedule which the subscriptions belongs.
+	// UUID identifying the schedule to which the subscriptions belong.
 	ScheduleId string `json:"-" url:"-"`
 
 	ForceSendFields []string `json:"-" url:"-"`
@@ -1837,8 +1933,9 @@ func (s ListSubscriptionsResponse) MarshalJSON() ([]byte, error) {
 }
 
 type MessageError struct {
+	// A human-readable description of the error.
 	Error string `json:"error,omitempty"`
-
+	// The category of the error.
 	Type MessageErrorType `json:"type,omitempty"`
 
 	ForceSendFields []string `json:"-" url:"-"`
@@ -2210,11 +2307,17 @@ func (s PublishRequest) MarshalJSON() ([]byte, error) {
 type PublishedDashboard struct {
 	// The display name of the published dashboard.
 	DisplayName string `json:"display_name,omitempty"`
-	// Indicates whether credentials are embedded in the published dashboard.
+	// Whether the publisher's credentials are embedded in the published
+	// dashboard. When true, viewers run the dashboard's queries with the
+	// publisher's data permissions (shared data permissions); when false, each
+	// viewer runs them with their own data permissions.
 	EmbedCredentials bool `json:"embed_credentials,omitempty"`
-	// The timestamp of when the published dashboard was last revised.
+	// The timestamp of when the current published version was created, that is,
+	// when the dashboard was last published.
 	RevisionCreateTime string `json:"revision_create_time,omitempty"`
-	// The warehouse ID used to run the published dashboard.
+	// The ID of the SQL warehouse that runs the published dashboard's queries.
+	// It is the warehouse given when the dashboard was published, or the
+	// draft's warehouse if none was given.
 	WarehouseId string `json:"warehouse_id,omitempty"`
 
 	ForceSendFields []string `json:"-" url:"-"`
@@ -2229,10 +2332,11 @@ func (s PublishedDashboard) MarshalJSON() ([]byte, error) {
 }
 
 type QueryAttachmentParameter struct {
+	// The name of the parameter as referenced in the SQL query.
 	Keyword string `json:"keyword,omitempty"`
-
+	// The SQL type of the parameter value.
 	SqlType string `json:"sql_type,omitempty"`
-
+	// The value bound to the parameter.
 	Value string `json:"value,omitempty"`
 
 	ForceSendFields []string `json:"-" url:"-"`
@@ -2273,8 +2377,9 @@ func (s Result) MarshalJSON() ([]byte, error) {
 type RevertDashboardRequest struct {
 	// UUID identifying the dashboard.
 	DashboardId string `json:"-" url:"-"`
-	// The etag for the dashboard. Optionally, it can be provided to verify that
-	// the dashboard has not been modified from its last retrieval.
+	// The etag of the draft dashboard, as returned by the get dashboard API.
+	// When provided, the request fails with ABORTED if the draft has been
+	// modified since that etag was read.
 	Etag string `json:"etag,omitempty"`
 
 	ForceSendFields []string `json:"-" url:"-"`
@@ -2298,27 +2403,49 @@ func (s *RevertDashboardResponse) UnmarshalJSON(b []byte) error {
 	return marshal.Unmarshal(b, s)
 }
 
+// A schedule periodically runs a dashboard on a cron cadence. Each run executes
+// the dashboard's queries to refresh its cached data and sends a snapshot of
+// the dashboard to the schedule's subscribers. See [Manage scheduled dashboard
+// updates and subscriptions] for details.
+//
+// [Manage scheduled dashboard updates and subscriptions]: https://docs.databricks.com/dashboards/share/schedule-subscribe
 type Schedule struct {
+	// The configuration for the files attached to the dashboard snapshot
+	// notification. It controls the underlying data of dashboard widgets that
+	// are attached as data files and which pages are included in the attached
+	// PDF. If not specified, only the first dashboard page is included in the
+	// attached PDF, and no tabular data files are attached.
+	Attachment *ScheduleAttachment `json:"attachment,omitempty"`
 	// A timestamp indicating when the schedule was created.
 	CreateTime string `json:"create_time,omitempty"`
-	// The cron expression describing the frequency of the periodic refresh for
-	// this schedule.
+	// The cron expression and time zone that define when the schedule runs.
 	CronSchedule CronSchedule `json:"cron_schedule"`
+	// Allows users to specify a custom subject line on the email sent to
+	// subscribers.
+	CustomSubject string `json:"custom_subject,omitempty"`
 	// UUID identifying the dashboard to which the schedule belongs.
 	DashboardId string `json:"dashboard_id,omitempty"`
-	// The display name for schedule.
+	// The name of the schedule, as shown in the dashboard's list of schedules.
 	DisplayName string `json:"display_name,omitempty"`
 	// The etag for the schedule. Must be left empty on create, must be provided
 	// on updates to ensure that the schedule has not been modified since the
 	// last read, and can be optionally provided on delete.
 	Etag string `json:"etag,omitempty"`
-	// The status indicates whether this schedule is paused or not.
+	// Dashboard filter values applied during schedule execution. Each entry
+	// targets a filter widget by `page_id` and `widget_id`. The limit is
+	// server-configured.
+	Filters []ScheduleFilter `json:"filters,omitempty"`
+	// Whether the schedule is paused. A paused schedule keeps its configuration
+	// and subscribers, but the dashboard is not refreshed and no notifications
+	// are sent until the schedule is unpaused.
 	PauseStatus SchedulePauseStatus `json:"pause_status,omitempty"`
 	// UUID identifying the schedule.
 	ScheduleId string `json:"schedule_id,omitempty"`
 	// A timestamp indicating when the schedule was last updated.
 	UpdateTime string `json:"update_time,omitempty"`
-	// The warehouse id to run the dashboard with for the schedule.
+	// The ID of the SQL warehouse that runs the dashboard's queries during
+	// scheduled refreshes. If omitted, the warehouse of the published dashboard
+	// is used.
 	WarehouseId string `json:"warehouse_id,omitempty"`
 
 	ForceSendFields []string `json:"-" url:"-"`
@@ -2329,6 +2456,203 @@ func (s *Schedule) UnmarshalJSON(b []byte) error {
 }
 
 func (s Schedule) MarshalJSON() ([]byte, error) {
+	return marshal.Marshal(s)
+}
+
+// The configuration for the files attached to the dashboard snapshot
+// notification sent to subscribers. `data_attachment` describes the underlying
+// data of dashboard widgets attached as data files, and `page_attachment`
+// describes which dashboard pages are included in the attached PDF.
+type ScheduleAttachment struct {
+	// The configuration for the underlying data of dashboard widgets attached
+	// as tabular data files. If not specified, no tabular data is attached.
+	DataAttachment *ScheduleAttachmentDataAttachment `json:"data_attachment,omitempty"`
+	// The selection of dashboard pages included in the attached PDF. If not
+	// specified, only the first page is included.
+	PageAttachment *ScheduleAttachmentPageAttachment `json:"page_attachment,omitempty"`
+}
+
+func (s *ScheduleAttachment) UnmarshalJSON(b []byte) error {
+	return marshal.Unmarshal(b, s)
+}
+
+// The configuration for the tabular data files attached to the dashboard
+// snapshot. `widgets` lists the widgets whose data is exported and
+// `file_format` is the output format.
+type ScheduleAttachmentDataAttachment struct {
+	// The file format of the exported tabular data files. Required: one of
+	// `FILE_FORMAT_CSV`, `FILE_FORMAT_TSV`, or `FILE_FORMAT_EXCEL`.
+	FileFormat ScheduleAttachmentDataAttachmentFileFormat `json:"file_format"`
+	// When true, the dashboard filter values applied when the schedule runs are
+	// included alongside the tabular data as an additional attached file.
+	IncludeAppliedFilters bool `json:"include_applied_filters,omitempty"`
+	// The widgets whose underlying data is exported. At least one widget must
+	// be referenced unless `include_applied_filters` is true. The number of
+	// widgets per schedule is limited to 5 by default, across all pages. This
+	// limit is configurable on the server. Requests that exceed the configured
+	// limit are rejected.
+	Widgets []ScheduleAttachmentDataAttachmentWidget `json:"widgets,omitempty"`
+
+	ForceSendFields []string `json:"-" url:"-"`
+}
+
+func (s *ScheduleAttachmentDataAttachment) UnmarshalJSON(b []byte) error {
+	return marshal.Unmarshal(b, s)
+}
+
+func (s ScheduleAttachmentDataAttachment) MarshalJSON() ([]byte, error) {
+	return marshal.Marshal(s)
+}
+
+// The output format of an exported tabular data file. Must be set to a value
+// other than `FILE_FORMAT_UNSPECIFIED`.
+type ScheduleAttachmentDataAttachmentFileFormat string
+
+const ScheduleAttachmentDataAttachmentFileFormatFileFormatCsv ScheduleAttachmentDataAttachmentFileFormat = `FILE_FORMAT_CSV`
+
+const ScheduleAttachmentDataAttachmentFileFormatFileFormatExcel ScheduleAttachmentDataAttachmentFileFormat = `FILE_FORMAT_EXCEL`
+
+const ScheduleAttachmentDataAttachmentFileFormatFileFormatTsv ScheduleAttachmentDataAttachmentFileFormat = `FILE_FORMAT_TSV`
+
+// String representation for [fmt.Print]
+func (f *ScheduleAttachmentDataAttachmentFileFormat) String() string {
+	return string(*f)
+}
+
+// Set raw string value and validate it against allowed values
+func (f *ScheduleAttachmentDataAttachmentFileFormat) Set(v string) error {
+	switch v {
+	case `FILE_FORMAT_CSV`, `FILE_FORMAT_EXCEL`, `FILE_FORMAT_TSV`:
+		*f = ScheduleAttachmentDataAttachmentFileFormat(v)
+		return nil
+	default:
+		return fmt.Errorf(`value "%s" is not one of "FILE_FORMAT_CSV", "FILE_FORMAT_EXCEL", "FILE_FORMAT_TSV"`, v)
+	}
+}
+
+// Values returns all possible values for ScheduleAttachmentDataAttachmentFileFormat.
+//
+// There is no guarantee on the order of the values in the slice.
+func (f *ScheduleAttachmentDataAttachmentFileFormat) Values() []ScheduleAttachmentDataAttachmentFileFormat {
+	return []ScheduleAttachmentDataAttachmentFileFormat{
+		ScheduleAttachmentDataAttachmentFileFormatFileFormatCsv,
+		ScheduleAttachmentDataAttachmentFileFormatFileFormatExcel,
+		ScheduleAttachmentDataAttachmentFileFormatFileFormatTsv,
+	}
+}
+
+// Type always returns ScheduleAttachmentDataAttachmentFileFormat to satisfy [pflag.Value] interface
+func (f *ScheduleAttachmentDataAttachmentFileFormat) Type() string {
+	return "ScheduleAttachmentDataAttachmentFileFormat"
+}
+
+// Identifies the dashboard widget whose data is attached.
+type ScheduleAttachmentDataAttachmentWidget struct {
+	// The URL identifier of the page containing the widget. This is the value
+	// of the `name` field of the corresponding entry under `pages` in the
+	// serialized dashboard definition.
+	PageId string `json:"page_id"`
+	// The URL identifier of the widget. This is the value of the `name` field
+	// of the corresponding widget under that page's `layout` in the serialized
+	// dashboard definition.
+	WidgetId string `json:"widget_id"`
+}
+
+func (s *ScheduleAttachmentDataAttachmentWidget) UnmarshalJSON(b []byte) error {
+	return marshal.Unmarshal(b, s)
+}
+
+// The selection of dashboard pages included in the attached PDF.
+// `page_selection` chooses between all pages, the first page only, or an
+// explicit subset listed in `page_ids`.
+type ScheduleAttachmentPageAttachment struct {
+	// The identifiers of the pages to include in the PDF. Required and
+	// non-empty when `page_selection` is `PAGE_SELECTION_SUBSET`, and must be
+	// empty otherwise. Each value is the identifier of a page in the
+	// dashboard's serialized definition returned by the Get dashboard API
+	// (`serialized_dashboard`): the value of the `name` field of an entry under
+	// `pages`. At most 15 IDs, the same limit as the dashboard UI. Create and
+	// Update reject a longer list, including one returned by Get for a schedule
+	// saved outside this API.
+	PageIds []string `json:"page_ids,omitempty"`
+	// How the attached pages are selected. When set to `PAGE_SELECTION_SUBSET`,
+	// the pages to include are listed in `page_ids`. If not set, only the first
+	// page is attached.
+	PageSelection ScheduleAttachmentPageAttachmentPageSelection `json:"page_selection,omitempty"`
+}
+
+func (s *ScheduleAttachmentPageAttachment) UnmarshalJSON(b []byte) error {
+	return marshal.Unmarshal(b, s)
+}
+
+// Determines which dashboard pages are attached to the notification.
+type ScheduleAttachmentPageAttachmentPageSelection string
+
+const ScheduleAttachmentPageAttachmentPageSelectionPageSelectionAll ScheduleAttachmentPageAttachmentPageSelection = `PAGE_SELECTION_ALL`
+
+const ScheduleAttachmentPageAttachmentPageSelectionPageSelectionSubset ScheduleAttachmentPageAttachmentPageSelection = `PAGE_SELECTION_SUBSET`
+
+// String representation for [fmt.Print]
+func (f *ScheduleAttachmentPageAttachmentPageSelection) String() string {
+	return string(*f)
+}
+
+// Set raw string value and validate it against allowed values
+func (f *ScheduleAttachmentPageAttachmentPageSelection) Set(v string) error {
+	switch v {
+	case `PAGE_SELECTION_ALL`, `PAGE_SELECTION_SUBSET`:
+		*f = ScheduleAttachmentPageAttachmentPageSelection(v)
+		return nil
+	default:
+		return fmt.Errorf(`value "%s" is not one of "PAGE_SELECTION_ALL", "PAGE_SELECTION_SUBSET"`, v)
+	}
+}
+
+// Values returns all possible values for ScheduleAttachmentPageAttachmentPageSelection.
+//
+// There is no guarantee on the order of the values in the slice.
+func (f *ScheduleAttachmentPageAttachmentPageSelection) Values() []ScheduleAttachmentPageAttachmentPageSelection {
+	return []ScheduleAttachmentPageAttachmentPageSelection{
+		ScheduleAttachmentPageAttachmentPageSelectionPageSelectionAll,
+		ScheduleAttachmentPageAttachmentPageSelectionPageSelectionSubset,
+	}
+}
+
+// Type always returns ScheduleAttachmentPageAttachmentPageSelection to satisfy [pflag.Value] interface
+func (f *ScheduleAttachmentPageAttachmentPageSelection) Type() string {
+	return "ScheduleAttachmentPageAttachmentPageSelection"
+}
+
+// A value applied to one filter widget on the dashboard when the schedule runs.
+type ScheduleFilter struct {
+	// When true, the filter excludes the given values instead of including
+	// them.
+	IsExclude bool `json:"is_exclude,omitempty"`
+	// The URL identifier of the page containing the filter widget. This is the
+	// value of the `name` field of the corresponding entry under `pages` in the
+	// serialized dashboard definition.
+	PageId string `json:"page_id"`
+	// The filter value. The format depends on the filter type: - For text and
+	// single-select filters, provide a single value (e.g. `"value"`). - For
+	// date and datetime filters, provide the value in ISO 8601 format (e.g.
+	// `"2000-01-01T00:00:00"`). - For multi-select filters, provide a JSON
+	// array of values (e.g. `"[\"value1\",\"value2\"]"`). - For range and date
+	// range filters, provide a JSON object with `start` and `end` (e.g.
+	// `"{\"start\":\"1\",\"end\":\"10\"}"`).
+	Value string `json:"value,omitempty"`
+	// The URL identifier of the filter widget. This is the value of the `name`
+	// field of the corresponding widget under that page's `layout` in the
+	// serialized dashboard definition.
+	WidgetId string `json:"widget_id"`
+
+	ForceSendFields []string `json:"-" url:"-"`
+}
+
+func (s *ScheduleFilter) UnmarshalJSON(b []byte) error {
+	return marshal.Unmarshal(b, s)
+}
+
+func (s ScheduleFilter) MarshalJSON() ([]byte, error) {
 	return marshal.Marshal(s)
 }
 
@@ -2476,11 +2800,11 @@ func (f *ScoreReason) Type() string {
 }
 
 type Subscriber struct {
-	// The destination to receive the subscription email. This parameter is
-	// mutually exclusive with `user_subscriber`.
+	// The notification destination that receives the subscription, such as an
+	// email list or a Slack or Microsoft Teams channel. Workspace admins
+	// configure notification destinations.
 	DestinationSubscriber *SubscriptionSubscriberDestination `json:"destination_subscriber,omitempty"`
-	// The user to receive the subscription email. This parameter is mutually
-	// exclusive with `destination_subscriber`.
+	// The workspace user who receives the subscription.
 	UserSubscriber *SubscriptionSubscriberUser `json:"user_subscriber,omitempty"`
 }
 
@@ -2488,6 +2812,13 @@ func (s *Subscriber) UnmarshalJSON(b []byte) error {
 	return marshal.Unmarshal(b, s)
 }
 
+// A subscription registers a workspace user or a notification destination as a
+// subscriber of a dashboard schedule. Each time the schedule runs, the
+// subscriber receives a snapshot of the published dashboard, unless the
+// subscription is refresh-only. See [Manage scheduled dashboard updates and
+// subscriptions].
+//
+// [Manage scheduled dashboard updates and subscriptions]: https://docs.databricks.com/dashboards/share/schedule-subscribe
 type Subscription struct {
 	// A timestamp indicating when the subscription was created.
 	CreateTime string `json:"create_time,omitempty"`
@@ -2496,18 +2827,19 @@ type Subscription struct {
 	CreatedByUserId int64 `json:"created_by_user_id,omitempty"`
 	// UUID identifying the dashboard to which the subscription belongs.
 	DashboardId string `json:"dashboard_id,omitempty"`
-	// The etag for the subscription. Must be left empty on create, can be
-	// optionally provided on delete to ensure that the subscription has not
-	// been deleted since the last read.
+	// The etag of the subscription. It must be left empty on create. It can be
+	// passed as the `etag` parameter of the delete method to make sure the
+	// subscription has not changed since it was read.
 	Etag string `json:"etag,omitempty"`
 	// UUID identifying the schedule to which the subscription belongs.
 	ScheduleId string `json:"schedule_id,omitempty"`
-	// Controls whether notifications are sent to the subscriber for scheduled
-	// dashboard refreshes. If not defined, defaults to false in the backend to
-	// match the current behavior (refresh and notify)
+	// Whether the subscription is refresh-only. When true, each scheduled run
+	// refreshes the dashboard data for the subscriber without sending a
+	// notification. Defaults to false. Refresh-only subscriptions are only
+	// allowed on dashboards published without embedded credentials.
 	SkipNotify bool `json:"skip_notify,omitempty"`
-	// Subscriber details for users and destinations to be added as subscribers
-	// to the schedule.
+	// The subscriber that receives the dashboard snapshot. Exactly one of
+	// `user_subscriber` and `destination_subscriber` must be set.
 	Subscriber Subscriber `json:"subscriber"`
 	// UUID identifying the subscription.
 	SubscriptionId string `json:"subscription_id,omitempty"`
@@ -2526,8 +2858,10 @@ func (s Subscription) MarshalJSON() ([]byte, error) {
 }
 
 type SubscriptionSubscriberDestination struct {
-	// The canonical identifier of the destination to receive email
-	// notification.
+	// The UUID of the notification destination that receives the subscription,
+	// as returned by the [Notification Destinations API].
+	//
+	// [Notification Destinations API]: https://docs.databricks.com/api/workspace/notificationdestinations
 	DestinationId string `json:"destination_id"`
 }
 
@@ -2536,7 +2870,10 @@ func (s *SubscriptionSubscriberDestination) UnmarshalJSON(b []byte) error {
 }
 
 type SubscriptionSubscriberUser struct {
-	// UserId of the subscriber.
+	// The ID of the workspace user who receives the subscription, as returned
+	// by the [Workspace Users API].
+	//
+	// [Workspace Users API]: https://docs.databricks.com/api/workspace/users
 	UserId int64 `json:"user_id"`
 }
 
@@ -2556,7 +2893,8 @@ type TextAttachment struct {
 	// than one text attachment (for example a clarifying follow-up question
 	// alongside the final answer); use this field to tell them apart.
 	// `TEXT_ATTACHMENT_PURPOSE_ANSWER` marks the final answer/summary and
-	// `FOLLOW_UP_QUESTION` marks a clarifying question.
+	// `FOLLOW_UP_QUESTION` marks a clarifying question. Agent-mode messages
+	// return the answer as their only text attachment.
 	Purpose TextAttachmentPurpose `json:"purpose,omitempty"`
 
 	ForceSendFields []string `json:"-" url:"-"`

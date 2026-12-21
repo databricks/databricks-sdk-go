@@ -5,6 +5,7 @@ package vectorsearch
 import (
 	"fmt"
 
+	"github.com/databricks/databricks-sdk-go/common/types/time"
 	"github.com/databricks/databricks-sdk-go/marshal"
 )
 
@@ -26,16 +27,24 @@ func (s ColumnInfo) MarshalJSON() ([]byte, error) {
 }
 
 type CreateEndpoint struct {
-	// The budget policy id to be applied
+	// Budget policy to attribute the endpoint's usage to. If omitted, the
+	// default budget policy applies.
 	BudgetPolicyId string `json:"budget_policy_id,omitempty"`
-	// Type of endpoint
+	// Type of endpoint to create. STANDARD endpoints are optimized for
+	// low-latency queries and support Target QPS scaling. STORAGE_OPTIMIZED
+	// endpoints hold much larger indexes and index faster, with higher query
+	// latency. See
+	// https://docs.databricks.com/aws/en/ai-search/ai-search#endpoint-options.
 	EndpointType EndpointType `json:"endpoint_type"`
-	// Name of the AI Search endpoint
+	// Name of the AI Search endpoint. The name must be unique within the
+	// workspace, have at most 50 characters, contain only lowercase letters,
+	// digits, hyphens, underscores and periods, and start and end with a letter
+	// or digit.
 	Name string `json:"name"`
-	// Target QPS for the endpoint. Mutually exclusive with num_replicas. The
-	// actual replica count is calculated at index creation/sync time based on
-	// this value. Best-effort target; the system does not guarantee this QPS
-	// will be achieved.
+	// Target queries per second (QPS) for the endpoint. Supported for STANDARD
+	// endpoints only. The actual replica count is calculated at index
+	// creation/sync time based on this value. Best-effort target; the system
+	// does not guarantee this QPS will be achieved.
 	TargetQps int64 `json:"target_qps,omitempty"`
 	// The usage policy id to be applied once we've migrated to usage policies
 	UsagePolicyId string `json:"usage_policy_id,omitempty"`
@@ -63,11 +72,14 @@ type CreateVectorIndexRequest struct {
 	// The subtype of the index. Use `HYBRID` or `FULL_TEXT`. `VECTOR` is not
 	// supported.
 	IndexSubtype IndexSubtype `json:"index_subtype,omitempty"`
-
+	// Type of index to create, which determines which spec field is required.
 	IndexType VectorIndexType `json:"index_type"`
-	// Name of the index
+	// Three-level Unity Catalog name of the index to create.
 	Name string `json:"name"`
-	// Primary key of the index
+	// Name of the column that uniquely identifies each row. For a Delta Sync
+	// index it is a column of the source table; for a Direct Vector Access
+	// index it must be declared in `schema_json`. It cannot be the embedding
+	// source or embedding vector column.
 	PrimaryKey string `json:"primary_key"`
 }
 
@@ -153,7 +165,7 @@ type DeleteDataVectorIndexRequest struct {
 	// Name of the vector index where data is to be deleted. Must be a Direct
 	// Vector Access Index.
 	IndexName string `json:"-" url:"-"`
-	// List of primary keys for the data to be deleted.
+	// Primary keys of the rows to delete. At least one key is required.
 	PrimaryKeys []string `json:"-" url:"primary_keys"`
 }
 
@@ -182,7 +194,7 @@ func (s *DeleteEndpointRequest) UnmarshalJSON(b []byte) error {
 }
 
 type DeleteIndexRequest struct {
-	// Name of the index
+	// Three-level Unity Catalog name of the index.
 	IndexName string `json:"-" url:"-"`
 }
 
@@ -202,9 +214,15 @@ type DeltaSyncVectorIndexSpecRequest struct {
 	// index. The primary key column and embedding source column or embedding
 	// vector column are always synced.
 	ColumnsToSync []string `json:"columns_to_sync,omitempty"`
-	// The columns that contain the embedding source.
+	// The source table column whose text Databricks embeds, together with the
+	// embedding model endpoint to use. Set this for an index with
+	// Databricks-managed embeddings. Exactly one of `embedding_source_columns`
+	// or `embedding_vector_columns` must be specified unless the index subtype
+	// is `FULL_TEXT`, and only one column is supported.
 	EmbeddingSourceColumns []EmbeddingSourceColumn `json:"embedding_source_columns,omitempty"`
-	// The columns that contain the embedding vectors.
+	// The source table column that contains precomputed embedding vectors. Set
+	// this instead of `embedding_source_columns` for an index with self-managed
+	// embeddings.
 	EmbeddingVectorColumns []EmbeddingVectorColumn `json:"embedding_vector_columns,omitempty"`
 	// [Optional] Name of the Delta table to sync the vector index contents and
 	// computed embeddings to.
@@ -217,7 +235,8 @@ type DeltaSyncVectorIndexSpecRequest struct {
 	// processes new data as it arrives in the source table to keep vector index
 	// fresh.
 	PipelineType PipelineType `json:"pipeline_type,omitempty"`
-	// The name of the source table.
+	// Three-level Unity Catalog name of the source table that the index is
+	// synced from.
 	SourceTable string `json:"source_table,omitempty"`
 
 	ForceSendFields []string `json:"-" url:"-"`
@@ -243,9 +262,15 @@ type DeltaSyncVectorIndexSpecResponse struct {
 	// index. The primary key column and embedding source column or embedding
 	// vector column are always synced.
 	ColumnsToSync []string `json:"columns_to_sync,omitempty"`
-	// The columns that contain the embedding source.
+	// The source table column whose text Databricks embeds, together with the
+	// embedding model endpoint to use. Set this for an index with
+	// Databricks-managed embeddings. Exactly one of `embedding_source_columns`
+	// or `embedding_vector_columns` must be specified unless the index subtype
+	// is `FULL_TEXT`, and only one column is supported.
 	EmbeddingSourceColumns []EmbeddingSourceColumn `json:"embedding_source_columns,omitempty"`
-	// The columns that contain the embedding vectors.
+	// The source table column that contains precomputed embedding vectors. Set
+	// this instead of `embedding_source_columns` for an index with self-managed
+	// embeddings.
 	EmbeddingVectorColumns []EmbeddingVectorColumn `json:"embedding_vector_columns,omitempty"`
 	// [Optional] Name of the Delta table to sync the vector index contents and
 	// computed embeddings to.
@@ -260,7 +285,8 @@ type DeltaSyncVectorIndexSpecResponse struct {
 	// processes new data as it arrives in the source table to keep vector index
 	// fresh.
 	PipelineType PipelineType `json:"pipeline_type,omitempty"`
-	// The name of the source table.
+	// Three-level Unity Catalog name of the source table that the index is
+	// synced from.
 	SourceTable string `json:"source_table,omitempty"`
 
 	ForceSendFields []string `json:"-" url:"-"`
@@ -275,15 +301,20 @@ func (s DeltaSyncVectorIndexSpecResponse) MarshalJSON() ([]byte, error) {
 }
 
 type DirectAccessVectorIndexSpec struct {
-	// The columns that contain the embedding source. The format should be
-	// array[double].
+	// Embedding source configuration used to embed `query_text` when the index
+	// is queried with text, naming the embedding model endpoint to use. The
+	// index stores the vectors you supply through upsert; this setting never
+	// computes embeddings for them.
 	EmbeddingSourceColumns []EmbeddingSourceColumn `json:"embedding_source_columns,omitempty"`
-	// The columns that contain the embedding vectors. The format should be
-	// array[double].
+	// The column that holds the embedding vectors you write to the index.
+	// Exactly one column must be specified, and `schema_json` must declare it
+	// as `array<float>` or `array<double>`.
 	EmbeddingVectorColumns []EmbeddingVectorColumn `json:"embedding_vector_columns,omitempty"`
-	// The schema of the index in JSON format. Supported types are `integer`,
-	// `long`, `float`, `double`, `boolean`, `string`, `date`, `timestamp`.
-	// Supported types for vector column: `array<float>`, `array<double>`,`.
+	// JSON object that maps each column name of the index to its type,
+	// serialized to a string. The primary key and the embedding vector column
+	// must be present. Supported types are `integer`, `long`, `float`,
+	// `double`, `boolean`, `string`, `date`, `timestamp`. Supported types for
+	// vector column: `array<float>`, `array<double>`.
 	SchemaJson string `json:"schema_json,omitempty"`
 
 	ForceSendFields []string `json:"-" url:"-"`
@@ -304,7 +335,7 @@ type EmbeddingSourceColumn struct {
 	// Name of the embedding model endpoint which, if specified, is used for
 	// querying (not ingestion).
 	ModelEndpointNameForQuery string `json:"model_endpoint_name_for_query,omitempty"`
-	// Name of the column
+	// Name of the column that contains the text to embed.
 	Name string `json:"name,omitempty"`
 
 	ForceSendFields []string `json:"-" url:"-"`
@@ -321,7 +352,7 @@ func (s EmbeddingSourceColumn) MarshalJSON() ([]byte, error) {
 type EmbeddingVectorColumn struct {
 	// Dimension of the embedding vector
 	EmbeddingDimension int `json:"embedding_dimension,omitempty"`
-	// Name of the column
+	// Name of the column that contains the embedding vectors.
 	Name string `json:"name,omitempty"`
 
 	ForceSendFields []string `json:"-" url:"-"`
@@ -338,29 +369,37 @@ func (s EmbeddingVectorColumn) MarshalJSON() ([]byte, error) {
 type EndpointInfo struct {
 	// The user-selected budget policy id for the endpoint.
 	BudgetPolicyId string `json:"budget_policy_id,omitempty"`
-	// Timestamp of endpoint creation
+	// Time at which the endpoint was created, in milliseconds since the Unix
+	// epoch.
 	CreationTimestamp int64 `json:"creation_timestamp,omitempty"`
-	// Creator of the endpoint
+	// User or service principal that created the endpoint. Users are identified
+	// by username and service principals by application ID.
 	Creator string `json:"creator,omitempty"`
 	// The custom tags assigned to the endpoint
 	CustomTags []CustomTag `json:"custom_tags,omitempty"`
-	// The budget policy id applied to the endpoint
+	// Budget policy ID in effect for the endpoint. This is the policy set on
+	// the endpoint when one was set, and otherwise the default budget policy.
 	EffectiveBudgetPolicyId string `json:"effective_budget_policy_id,omitempty"`
 	// Current status of the endpoint
 	EndpointStatus *EndpointStatus `json:"endpoint_status,omitempty"`
-	// Type of endpoint
+	// Type of the endpoint. See
+	// https://docs.databricks.com/aws/en/ai-search/ai-search#endpoint-options
+	// for how the types differ.
 	EndpointType EndpointType `json:"endpoint_type,omitempty"`
 	// Unique identifier of the endpoint
 	Id string `json:"id,omitempty"`
-	// Timestamp of last update to the endpoint
+	// Time at which the endpoint was last updated, in milliseconds since the
+	// Unix epoch.
 	LastUpdatedTimestamp int64 `json:"last_updated_timestamp,omitempty"`
-	// User who last updated the endpoint
+	// User or service principal that last updated the endpoint, in the same
+	// form as creator.
 	LastUpdatedUser string `json:"last_updated_user,omitempty"`
 	// Name of the AI Search endpoint
 	Name string `json:"name,omitempty"`
 	// Number of indexes on the endpoint
 	NumIndexes int `json:"num_indexes,omitempty"`
-	// Scaling information for the endpoint
+	// Scaling information for the endpoint. Present only for STANDARD endpoints
+	// that have a Target QPS set.
 	ScalingInfo *EndpointScalingInfo `json:"scaling_info,omitempty"`
 
 	ForceSendFields []string `json:"-" url:"-"`
@@ -377,11 +416,33 @@ func (s EndpointInfo) MarshalJSON() ([]byte, error) {
 // Scaling information for a Standard endpoint: the current scaling state, the
 // requested QPS target, and the progress of an in-progress scaling change.
 type EndpointScalingInfo struct {
+	// Reason the in-progress scaling change is delayed. When set,
+	// `estimated_completion_timestamp` is unset. Unset when the change is not
+	// delayed or no scaling change is in progress.
+	DelayedReason EndpointScalingInfoScalingDelayReason `json:"delayed_reason,omitempty"`
+	// Estimated time at which the in-progress scaling change will complete, in
+	// milliseconds since the Unix epoch. The estimate may change as the scaling
+	// change progresses. Unset when no scaling change is in progress, when no
+	// current estimate is available, or when the change is delayed (see
+	// `delayed_reason`).
+	EstimatedCompletionTimestamp int64 `json:"estimated_completion_timestamp,omitempty"`
+	// Percentage of index initialization completed, from 0 to 100. Set only
+	// during the `INITIALIZING_INDEX` phase; unset in other phases or when
+	// progress is not available.
+	IndexInitializationPercentage int `json:"index_initialization_percentage,omitempty"`
+	// Current phase of the in-progress scaling change. Unset when no scaling
+	// change is in progress or the phase is not available.
+	Phase EndpointScalingInfoScalingPhase `json:"phase,omitempty"`
 	// The requested QPS target for the endpoint. Best-effort; the system does
 	// not guarantee this QPS will be achieved.
 	RequestedTargetQps int64 `json:"requested_target_qps,omitempty"`
 	// The current state of the scaling change request.
 	State ScalingChangeState `json:"state,omitempty"`
+	// Earliest time a new Target QPS change is accepted, in milliseconds since
+	// the Unix epoch. Set only while a scaling change is in progress, the
+	// change lock is on, and the endpoint has a recorded last throughput
+	// change; may be in the past once the lock has expired.
+	TargetQpsChangeAllowedAfterTimestamp int64 `json:"target_qps_change_allowed_after_timestamp,omitempty"`
 
 	ForceSendFields []string `json:"-" url:"-"`
 }
@@ -394,9 +455,95 @@ func (s EndpointScalingInfo) MarshalJSON() ([]byte, error) {
 	return marshal.Marshal(s)
 }
 
+// Reason an in-progress scaling change is delayed.
+type EndpointScalingInfoScalingDelayReason string
+
+const EndpointScalingInfoScalingDelayReasonCapacityUnavailable EndpointScalingInfoScalingDelayReason = `CAPACITY_UNAVAILABLE`
+
+const EndpointScalingInfoScalingDelayReasonScaleDownBlocked EndpointScalingInfoScalingDelayReason = `SCALE_DOWN_BLOCKED`
+
+const EndpointScalingInfoScalingDelayReasonTakingLongerThanExpected EndpointScalingInfoScalingDelayReason = `TAKING_LONGER_THAN_EXPECTED`
+
+// String representation for [fmt.Print]
+func (f *EndpointScalingInfoScalingDelayReason) String() string {
+	return string(*f)
+}
+
+// Set raw string value and validate it against allowed values
+func (f *EndpointScalingInfoScalingDelayReason) Set(v string) error {
+	switch v {
+	case `CAPACITY_UNAVAILABLE`, `SCALE_DOWN_BLOCKED`, `TAKING_LONGER_THAN_EXPECTED`:
+		*f = EndpointScalingInfoScalingDelayReason(v)
+		return nil
+	default:
+		return fmt.Errorf(`value "%s" is not one of "CAPACITY_UNAVAILABLE", "SCALE_DOWN_BLOCKED", "TAKING_LONGER_THAN_EXPECTED"`, v)
+	}
+}
+
+// Values returns all possible values for EndpointScalingInfoScalingDelayReason.
+//
+// There is no guarantee on the order of the values in the slice.
+func (f *EndpointScalingInfoScalingDelayReason) Values() []EndpointScalingInfoScalingDelayReason {
+	return []EndpointScalingInfoScalingDelayReason{
+		EndpointScalingInfoScalingDelayReasonCapacityUnavailable,
+		EndpointScalingInfoScalingDelayReasonScaleDownBlocked,
+		EndpointScalingInfoScalingDelayReasonTakingLongerThanExpected,
+	}
+}
+
+// Type always returns EndpointScalingInfoScalingDelayReason to satisfy [pflag.Value] interface
+func (f *EndpointScalingInfoScalingDelayReason) Type() string {
+	return "EndpointScalingInfoScalingDelayReason"
+}
+
+// Phase of an in-progress scaling change.
+type EndpointScalingInfoScalingPhase string
+
+const EndpointScalingInfoScalingPhaseAdjustingCapacity EndpointScalingInfoScalingPhase = `ADJUSTING_CAPACITY`
+
+const EndpointScalingInfoScalingPhaseEstimating EndpointScalingInfoScalingPhase = `ESTIMATING`
+
+const EndpointScalingInfoScalingPhaseFinalizing EndpointScalingInfoScalingPhase = `FINALIZING`
+
+const EndpointScalingInfoScalingPhaseInitializingIndex EndpointScalingInfoScalingPhase = `INITIALIZING_INDEX`
+
+// String representation for [fmt.Print]
+func (f *EndpointScalingInfoScalingPhase) String() string {
+	return string(*f)
+}
+
+// Set raw string value and validate it against allowed values
+func (f *EndpointScalingInfoScalingPhase) Set(v string) error {
+	switch v {
+	case `ADJUSTING_CAPACITY`, `ESTIMATING`, `FINALIZING`, `INITIALIZING_INDEX`:
+		*f = EndpointScalingInfoScalingPhase(v)
+		return nil
+	default:
+		return fmt.Errorf(`value "%s" is not one of "ADJUSTING_CAPACITY", "ESTIMATING", "FINALIZING", "INITIALIZING_INDEX"`, v)
+	}
+}
+
+// Values returns all possible values for EndpointScalingInfoScalingPhase.
+//
+// There is no guarantee on the order of the values in the slice.
+func (f *EndpointScalingInfoScalingPhase) Values() []EndpointScalingInfoScalingPhase {
+	return []EndpointScalingInfoScalingPhase{
+		EndpointScalingInfoScalingPhaseAdjustingCapacity,
+		EndpointScalingInfoScalingPhaseEstimating,
+		EndpointScalingInfoScalingPhaseFinalizing,
+		EndpointScalingInfoScalingPhaseInitializingIndex,
+	}
+}
+
+// Type always returns EndpointScalingInfoScalingPhase to satisfy [pflag.Value] interface
+func (f *EndpointScalingInfoScalingPhase) Type() string {
+	return "EndpointScalingInfoScalingPhase"
+}
+
 // Status information of an endpoint
 type EndpointStatus struct {
-	// Additional status message
+	// Additional detail about the state, such as the reason the endpoint is
+	// OFFLINE. Absent when there is nothing to report.
 	Message string `json:"message,omitempty"`
 	// Current state of the endpoint
 	State EndpointStatusState `json:"state,omitempty"`
@@ -425,6 +572,12 @@ const EndpointStatusStateProvisioning EndpointStatusState = `PROVISIONING`
 
 const EndpointStatusStateRedState EndpointStatusState = `RED_STATE`
 
+const EndpointStatusStateStarting EndpointStatusState = `STARTING`
+
+const EndpointStatusStateStopped EndpointStatusState = `STOPPED`
+
+const EndpointStatusStateStopping EndpointStatusState = `STOPPING`
+
 const EndpointStatusStateYellowState EndpointStatusState = `YELLOW_STATE`
 
 // String representation for [fmt.Print]
@@ -435,11 +588,11 @@ func (f *EndpointStatusState) String() string {
 // Set raw string value and validate it against allowed values
 func (f *EndpointStatusState) Set(v string) error {
 	switch v {
-	case `DELETED`, `OFFLINE`, `ONLINE`, `PROVISIONING`, `RED_STATE`, `YELLOW_STATE`:
+	case `DELETED`, `OFFLINE`, `ONLINE`, `PROVISIONING`, `RED_STATE`, `STARTING`, `STOPPED`, `STOPPING`, `YELLOW_STATE`:
 		*f = EndpointStatusState(v)
 		return nil
 	default:
-		return fmt.Errorf(`value "%s" is not one of "DELETED", "OFFLINE", "ONLINE", "PROVISIONING", "RED_STATE", "YELLOW_STATE"`, v)
+		return fmt.Errorf(`value "%s" is not one of "DELETED", "OFFLINE", "ONLINE", "PROVISIONING", "RED_STATE", "STARTING", "STOPPED", "STOPPING", "YELLOW_STATE"`, v)
 	}
 }
 
@@ -453,6 +606,9 @@ func (f *EndpointStatusState) Values() []EndpointStatusState {
 		EndpointStatusStateOnline,
 		EndpointStatusStateProvisioning,
 		EndpointStatusStateRedState,
+		EndpointStatusStateStarting,
+		EndpointStatusStateStopped,
+		EndpointStatusStateStopping,
 		EndpointStatusStateYellowState,
 	}
 }
@@ -518,6 +674,31 @@ func (s FacetResultData) MarshalJSON() ([]byte, error) {
 	return marshal.Marshal(s)
 }
 
+// Failure details for an index or its latest ingestion update.
+type FailedStatus struct {
+	// Error code associated with the error message, when available.
+	ErrorCode string `json:"error_code,omitempty"`
+	// Error message, when available.
+	ErrorMessage string `json:"error_message,omitempty"`
+	// [Standard endpoint] timestamp when the last processed commit was
+	// committed to the source table. [Storage Optimized endpoint] timestamp
+	// when the last processed commit was processed by the pipeline.
+	LastProcessedCommitTimestamp *time.Time `json:"last_processed_commit_timestamp,omitempty"`
+	// Last source Delta table version fully processed while the index is still
+	// queryable.
+	LastProcessedCommitVersion int64 `json:"last_processed_commit_version,omitempty"`
+
+	ForceSendFields []string `json:"-" url:"-"`
+}
+
+func (s *FailedStatus) UnmarshalJSON(b []byte) error {
+	return marshal.Unmarshal(b, s)
+}
+
+func (s FailedStatus) MarshalJSON() ([]byte, error) {
+	return marshal.Marshal(s)
+}
+
 type GetEndpointRequest struct {
 	// Name of the endpoint
 	EndpointName string `json:"-" url:"-"`
@@ -534,7 +715,7 @@ type GetIndexRequest struct {
 	// may still be compatible with the reranker depending on what URL we
 	// return.
 	EnsureRerankerCompatible bool `json:"-" url:"ensure_reranker_compatible,omitempty"`
-	// Name of the index
+	// Three-level Unity Catalog name of the index.
 	IndexName string `json:"-" url:"-"`
 
 	ForceSendFields []string `json:"-" url:"-"`
@@ -573,6 +754,83 @@ type GetVectorSearchEndpointPermissionsRequest struct {
 
 func (s *GetVectorSearchEndpointPermissionsRequest) UnmarshalJSON(b []byte) error {
 	return marshal.Unmarshal(b, s)
+}
+
+// Lifecycle and ingestion state of an index.
+type IndexStatus string
+
+const IndexStatusDownloading IndexStatus = `DOWNLOADING`
+
+const IndexStatusOffline IndexStatus = `OFFLINE`
+
+const IndexStatusOfflineFailed IndexStatus = `OFFLINE_FAILED`
+
+const IndexStatusOnline IndexStatus = `ONLINE`
+
+const IndexStatusOnlineContinuousUpdate IndexStatus = `ONLINE_CONTINUOUS_UPDATE`
+
+const IndexStatusOnlineDirectAccess IndexStatus = `ONLINE_DIRECT_ACCESS`
+
+const IndexStatusOnlineNoPendingUpdate IndexStatus = `ONLINE_NO_PENDING_UPDATE`
+
+const IndexStatusOnlinePipelineFailed IndexStatus = `ONLINE_PIPELINE_FAILED`
+
+const IndexStatusOnlineTriggeredUpdate IndexStatus = `ONLINE_TRIGGERED_UPDATE`
+
+const IndexStatusOnlineUpdatingPipelineResources IndexStatus = `ONLINE_UPDATING_PIPELINE_RESOURCES`
+
+const IndexStatusProvisioning IndexStatus = `PROVISIONING`
+
+const IndexStatusProvisioningEndpoint IndexStatus = `PROVISIONING_ENDPOINT`
+
+const IndexStatusProvisioningIndex IndexStatus = `PROVISIONING_INDEX`
+
+const IndexStatusProvisioningInitialSnapshot IndexStatus = `PROVISIONING_INITIAL_SNAPSHOT`
+
+const IndexStatusProvisioningPipelineResources IndexStatus = `PROVISIONING_PIPELINE_RESOURCES`
+
+// String representation for [fmt.Print]
+func (f *IndexStatus) String() string {
+	return string(*f)
+}
+
+// Set raw string value and validate it against allowed values
+func (f *IndexStatus) Set(v string) error {
+	switch v {
+	case `DOWNLOADING`, `OFFLINE`, `OFFLINE_FAILED`, `ONLINE`, `ONLINE_CONTINUOUS_UPDATE`, `ONLINE_DIRECT_ACCESS`, `ONLINE_NO_PENDING_UPDATE`, `ONLINE_PIPELINE_FAILED`, `ONLINE_TRIGGERED_UPDATE`, `ONLINE_UPDATING_PIPELINE_RESOURCES`, `PROVISIONING`, `PROVISIONING_ENDPOINT`, `PROVISIONING_INDEX`, `PROVISIONING_INITIAL_SNAPSHOT`, `PROVISIONING_PIPELINE_RESOURCES`:
+		*f = IndexStatus(v)
+		return nil
+	default:
+		return fmt.Errorf(`value "%s" is not one of "DOWNLOADING", "OFFLINE", "OFFLINE_FAILED", "ONLINE", "ONLINE_CONTINUOUS_UPDATE", "ONLINE_DIRECT_ACCESS", "ONLINE_NO_PENDING_UPDATE", "ONLINE_PIPELINE_FAILED", "ONLINE_TRIGGERED_UPDATE", "ONLINE_UPDATING_PIPELINE_RESOURCES", "PROVISIONING", "PROVISIONING_ENDPOINT", "PROVISIONING_INDEX", "PROVISIONING_INITIAL_SNAPSHOT", "PROVISIONING_PIPELINE_RESOURCES"`, v)
+	}
+}
+
+// Values returns all possible values for IndexStatus.
+//
+// There is no guarantee on the order of the values in the slice.
+func (f *IndexStatus) Values() []IndexStatus {
+	return []IndexStatus{
+		IndexStatusDownloading,
+		IndexStatusOffline,
+		IndexStatusOfflineFailed,
+		IndexStatusOnline,
+		IndexStatusOnlineContinuousUpdate,
+		IndexStatusOnlineDirectAccess,
+		IndexStatusOnlineNoPendingUpdate,
+		IndexStatusOnlinePipelineFailed,
+		IndexStatusOnlineTriggeredUpdate,
+		IndexStatusOnlineUpdatingPipelineResources,
+		IndexStatusProvisioning,
+		IndexStatusProvisioningEndpoint,
+		IndexStatusProvisioningIndex,
+		IndexStatusProvisioningInitialSnapshot,
+		IndexStatusProvisioningPipelineResources,
+	}
+}
+
+// Type always returns IndexStatus to satisfy [pflag.Value] interface
+func (f *IndexStatus) Type() string {
+	return "IndexStatus"
 }
 
 // The subtype of the AI Search index, determining the indexing and retrieval
@@ -656,9 +914,10 @@ func (s ListEndpointsRequest) MarshalJSON() ([]byte, error) {
 }
 
 type ListIndexesRequest struct {
-	// Name of the endpoint
+	// Name of the endpoint whose indexes to list.
 	EndpointName string `json:"-" url:"endpoint_name"`
-	// Token for pagination
+	// Page token returned by a previous call, used to get the next page of
+	// results.
 	PageToken string `json:"-" url:"page_token,omitempty"`
 
 	ForceSendFields []string `json:"-" url:"-"`
@@ -685,7 +944,8 @@ type ListVectorIndexesResponse struct {
 	// A token that can be used to get the next page of results. If not present,
 	// there are no more results to show.
 	NextPageToken string `json:"next_page_token,omitempty"`
-
+	// Indexes served by the endpoint. Each entry is a summary without the index
+	// specification and status; use Get an index to retrieve them.
 	VectorIndexes []MiniVectorIndex `json:"vector_indexes,omitempty"`
 
 	ForceSendFields []string `json:"-" url:"-"`
@@ -719,11 +979,19 @@ func (s MapStringValueEntry) MarshalJSON() ([]byte, error) {
 
 // Metric specification
 type Metric struct {
-	// Metric labels
+	// Labels that restrict the metric to matching series, for example to a
+	// single index. Endpoint-level metrics do not accept labels.
 	Labels []MetricLabel `json:"labels,omitempty"`
-	// Metric name
+	// Metric name. Supported metrics include: `EndpointHealthStatus`,
+	// `IndexRequestCount`, `IndexRequestLatency`,
+	// `IndexRequestErrorSourceCount`, `IndexRequestGuidanceCount`,
+	// `IndexRequestGuidancePeakRate`, `IndexIngestedRows`, and
+	// `IndexEmbeddedRows`. Availability depends on the endpoint type and
+	// region. An unknown name is rejected with an error that lists the
+	// available metric names.
 	Name string `json:"name,omitempty"`
-	// Percentile for the metric
+	// Percentile for latency metrics, such as `IndexRequestLatency`, which
+	// require it. One of 0.5, 0.75, 0.9, 0.95, or 0.99.
 	Percentile float64 `json:"percentile,omitempty"`
 
 	ForceSendFields []string `json:"-" url:"-"`
@@ -739,9 +1007,14 @@ func (s Metric) MarshalJSON() ([]byte, error) {
 
 // Label for a metric
 type MetricLabel struct {
-	// Label name
+	// Label name, such as `error_source`, `failure_cause`, `operation`,
+	// `request_path`, `query_type`, `response_code`, or `index_name`. Supported
+	// labels depend on the metric.
 	Name string `json:"name,omitempty"`
-	// Label value
+	// Label value, as an RE2 regular expression. The label also splits the
+	// result by its values, so `.+` returns one series per value. Some labels,
+	// such as `operation`, accept only `.+`, `.*`, or listed values joined by
+	// `|`.
 	Value string `json:"value,omitempty"`
 
 	ForceSendFields []string `json:"-" url:"-"`
@@ -757,9 +1030,9 @@ func (s MetricLabel) MarshalJSON() ([]byte, error) {
 
 // Single metric value at a specific timestamp
 type MetricValue struct {
-	// Timestamp of the metric value (milliseconds since epoch)
+	// Timestamp of the metric value, in seconds since the Unix epoch.
 	Timestamp int64 `json:"timestamp,omitempty"`
-	// Metric value
+	// Value of the metric at `timestamp`.
 	Value float64 `json:"value,omitempty"`
 
 	ForceSendFields []string `json:"-" url:"-"`
@@ -775,9 +1048,10 @@ func (s MetricValue) MarshalJSON() ([]byte, error) {
 
 // Collection of metric values for a specific metric
 type MetricValues struct {
-	// Metric specification
+	// The metric this time series was computed for, including the labels that
+	// identify the series.
 	Metric *Metric `json:"metric,omitempty"`
-	// Time series of metric values
+	// Each entry is one data point of the time series.
 	Values []MetricValue `json:"values,omitempty"`
 }
 
@@ -785,20 +1059,31 @@ func (s *MetricValues) UnmarshalJSON(b []byte) error {
 	return marshal.Unmarshal(b, s)
 }
 
+// An AI Search index stores vectors and metadata on an endpoint and serves
+// vector similarity, full-text and hybrid search queries over them. A Delta
+// Sync index is kept in sync with a source table, with embeddings either
+// computed by Databricks from a text column or supplied by you in a vector
+// column; a Direct Vector Access index holds rows that you write through the
+// upsert and delete data APIs. See
+// https://docs.databricks.com/aws/en/ai-search/create-ai-search for how to
+// choose between them.
 type MiniVectorIndex struct {
 	// The user who created the index.
 	Creator string `json:"creator,omitempty"`
 	// ID of the endpoint associated with the index.
 	EndpointId string `json:"endpoint_id,omitempty"`
-	// Name of the endpoint associated with the index
+	// Name of the endpoint that serves the index.
 	EndpointName string `json:"endpoint_name,omitempty"`
-	// The subtype of the index.
+	// Subtype of the index. A `HYBRID` index supports vector similarity,
+	// full-text and hybrid queries; a `FULL_TEXT` index has no embeddings and
+	// supports only full-text queries.
 	IndexSubtype IndexSubtype `json:"index_subtype,omitempty"`
-
+	// Type of the index, which determines whether `delta_sync_index_spec` or
+	// `direct_access_index_spec` describes it.
 	IndexType VectorIndexType `json:"index_type,omitempty"`
-	// Name of the index
+	// Three-level Unity Catalog name of the index.
 	Name string `json:"name,omitempty"`
-	// Primary key of the index
+	// Name of the column that uniquely identifies each row of the index.
 	PrimaryKey string `json:"primary_key,omitempty"`
 
 	ForceSendFields []string `json:"-" url:"-"`
@@ -824,6 +1109,8 @@ func (s *PatchEndpointBudgetPolicyRequest) UnmarshalJSON(b []byte) error {
 }
 
 type PatchEndpointBudgetPolicyResponse struct {
+	// The requested budget policy ID, returned when the endpoint was already
+	// using it.
 	BudgetPolicyId string `json:"budget_policy_id,omitempty"`
 	// The budget policy applied to the AI Search endpoint.
 	EffectiveBudgetPolicyId string `json:"effective_budget_policy_id,omitempty"`
@@ -843,7 +1130,8 @@ type PatchEndpointRequest struct {
 	// Name of the AI Search endpoint
 	EndpointName string `json:"-" url:"-"`
 	// Target QPS for the endpoint. Best-effort; the system does not guarantee
-	// this QPS will be achieved.
+	// this QPS will be achieved. Set to -1 to clear the Target QPS, as if it
+	// had never been set.
 	TargetQps int64 `json:"target_qps,omitempty"`
 
 	ForceSendFields []string `json:"-" url:"-"`
@@ -908,7 +1196,7 @@ func (f *PipelineType) Type() string {
 
 // Request payload for getting next page of results.
 type QueryVectorIndexNextPageRequest struct {
-	// Name of the endpoint.
+	// Name of the endpoint that serves the index.
 	EndpointName string `json:"endpoint_name,omitempty"`
 	// Name of the vector index to query.
 	IndexName string `json:"-" url:"-"`
@@ -928,7 +1216,8 @@ func (s QueryVectorIndexNextPageRequest) MarshalJSON() ([]byte, error) {
 }
 
 type QueryVectorIndexRequest struct {
-	// List of column names to include in the response.
+	// Names of the columns to return for each result. At least one column is
+	// required, and only columns that are part of the index can be returned.
 	Columns []string `json:"columns"`
 	// Column names used to retrieve data to send to the reranker.
 	ColumnsToRerank []string `json:"columns_to_rerank,omitempty"`
@@ -938,29 +1227,39 @@ type QueryVectorIndexRequest struct {
 	// [[from,to],...]"` - inclusive numeric ranges `TOP` and `BUCKETS` are
 	// case-insensitive. A column may appear at most once.
 	Facets []string `json:"facets,omitempty"`
-	// JSON string representing query filters.
-	//
-	// Example filters:
-	//
-	// - `{"id <": 5}`: Filter for id less than 5. - `{"id >": 5}`: Filter for
-	// id greater than 5. - `{"id <=": 5}`: Filter for id less than equal to 5.
-	// - `{"id >=": 5}`: Filter for id greater than equal to 5. - `{"id": 5}`:
-	// Filter for id equal to 5.
+	// Filters to apply to the results, as a JSON object serialized to a string.
+	// Each key is a column name, optionally followed by a space and an
+	// operator, and each value is the value or list of values to compare the
+	// column against. A key without an operator matches the value exactly, or
+	// any of the listed values. Supported operators are `NOT`, `<`, `<=`, `>`,
+	// `>=`, `OR` and `LIKE`; see
+	// https://docs.databricks.com/aws/en/ai-search/query-ai-search for their
+	// semantics. This field is not supported on storage-optimized endpoints.
 	FiltersJson string `json:"filters_json,omitempty"`
 	// Name of the vector index to query.
 	IndexName string `json:"-" url:"-"`
-	// Number of results to return. Defaults to 10.
+	// Maximum number of results to return. It must be greater than 0 and
+	// defaults to 10. By default, a `HYBRID` query can return at most 200
+	// results.
 	NumResults int `json:"num_results,omitempty"`
 	// Text columns to search for `query_text`. When empty, all text columns are
 	// searched.
 	QueryColumns []string `json:"query_columns,omitempty"`
-	// Query text. Required for Delta Sync Index using model endpoint.
+	// Text to search for. Use it for an index with Databricks-managed
+	// embeddings, which embeds the text with the index's embedding model
+	// endpoint, and for `FULL_TEXT` queries on any index. A `HYBRID` query on
+	// an index with managed embeddings requires only `query_text`.
 	QueryText string `json:"query_text,omitempty"`
 	// The query type to use. Choices are `ANN` and `HYBRID` and `FULL_TEXT`.
 	// Defaults to `ANN`.
 	QueryType string `json:"query_type,omitempty"`
-	// Query vector. Required for Direct Vector Access Index and Delta Sync
-	// Index using self-managed vectors.
+	// Embedding vector to search for. Use it for an index whose embeddings you
+	// compute yourself: a Direct Vector Access index or a Delta Sync index with
+	// `embedding_vector_columns`. A `HYBRID` query on a Delta Sync index with
+	// `embedding_vector_columns`, or on a Direct Vector Access index without
+	// `embedding_source_columns`, requires both `query_vector` and
+	// `query_text`. A Direct Vector Access index with
+	// `embedding_source_columns` can be queried with `query_text` alone.
 	QueryVector []float64 `json:"query_vector,omitempty"`
 	// If set, the top 50 results are reranked with the Databricks Reranker
 	// model before returning the `num_results` results to the user. The setting
@@ -1032,6 +1331,8 @@ func (s RerankerConfig) MarshalJSON() ([]byte, error) {
 }
 
 type RerankerConfigRerankerParameters struct {
+	// Names of the columns whose values are sent to the reranker. List the most
+	// relevant column first, since the order affects the ranking.
 	ColumnsToRerank []string `json:"columns_to_rerank,omitempty"`
 }
 
@@ -1081,17 +1382,23 @@ func (s ResultManifest) MarshalJSON() ([]byte, error) {
 
 // Request to retrieve user-visible metrics
 type RetrieveUserVisibleMetricsRequest struct {
-	// End time for metrics query
+	// End of the time range. Defaults to the current time. Must be later than
+	// `start_time`.
 	EndTime string `json:"end_time,omitempty"`
-	// Granularity in seconds
+	// Requested interval between data points, in seconds. Defaults to 60, which
+	// is also the minimum. The server may return a finer or coarser interval:
+	// 60 seconds only for time ranges of 1 hour or less, otherwise 300 seconds
+	// or more. Read the interval from the returned timestamps.
 	GranularityInSeconds int `json:"granularity_in_seconds,omitempty"`
-	// List of metrics to retrieve
+	// Metrics to retrieve. Each entry names a metric and optionally narrows it
+	// with labels or a percentile. An unknown metric name fails the whole
+	// request, and an empty list returns no series.
 	Metrics []Metric `json:"metrics,omitempty"`
-	// AI Search endpoint name
+	// Name of the endpoint whose metrics to retrieve.
 	Name string `json:"-" url:"-"`
-	// Token for pagination
+	// Not used. The response returns all data points in one page.
 	PageToken string `json:"page_token,omitempty"`
-	// Start time for metrics query
+	// Start of the time range. Required. Must be within the last 169 hours.
 	StartTime string `json:"start_time,omitempty"`
 
 	ForceSendFields []string `json:"-" url:"-"`
@@ -1107,10 +1414,10 @@ func (s RetrieveUserVisibleMetricsRequest) MarshalJSON() ([]byte, error) {
 
 // Response containing user-visible metrics
 type RetrieveUserVisibleMetricsResponse struct {
-	// Collection of metric values
+	// One time series for each requested metric and each combination of label
+	// values it was broken down by.
 	MetricValues []MetricValues `json:"metric_values,omitempty"`
-	// A token that can be used to get the next page of results. If not present,
-	// there are no more results to show.
+	// Not set. The response returns all data points in one page.
 	NextPageToken string `json:"next_page_token,omitempty"`
 
 	ForceSendFields []string `json:"-" url:"-"`
@@ -1199,6 +1506,24 @@ func (s *ScanVectorIndexResponse) UnmarshalJSON(b []byte) error {
 
 func (s ScanVectorIndexResponse) MarshalJSON() ([]byte, error) {
 	return marshal.Marshal(s)
+}
+
+type StartEndpointRequest struct {
+	// Name of the AI Search endpoint
+	EndpointName string `json:"-" url:"-"`
+}
+
+func (s *StartEndpointRequest) UnmarshalJSON(b []byte) error {
+	return marshal.Unmarshal(b, s)
+}
+
+type StopEndpointRequest struct {
+	// Name of the AI Search endpoint
+	EndpointName string `json:"-" url:"-"`
+}
+
+func (s *StopEndpointRequest) UnmarshalJSON(b []byte) error {
+	return marshal.Unmarshal(b, s)
 }
 
 type Struct struct {
@@ -1308,7 +1633,10 @@ type UpsertDataVectorIndexRequest struct {
 	// Name of the vector index where data is to be upserted. Must be a Direct
 	// Vector Access Index.
 	IndexName string `json:"-" url:"-"`
-	// JSON string representing the data to be upserted.
+	// Rows to upsert, as a JSON array of objects serialized to a string. Each
+	// object maps column names from `schema_json` to values and must include
+	// the primary key. A row whose primary key already exists in the index is
+	// replaced.
 	InputsJson string `json:"inputs_json"`
 }
 
@@ -1349,26 +1677,40 @@ func (s Value) MarshalJSON() ([]byte, error) {
 	return marshal.Marshal(s)
 }
 
+// An AI Search index stores vectors and metadata on an endpoint and serves
+// vector similarity, full-text and hybrid search queries over them. A Delta
+// Sync index is kept in sync with a source table, with embeddings either
+// computed by Databricks from a text column or supplied by you in a vector
+// column; a Direct Vector Access index holds rows that you write through the
+// upsert and delete data APIs. See
+// https://docs.databricks.com/aws/en/ai-search/create-ai-search for how to
+// choose between them.
 type VectorIndex struct {
 	// The user who created the index.
 	Creator string `json:"creator,omitempty"`
-
+	// Specification of a Delta Sync index. Present only when `index_type` is
+	// `DELTA_SYNC`.
 	DeltaSyncIndexSpec *DeltaSyncVectorIndexSpecResponse `json:"delta_sync_index_spec,omitempty"`
-
+	// Specification of a Direct Vector Access index. Present only when
+	// `index_type` is `DIRECT_ACCESS`.
 	DirectAccessIndexSpec *DirectAccessVectorIndexSpec `json:"direct_access_index_spec,omitempty"`
 	// ID of the endpoint associated with the index.
 	EndpointId string `json:"endpoint_id,omitempty"`
-	// Name of the endpoint associated with the index
+	// Name of the endpoint that serves the index.
 	EndpointName string `json:"endpoint_name,omitempty"`
-	// The subtype of the index.
+	// Subtype of the index. A `HYBRID` index supports vector similarity,
+	// full-text and hybrid queries; a `FULL_TEXT` index has no embeddings and
+	// supports only full-text queries.
 	IndexSubtype IndexSubtype `json:"index_subtype,omitempty"`
-
+	// Type of the index, which determines whether `delta_sync_index_spec` or
+	// `direct_access_index_spec` describes it.
 	IndexType VectorIndexType `json:"index_type,omitempty"`
-	// Name of the index
+	// Three-level Unity Catalog name of the index.
 	Name string `json:"name,omitempty"`
-	// Primary key of the index
+	// Name of the column that uniquely identifies each row of the index.
 	PrimaryKey string `json:"primary_key,omitempty"`
-
+	// Current status of the index, including whether it is ready to serve
+	// queries and how many rows it holds.
 	Status *VectorIndexStatus `json:"status,omitempty"`
 
 	ForceSendFields []string `json:"-" url:"-"`
@@ -1383,13 +1725,21 @@ func (s VectorIndex) MarshalJSON() ([]byte, error) {
 }
 
 type VectorIndexStatus struct {
+	// Lifecycle and ingestion state. An online index can still have a failed
+	// update.
+	DetailedState IndexStatus `json:"detailed_state,omitempty"`
+	// Failure details, when available, for OFFLINE_FAILED or
+	// ONLINE_PIPELINE_FAILED.
+	FailedStatus *FailedStatus `json:"failed_status,omitempty"`
 	// Index API Url to be used to perform operations on the index
 	IndexUrl string `json:"index_url,omitempty"`
 	// Number of rows indexed
 	IndexedRowCount int64 `json:"indexed_row_count,omitempty"`
-	// Message associated with the index status
+	// Human-readable description of the current status.
 	Message string `json:"message,omitempty"`
-	// Whether the index is ready for search
+	// Whether the index can serve queries. This does not mean the latest update
+	// succeeded or that all source-table changes have been indexed; check
+	// detailed_state for update failures.
 	Ready bool `json:"ready,omitempty"`
 
 	ForceSendFields []string `json:"-" url:"-"`

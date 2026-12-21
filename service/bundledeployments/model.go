@@ -10,6 +10,56 @@ import (
 	"github.com/databricks/databricks-sdk-go/marshal"
 )
 
+// A request to update operations in a single version atomically.
+type BatchUpdateOperationsRequest struct {
+	// The parent version. Format:
+	// deployments/{deployment_id}/versions/{version_id}
+	Parent string `json:"-" url:"-"`
+	// Provide between 1 and 20 updates. Operations must be distinct and belong
+	// to parent. Clients should keep the total serialized request size below 1
+	// MiB.
+	Requests []UpdateOperationRequest `json:"requests"`
+}
+
+func (s *BatchUpdateOperationsRequest) UnmarshalJSON(b []byte) error {
+	return marshal.Unmarshal(b, s)
+}
+
+// The response contains updated operations in request order after every update
+// succeeds.
+type BatchUpdateOperationsResponse struct {
+	// The updated operations in the same order as the requests. Like
+	// UpdateOperation, returned operations omit state; read it from Resources.
+	Operations []Operation `json:"operations,omitempty"`
+}
+
+func (s *BatchUpdateOperationsResponse) UnmarshalJSON(b []byte) error {
+	return marshal.Unmarshal(b, s)
+}
+
+type CheckEnrollmentsRequest struct {
+	// Names of the features to check, for example `record_history_auto`.
+	// Provide at least 1 and at most 100 names. Duplicates are ignored.
+	Features []string `json:"-" url:"features"`
+}
+
+func (s *CheckEnrollmentsRequest) UnmarshalJSON(b []byte) error {
+	return marshal.Unmarshal(b, s)
+}
+
+// Reports, for each requested feature that the service recognizes, whether the
+// calling workspace is enrolled in it.
+type CheckEnrollmentsResponse struct {
+	// Whether the workspace is enrolled in each requested feature that the
+	// service recognizes, keyed by feature name. A feature the service does not
+	// recognize is omitted; clients must treat a missing key as not enrolled.
+	Enrollments map[string]bool `json:"enrollments,omitempty"`
+}
+
+func (s *CheckEnrollmentsResponse) UnmarshalJSON(b []byte) error {
+	return marshal.Unmarshal(b, s)
+}
+
 // A request to complete a Version.
 type CompleteVersionRequest struct {
 	// The reason for completing the version. Must be VERSION_COMPLETE_SUCCESS
@@ -124,14 +174,11 @@ type Deployment struct {
 	// Git provenance of the deployment's source, derived from the latest
 	// version.
 	GitInfo *GitInfo `json:"git_info,omitempty"`
-	// The workspace path of the existing folder where the deployment is
-	// initially created. Must be absolute and canonical, with single
-	// separators, no `.` or `..` segments, and no trailing slash unless the
-	// path is `/`. It may contain at most 24 path segments, excluding an
-	// optional leading `/Workspace` segment. The complete path may contain up
-	// to 1,024 characters, and each segment may contain up to 511 characters.
-	// This field is input only and is not returned in create, get, or list
-	// responses.
+	// Absolute path of the existing parent folder. Repeated slashes collapse
+	// and a trailing slash is removed except for `/`. `.` and `..` segments are
+	// invalid. At most 24 segments are allowed, excluding a leading
+	// `/Workspace`. The limit is 1,024 characters total and 511 per segment.
+	// This is input only.
 	InitialParentPath string `json:"initial_parent_path,omitempty"`
 	// The version_id of the most recent version that completed successfully.
 	// Unset until a version has completed successfully. Unlike last_version_id,
@@ -152,7 +199,8 @@ type Deployment struct {
 	// name). Empty if authoritative deployment metadata does not identify a
 	// modifier or the principal cannot be resolved.
 	UpdatedBy string `json:"updated_by,omitempty"`
-	// Workspace location of the deployment.
+	// Workspace location of the deployment. Repeated slashes in absolute paths
+	// are collapsed, and a trailing slash is removed except for `/`.
 	WorkspaceInfo *WorkspaceInfo `json:"workspace_info,omitempty"`
 
 	ForceSendFields []string `json:"-" url:"-"`
@@ -688,13 +736,13 @@ type Operation struct {
 	// (the AIP-154 concurrency token for this resource, realized as a sequence
 	// number rather than an opaque etag). The server assigns 0 when the
 	// operation is created and increments it on every successful
-	// UpdateOperation, so a never-updated operation is at 0 and the first
-	// successful update makes it 1. It is OPTIONAL rather than OUTPUT_ONLY
-	// because it is dual-purpose: GetOperation returns the current value, and
-	// UpdateOperation reads the caller-supplied value as a precondition. The
-	// caller must echo the value it last observed; if it no longer matches the
-	// server's value, the update is rejected with ABORTED so the caller can
-	// re-read and retry.
+	// UpdateOperation or BatchUpdateOperations. The first successful update
+	// changes it from 0 to 1. It is OPTIONAL rather than OUTPUT_ONLY because it
+	// is dual-purpose: reads return the current value, and updates require the
+	// caller-supplied value as a precondition, including 0 for the first
+	// update. The caller must echo the value it last observed; if it no longer
+	// matches the server's value, the update is rejected with ABORTED so the
+	// caller can re-read and retry.
 	SequenceId int64 `json:"sequence_id,omitempty"`
 	// Serialized local config state after the operation. Its presence records
 	// whether the resource is still tracked by the deployment. Explicitly
@@ -727,7 +775,7 @@ type Operation struct {
 	Status OperationStatus `json:"status,omitempty"`
 	// When the operation was last updated. Set to `create_time` when the
 	// operation is created and to the server timestamp on each successful
-	// UpdateOperation.
+	// UpdateOperation or BatchUpdateOperations.
 	UpdateTime *time.Time `json:"update_time,omitempty"`
 
 	ForceSendFields []string `json:"-" url:"-"`
@@ -758,6 +806,8 @@ const OperationActionTypeOperationActionTypeRecreate OperationActionType = `OPER
 
 const OperationActionTypeOperationActionTypeResize OperationActionType = `OPERATION_ACTION_TYPE_RESIZE`
 
+const OperationActionTypeOperationActionTypeUnbind OperationActionType = `OPERATION_ACTION_TYPE_UNBIND`
+
 const OperationActionTypeOperationActionTypeUpdate OperationActionType = `OPERATION_ACTION_TYPE_UPDATE`
 
 const OperationActionTypeOperationActionTypeUpdateWithId OperationActionType = `OPERATION_ACTION_TYPE_UPDATE_WITH_ID`
@@ -770,11 +820,11 @@ func (f *OperationActionType) String() string {
 // Set raw string value and validate it against allowed values
 func (f *OperationActionType) Set(v string) error {
 	switch v {
-	case `OPERATION_ACTION_TYPE_BIND`, `OPERATION_ACTION_TYPE_BIND_AND_UPDATE`, `OPERATION_ACTION_TYPE_CREATE`, `OPERATION_ACTION_TYPE_DELETE`, `OPERATION_ACTION_TYPE_INITIAL_REGISTER`, `OPERATION_ACTION_TYPE_RECREATE`, `OPERATION_ACTION_TYPE_RESIZE`, `OPERATION_ACTION_TYPE_UPDATE`, `OPERATION_ACTION_TYPE_UPDATE_WITH_ID`:
+	case `OPERATION_ACTION_TYPE_BIND`, `OPERATION_ACTION_TYPE_BIND_AND_UPDATE`, `OPERATION_ACTION_TYPE_CREATE`, `OPERATION_ACTION_TYPE_DELETE`, `OPERATION_ACTION_TYPE_INITIAL_REGISTER`, `OPERATION_ACTION_TYPE_RECREATE`, `OPERATION_ACTION_TYPE_RESIZE`, `OPERATION_ACTION_TYPE_UNBIND`, `OPERATION_ACTION_TYPE_UPDATE`, `OPERATION_ACTION_TYPE_UPDATE_WITH_ID`:
 		*f = OperationActionType(v)
 		return nil
 	default:
-		return fmt.Errorf(`value "%s" is not one of "OPERATION_ACTION_TYPE_BIND", "OPERATION_ACTION_TYPE_BIND_AND_UPDATE", "OPERATION_ACTION_TYPE_CREATE", "OPERATION_ACTION_TYPE_DELETE", "OPERATION_ACTION_TYPE_INITIAL_REGISTER", "OPERATION_ACTION_TYPE_RECREATE", "OPERATION_ACTION_TYPE_RESIZE", "OPERATION_ACTION_TYPE_UPDATE", "OPERATION_ACTION_TYPE_UPDATE_WITH_ID"`, v)
+		return fmt.Errorf(`value "%s" is not one of "OPERATION_ACTION_TYPE_BIND", "OPERATION_ACTION_TYPE_BIND_AND_UPDATE", "OPERATION_ACTION_TYPE_CREATE", "OPERATION_ACTION_TYPE_DELETE", "OPERATION_ACTION_TYPE_INITIAL_REGISTER", "OPERATION_ACTION_TYPE_RECREATE", "OPERATION_ACTION_TYPE_RESIZE", "OPERATION_ACTION_TYPE_UNBIND", "OPERATION_ACTION_TYPE_UPDATE", "OPERATION_ACTION_TYPE_UPDATE_WITH_ID"`, v)
 	}
 }
 
@@ -790,6 +840,7 @@ func (f *OperationActionType) Values() []OperationActionType {
 		OperationActionTypeOperationActionTypeInitialRegister,
 		OperationActionTypeOperationActionTypeRecreate,
 		OperationActionTypeOperationActionTypeResize,
+		OperationActionTypeOperationActionTypeUnbind,
 		OperationActionTypeOperationActionTypeUpdate,
 		OperationActionTypeOperationActionTypeUpdateWithId,
 	}
@@ -915,6 +966,8 @@ func (s *UpdateDeploymentRequest) UnmarshalJSON(b []byte) error {
 	return marshal.Unmarshal(b, s)
 }
 
+// A request to update an Operation. Only `state`, `error_message`,
+// `resource_id`, `status`, and `dashboard_metadata` may be updated.
 type UpdateOperationRequest struct {
 	// Resource name of the operation. Format:
 	// deployments/{deployment_id}/versions/{version_id}/operations/{resource_key}
@@ -927,7 +980,19 @@ type UpdateOperationRequest struct {
 	// The set of fields to update. Required; supported paths are `state`,
 	// `error_message`, `resource_id`, `status`, and `dashboard_metadata`. An
 	// empty mask or any other path is rejected with INVALID_PARAMETER_VALUE.
-	UpdateMask fieldmask.FieldMask `json:"-" url:"update_mask"`
+	//
+	// The field mask must be a single string, with multiple fields separated by
+	// commas (no spaces). The field path is relative to the resource object,
+	// using a dot (`.`) to navigate sub-fields (e.g., `author.given_name`).
+	// Specification of elements in sequence or map fields is not allowed, as
+	// only the entire collection field can be specified. Field names must
+	// exactly match the resource field names.
+	//
+	// A field mask of `*` indicates full replacement. It’s recommended to
+	// always explicitly list the fields being updated and avoid using `*`
+	// wildcards, as it can lead to unintended results if the API changes in the
+	// future.
+	UpdateMask fieldmask.FieldMask `json:"update_mask" url:"update_mask"`
 }
 
 func (s *UpdateOperationRequest) UnmarshalJSON(b []byte) error {
@@ -980,6 +1045,10 @@ type Version struct {
 	// mismatch, so a deploy racing against a concurrent deploy is rejected
 	// rather than silently overwriting it.
 	PreviousVersionId string `json:"previous_version_id,omitempty"`
+	// What created this version, as the client reports it. Set by the client on
+	// creation and immutable thereafter. Unset when the client does not report
+	// it.
+	Source *VersionSource `json:"source,omitempty"`
 	// Status of the version: IN_PROGRESS or COMPLETED.
 	Status VersionStatus `json:"status,omitempty"`
 	// Target name of the deployment, captured at the time of this version.
@@ -1049,6 +1118,73 @@ func (f *VersionComplete) Values() []VersionComplete {
 // Type always returns VersionComplete to satisfy [pflag.Value] interface
 func (f *VersionComplete) Type() string {
 	return "VersionComplete"
+}
+
+// What created a version, as the client reports it.
+type VersionSource struct {
+	// The auto-deploy attempt that created the version, in the format
+	// `webhook-triggers/{trigger_id}/attempts/{attempt_id}`, where both IDs are
+	// lowercase UUIDs. Requires `kind` to be `VERSION_SOURCE_KIND_AUTO_DEPLOY`.
+	AutoDeployAttempt string `json:"auto_deploy_attempt,omitempty"`
+	// The kind of client that created the version.
+	Kind VersionSourceKind `json:"kind,omitempty"`
+
+	ForceSendFields []string `json:"-" url:"-"`
+}
+
+func (s *VersionSource) UnmarshalJSON(b []byte) error {
+	return marshal.Unmarshal(b, s)
+}
+
+func (s VersionSource) MarshalJSON() ([]byte, error) {
+	return marshal.Marshal(s)
+}
+
+// The kind of client that created a version.
+type VersionSourceKind string
+
+const VersionSourceKindVersionSourceKindAutoDeploy VersionSourceKind = `VERSION_SOURCE_KIND_AUTO_DEPLOY`
+
+const VersionSourceKindVersionSourceKindCiCd VersionSourceKind = `VERSION_SOURCE_KIND_CI_CD`
+
+const VersionSourceKindVersionSourceKindCliInteractive VersionSourceKind = `VERSION_SOURCE_KIND_CLI_INTERACTIVE`
+
+const VersionSourceKindVersionSourceKindWorkspaceUi VersionSourceKind = `VERSION_SOURCE_KIND_WORKSPACE_UI`
+
+const VersionSourceKindVersionSourceKindZeroOps VersionSourceKind = `VERSION_SOURCE_KIND_ZERO_OPS`
+
+// String representation for [fmt.Print]
+func (f *VersionSourceKind) String() string {
+	return string(*f)
+}
+
+// Set raw string value and validate it against allowed values
+func (f *VersionSourceKind) Set(v string) error {
+	switch v {
+	case `VERSION_SOURCE_KIND_AUTO_DEPLOY`, `VERSION_SOURCE_KIND_CI_CD`, `VERSION_SOURCE_KIND_CLI_INTERACTIVE`, `VERSION_SOURCE_KIND_WORKSPACE_UI`, `VERSION_SOURCE_KIND_ZERO_OPS`:
+		*f = VersionSourceKind(v)
+		return nil
+	default:
+		return fmt.Errorf(`value "%s" is not one of "VERSION_SOURCE_KIND_AUTO_DEPLOY", "VERSION_SOURCE_KIND_CI_CD", "VERSION_SOURCE_KIND_CLI_INTERACTIVE", "VERSION_SOURCE_KIND_WORKSPACE_UI", "VERSION_SOURCE_KIND_ZERO_OPS"`, v)
+	}
+}
+
+// Values returns all possible values for VersionSourceKind.
+//
+// There is no guarantee on the order of the values in the slice.
+func (f *VersionSourceKind) Values() []VersionSourceKind {
+	return []VersionSourceKind{
+		VersionSourceKindVersionSourceKindAutoDeploy,
+		VersionSourceKindVersionSourceKindCiCd,
+		VersionSourceKindVersionSourceKindCliInteractive,
+		VersionSourceKindVersionSourceKindWorkspaceUi,
+		VersionSourceKindVersionSourceKindZeroOps,
+	}
+}
+
+// Type always returns VersionSourceKind to satisfy [pflag.Value] interface
+func (f *VersionSourceKind) Type() string {
+	return "VersionSourceKind"
 }
 
 // Status of a version.

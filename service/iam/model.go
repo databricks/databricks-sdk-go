@@ -9,13 +9,13 @@ import (
 )
 
 type AccessControlRequest struct {
-	// name of the group
+	// Display name of the group.
 	GroupName string `json:"group_name,omitempty"`
-
+	// Permission level to grant to the principal.
 	PermissionLevel PermissionLevel `json:"permission_level,omitempty"`
-	// application ID of a service principal
+	// Application ID of the service principal.
 	ServicePrincipalName string `json:"service_principal_name,omitempty"`
-	// name of the user
+	// Username of the user, which is the user's email address.
 	UserName string `json:"user_name,omitempty"`
 
 	ForceSendFields []string `json:"-" url:"-"`
@@ -30,15 +30,16 @@ func (s AccessControlRequest) MarshalJSON() ([]byte, error) {
 }
 
 type AccessControlResponse struct {
-	// All permissions.
+	// Permission levels the principal holds on the object, both granted
+	// directly and inherited.
 	AllPermissions []Permission `json:"all_permissions,omitempty"`
 	// Display name of the user or service principal.
 	DisplayName string `json:"display_name,omitempty"`
-	// name of the group
+	// Display name of the group.
 	GroupName string `json:"group_name,omitempty"`
-	// Name of the service principal.
+	// Application ID of the service principal.
 	ServicePrincipalName string `json:"service_principal_name,omitempty"`
-	// name of the user
+	// Username of the user, which is the user's email address.
 	UserName string `json:"user_name,omitempty"`
 
 	ForceSendFields []string `json:"-" url:"-"`
@@ -52,20 +53,29 @@ func (s AccessControlResponse) MarshalJSON() ([]byte, error) {
 	return marshal.Marshal(s)
 }
 
+// Represents a group of users, service principals and other groups in the
+// Databricks account. Members inherit the permissions that are granted to the
+// group.
 type AccountGroup struct {
-	// Databricks account ID
+	// Identifies the Databricks account that the group belongs to.
 	AccountId string `json:"account_id,omitempty"`
-	// String that represents a human-readable group name
+	// Identifies the group by a human-readable name. The name must be unique
+	// within the account and must not exceed 255 characters.
 	DisplayName string `json:"displayName,omitempty"`
-	// external_id should be unique for identifying groups
+	// Identifies the group in an external identity provider. Identity providers
+	// use it to match the groups they manage to Databricks groups, so it should
+	// be unique among the groups in the account.
 	ExternalId string `json:"externalId,omitempty"`
-	// Databricks group ID
+	// Identifies the group within Databricks. Databricks generates the ID when
+	// the group is created.
 	Id string `json:"id,omitempty"`
-
+	// Lists the members of the group. Each entry identifies a user, service
+	// principal or group in the account by its ID in the value sub-attribute.
 	Members []ComplexValue `json:"members,omitempty"`
 	// Container for the group identifier. Workspace local versus account.
 	Meta *ResourceMeta `json:"meta,omitempty"`
-	// Indicates if the group has the admin role.
+	// Lists the account roles that are assigned to the group. The only
+	// supported role value is `account_admin`.
 	Roles []ComplexValue `json:"roles,omitempty"`
 
 	ForceSendFields []string `json:"-" url:"-"`
@@ -79,20 +89,31 @@ func (s AccountGroup) MarshalJSON() ([]byte, error) {
 	return marshal.Marshal(s)
 }
 
+// Represents a service principal in the Databricks account. Service principals
+// are identities for jobs, automated tools and systems such as scripts, apps
+// and CI/CD platforms.
 type AccountServicePrincipal struct {
-	// Databricks account ID
+	// Identifies the Databricks account that the service principal belongs to.
 	AccountId string `json:"account_id,omitempty"`
-	// If this user is active
+	// Indicates whether the service principal is active. A deactivated service
+	// principal cannot authenticate or access Databricks APIs, but it keeps its
+	// permissions.
 	Active bool `json:"active,omitempty"`
-	// UUID relating to the service principal
+	// Identifies the service principal when it authenticates to Databricks.
+	// Databricks generates the application ID, except on Azure, where it can be
+	// the application ID of a Microsoft Entra ID service principal.
 	ApplicationId string `json:"applicationId,omitempty"`
-	// String that represents a concatenation of given and family names.
+	// Identifies the service principal by a human-readable name.
 	DisplayName string `json:"displayName,omitempty"`
-
+	// Identifies the service principal in an external identity provider.
+	// Identity providers use it to match the service principals they manage to
+	// Databricks service principals.
 	ExternalId string `json:"externalId,omitempty"`
-	// Databricks service principal ID.
+	// Identifies the service principal within Databricks. Databricks generates
+	// the ID when the service principal is created.
 	Id string `json:"id,omitempty"`
-	// Indicates if the group has the admin role.
+	// Lists the account roles that are assigned to the service principal. The
+	// only supported role value is `account_admin`.
 	Roles []ComplexValue `json:"roles,omitempty"`
 
 	ForceSendFields []string `json:"-" url:"-"`
@@ -281,17 +302,20 @@ func (s *ConsistencyToken) UnmarshalJSON(b []byte) error {
 }
 
 type CreateAccountGroupRequest struct {
-	// String that represents a human-readable group name
+	// Sets the human-readable name of the group. The name must be unique within
+	// the account and must not exceed 255 characters.
 	DisplayName string `json:"displayName,omitempty"`
-
+	// Sets the identifier of the group in an external identity provider.
 	ExternalId string `json:"externalId,omitempty"`
-	// Databricks group ID
+	// Identifies the group within Databricks.
 	Id string `json:"id,omitempty"`
-
+	// Lists the members of the group. Each entry identifies a user, service
+	// principal or group in the account by its ID in the value sub-attribute.
 	Members []ComplexValue `json:"members,omitempty"`
 	// Container for the group identifier. Workspace local versus account.
 	Meta *ResourceMeta `json:"meta,omitempty"`
-	// Indicates if the group has the admin role.
+	// Lists the account roles that are assigned to the group. The only
+	// supported role value is `account_admin`.
 	Roles []ComplexValue `json:"roles,omitempty"`
 
 	ForceSendFields []string `json:"-" url:"-"`
@@ -306,17 +330,24 @@ func (s CreateAccountGroupRequest) MarshalJSON() ([]byte, error) {
 }
 
 type CreateAccountServicePrincipalRequest struct {
-	// If this user is active
+	// Indicates whether the service principal is active. A deactivated service
+	// principal cannot authenticate or access Databricks APIs, but it keeps its
+	// permissions.
 	Active bool `json:"active,omitempty"`
-	// UUID relating to the service principal
+	// Sets the application ID of a Microsoft Entra ID service principal. Only
+	// Azure accepts this field. On AWS and GCP, Databricks generates the
+	// application ID and rejects requests that set it.
 	ApplicationId string `json:"applicationId,omitempty"`
-	// String that represents a concatenation of given and family names.
+	// Sets the human-readable name of the service principal. The name is
+	// required unless the request sets `applicationId`.
 	DisplayName string `json:"displayName,omitempty"`
-
+	// Sets the identifier of the service principal in an external identity
+	// provider.
 	ExternalId string `json:"externalId,omitempty"`
-	// Databricks service principal ID.
+	// Identifies the service principal within Databricks.
 	Id string `json:"id,omitempty"`
-	// Indicates if the group has the admin role.
+	// Lists the account roles that are assigned to the service principal. The
+	// only supported role value is `account_admin`.
 	Roles []ComplexValue `json:"roles,omitempty"`
 
 	ForceSendFields []string `json:"-" url:"-"`
@@ -392,6 +423,19 @@ func (s *CreateGroupRequest) UnmarshalJSON(b []byte) error {
 
 func (s CreateGroupRequest) MarshalJSON() ([]byte, error) {
 	return marshal.Marshal(s)
+}
+
+type CreateRestrictedSharingGroupRequest struct {
+	// The restricted sharing group to create. It has no client-set fields; the
+	// group is identified by restricted_sharing_group_id.
+	RestrictedSharingGroup RestrictedSharingGroup `json:"restricted_sharing_group"`
+	// The numeric id of the group to restrict. The group must belong to the
+	// caller's account and can't be a system group.
+	RestrictedSharingGroupId string `json:"-" url:"restricted_sharing_group_id"`
+}
+
+func (s *CreateRestrictedSharingGroupRequest) UnmarshalJSON(b []byte) error {
+	return marshal.Unmarshal(b, s)
 }
 
 type CreateServicePrincipalRequest struct {
@@ -504,6 +548,16 @@ type DeleteGroupRequest struct {
 }
 
 func (s *DeleteGroupRequest) UnmarshalJSON(b []byte) error {
+	return marshal.Unmarshal(b, s)
+}
+
+type DeleteRestrictedSharingGroupRequest struct {
+	// The name of the restricted sharing group to delete. Format:
+	// `restricted-sharing-groups/{restricted_sharing_group_id}`
+	Name string `json:"-" url:"-"`
+}
+
+func (s *DeleteRestrictedSharingGroupRequest) UnmarshalJSON(b []byte) error {
 	return marshal.Unmarshal(b, s)
 }
 
@@ -648,6 +702,10 @@ func (s *GetPasswordPermissionsRequest) UnmarshalJSON(b []byte) error {
 }
 
 type GetPermissionLevelsRequest struct {
+	// The id of the object. It is the id that the object's own API uses, for
+	// example the cluster id for clusters, the job id for jobs, and the
+	// workspace object id for notebooks and directories. For the
+	// `authorization` object type, use `tokens` to manage token permissions.
 	RequestObjectId string `json:"-" url:"-"`
 	// The type of the request object. Can be one of the following: alerts,
 	// alertsv2, authorization, clusters, cluster-policies, dashboards,
@@ -663,7 +721,7 @@ func (s *GetPermissionLevelsRequest) UnmarshalJSON(b []byte) error {
 }
 
 type GetPermissionLevelsResponse struct {
-	// Specific permission levels
+	// Permission levels that can be granted on objects of the requested type.
 	PermissionLevels []PermissionsDescription `json:"permission_levels,omitempty"`
 }
 
@@ -672,7 +730,10 @@ func (s *GetPermissionLevelsResponse) UnmarshalJSON(b []byte) error {
 }
 
 type GetPermissionRequest struct {
-	// The id of the request object.
+	// The id of the object. It is the id that the object's own API uses, for
+	// example the cluster id for clusters, the job id for jobs, and the
+	// workspace object id for notebooks and directories. For the
+	// `authorization` object type, use `tokens` to manage token permissions.
 	RequestObjectId string `json:"-" url:"-"`
 	// The type of the request object. Can be one of the following: alerts,
 	// alertsv2, authorization, clusters, cluster-policies, dashboards,
@@ -684,6 +745,16 @@ type GetPermissionRequest struct {
 }
 
 func (s *GetPermissionRequest) UnmarshalJSON(b []byte) error {
+	return marshal.Unmarshal(b, s)
+}
+
+type GetRestrictedSharingGroupRequest struct {
+	// The name of the restricted sharing group to get. Format:
+	// `restricted-sharing-groups/{restricted_sharing_group_id}`
+	Name string `json:"-" url:"-"`
+}
+
+func (s *GetRestrictedSharingGroupRequest) UnmarshalJSON(b []byte) error {
 	return marshal.Unmarshal(b, s)
 }
 
@@ -897,7 +968,8 @@ func (f *GroupSchema) Type() string {
 type ListAccountGroupsRequest struct {
 	// Comma-separated list of attributes to return in response.
 	Attributes string `json:"-" url:"attributes,omitempty"`
-	// Desired number of results per page. Default is 10000.
+	// Specifies the number of results per page. When omitted, the server uses
+	// its default page size.
 	Count int64 `json:"-" url:"count,omitempty"`
 	// Comma-separated list of attributes to exclude in response.
 	ExcludedAttributes string `json:"-" url:"excludedAttributes,omitempty"`
@@ -930,7 +1002,7 @@ func (s ListAccountGroupsRequest) MarshalJSON() ([]byte, error) {
 type ListAccountGroupsResponse struct {
 	// Total results returned in the response.
 	ItemsPerPage int64 `json:"itemsPerPage,omitempty"`
-	// User objects returned in the response.
+	// Group objects returned in the response.
 	Resources []AccountGroup `json:"Resources,omitempty"`
 	// Starting index of all the results that matched the request filters. First
 	// item is number 1.
@@ -985,7 +1057,7 @@ func (s ListAccountServicePrincipalsRequest) MarshalJSON() ([]byte, error) {
 type ListAccountServicePrincipalsResponse struct {
 	// Total results returned in the response.
 	ItemsPerPage int64 `json:"itemsPerPage,omitempty"`
-	// User objects returned in the response.
+	// Lists the service principals that are returned in the response.
 	Resources []AccountServicePrincipal `json:"Resources,omitempty"`
 	// Starting index of all the results that matched the request filters. First
 	// item is number 1.
@@ -1149,6 +1221,46 @@ func (f *ListResponseSchema) Values() []ListResponseSchema {
 // Type always returns ListResponseSchema to satisfy [pflag.Value] interface
 func (f *ListResponseSchema) Type() string {
 	return "ListResponseSchema"
+}
+
+type ListRestrictedSharingGroupsRequest struct {
+	// The maximum number of groups to return. The service may return fewer. If
+	// unspecified or 0, at most 100 groups are returned. Values above 100 are
+	// coerced to 100. Negative values are rejected.
+	PageSize int `json:"-" url:"page_size,omitempty"`
+	// A page token from a previous ListRestrictedSharingGroups call. Provide
+	// this to retrieve the subsequent page.
+	PageToken string `json:"-" url:"page_token,omitempty"`
+
+	ForceSendFields []string `json:"-" url:"-"`
+}
+
+func (s *ListRestrictedSharingGroupsRequest) UnmarshalJSON(b []byte) error {
+	return marshal.Unmarshal(b, s)
+}
+
+func (s ListRestrictedSharingGroupsRequest) MarshalJSON() ([]byte, error) {
+	return marshal.Marshal(s)
+}
+
+// A page of restricted sharing groups in the caller's workspace.
+type ListRestrictedSharingGroupsResponse struct {
+	// A token that can be sent as page_token to retrieve the next page. If this
+	// field is omitted, there are no subsequent pages.
+	NextPageToken string `json:"next_page_token,omitempty"`
+	// The restricted sharing groups in the workspace. Only groups that still
+	// belong to the caller's account are returned.
+	RestrictedSharingGroups []RestrictedSharingGroup `json:"restricted_sharing_groups,omitempty"`
+
+	ForceSendFields []string `json:"-" url:"-"`
+}
+
+func (s *ListRestrictedSharingGroupsResponse) UnmarshalJSON(b []byte) error {
+	return marshal.Unmarshal(b, s)
+}
+
+func (s ListRestrictedSharingGroupsResponse) MarshalJSON() ([]byte, error) {
+	return marshal.Marshal(s)
 }
 
 type ListServicePrincipalResponse struct {
@@ -1383,11 +1495,18 @@ func (s Name) MarshalJSON() ([]byte, error) {
 	return marshal.Marshal(s)
 }
 
+// The permissions set on an object, with one entry per principal that holds a
+// permission on it.
 type ObjectPermissions struct {
+	// Permissions on the object, with one entry per principal. Each entry lists
+	// the principal's direct and inherited permission levels.
 	AccessControlList []AccessControlResponse `json:"access_control_list,omitempty"`
-
+	// Path that identifies the object in the access control list, built from
+	// the object type and the object id.
 	ObjectId string `json:"object_id,omitempty"`
-
+	// Type of the object, as recorded in the access control list. It can differ
+	// from the `request_object_type` path segment, for example a request for
+	// `clusters` returns `cluster`.
 	ObjectType string `json:"object_type,omitempty"`
 
 	ForceSendFields []string `json:"-" url:"-"`
@@ -1560,9 +1679,9 @@ func (s Patch) MarshalJSON() ([]byte, error) {
 }
 
 type PatchAccountGroupRequest struct {
-	// Unique ID in the Databricks workspace.
+	// Unique ID for a group in the Databricks account.
 	Id string `json:"-" url:"-"`
-
+	// Lists the patch operations to apply to the group.
 	Operations []Patch `json:"Operations,omitempty"`
 	// The schema of the patch request. Must be
 	// ["urn:ietf:params:scim:api:messages:2.0:PatchOp"].
@@ -1574,9 +1693,9 @@ func (s *PatchAccountGroupRequest) UnmarshalJSON(b []byte) error {
 }
 
 type PatchAccountServicePrincipalRequest struct {
-	// Unique ID in the Databricks workspace.
+	// Unique ID for a service principal in the Databricks account.
 	Id string `json:"-" url:"-"`
-
+	// Lists the patch operations to apply to the service principal.
 	Operations []Patch `json:"Operations,omitempty"`
 	// The schema of the patch request. Must be
 	// ["urn:ietf:params:scim:api:messages:2.0:PatchOp"].
@@ -1719,10 +1838,13 @@ func (s *PatchUserRequest) UnmarshalJSON(b []byte) error {
 }
 
 type Permission struct {
+	// Whether the permission is inherited from a parent object or the root
+	// object instead of being granted directly on the object.
 	Inherited bool `json:"inherited,omitempty"`
-
+	// Paths of the objects the permission is inherited from. It is only set
+	// when `inherited` is true.
 	InheritedFromObject []string `json:"inherited_from_object,omitempty"`
-
+	// Permission level the principal holds on the object.
 	PermissionLevel PermissionLevel `json:"permission_level,omitempty"`
 
 	ForceSendFields []string `json:"-" url:"-"`
@@ -1876,8 +1998,9 @@ func (s PermissionOutput) MarshalJSON() ([]byte, error) {
 }
 
 type PermissionsDescription struct {
+	// Human-readable description of the permission level.
 	Description string `json:"description,omitempty"`
-
+	// Permission level that can be granted on the object.
 	PermissionLevel PermissionLevel `json:"permission_level,omitempty"`
 
 	ForceSendFields []string `json:"-" url:"-"`
@@ -1960,8 +2083,8 @@ type ResourceInfo struct {
 	Id string `json:"id" url:"id"`
 	// The legacy acl path of the current resource.
 	LegacyAclPath string `json:"legacy_acl_path,omitempty" url:"legacy_acl_path,omitempty"`
-	// Parent resource info for the current resource. The parent may have
-	// another parent.
+	// Deprecated: use `contributing_resources`. Parent resource info for the
+	// current resource. The parent may have another parent.
 	ParentResourceInfo *ResourceInfo `json:"parent_resource_info,omitempty" url:"parent_resource_info,omitempty"`
 
 	ForceSendFields []string `json:"-" url:"-"`
@@ -1988,6 +2111,33 @@ func (s *ResourceMeta) UnmarshalJSON(b []byte) error {
 }
 
 func (s ResourceMeta) MarshalJSON() ([]byte, error) {
+	return marshal.Marshal(s)
+}
+
+// A RestrictedSharingGroup is a group on the workspace's restrict sharing list.
+// The group must belong to the caller's account. A user or service principal
+// acting as the group, or as a group nested under it, can't share workspace
+// assets owned by that group. Users and service principals acting as their own
+// identities aren't affected.
+type RestrictedSharingGroup struct {
+	// The display name of the restricted group.
+	GroupDisplayName string `json:"group_display_name,omitempty"`
+	// The resource name of the restricted sharing group. Format:
+	// `restricted-sharing-groups/{restricted_sharing_group_id}` Example:
+	// `restricted-sharing-groups/123`
+	Name string `json:"name,omitempty"`
+	// The numeric id of the restricted group. The group must belong to the
+	// caller's account and can't be a system group.
+	RestrictedSharingGroupId string `json:"restricted_sharing_group_id,omitempty"`
+
+	ForceSendFields []string `json:"-" url:"-"`
+}
+
+func (s *RestrictedSharingGroup) UnmarshalJSON(b []byte) error {
+	return marshal.Unmarshal(b, s)
+}
+
+func (s RestrictedSharingGroup) MarshalJSON() ([]byte, error) {
 	return marshal.Marshal(s)
 }
 
@@ -2111,8 +2261,14 @@ func (f *ServicePrincipalSchema) Type() string {
 }
 
 type SetObjectPermissions struct {
+	// Permissions to apply to the object, with one entry per principal. Each
+	// entry names exactly one principal through `user_name`, `group_name` or
+	// `service_principal_name` and the `permission_level` for that principal.
 	AccessControlList []AccessControlRequest `json:"access_control_list,omitempty"`
-	// The id of the request object.
+	// The id of the object. It is the id that the object's own API uses, for
+	// example the cluster id for clusters, the job id for jobs, and the
+	// workspace object id for notebooks and directories. For the
+	// `authorization` object type, use `tokens` to manage token permissions.
 	RequestObjectId string `json:"-" url:"-"`
 	// The type of the request object. Can be one of the following: alerts,
 	// alertsv2, authorization, clusters, cluster-policies, dashboards,
@@ -2128,17 +2284,20 @@ func (s *SetObjectPermissions) UnmarshalJSON(b []byte) error {
 }
 
 type UpdateAccountGroupRequest struct {
-	// String that represents a human-readable group name
+	// Sets the human-readable name of the group. The name must be unique within
+	// the account and must not exceed 255 characters.
 	DisplayName string `json:"displayName,omitempty"`
-
+	// Sets the identifier of the group in an external identity provider.
 	ExternalId string `json:"externalId,omitempty"`
-	// Databricks group ID
+	// Identifies the group within Databricks.
 	Id string `json:"-" url:"-"`
-
+	// Lists the members of the group. Each entry identifies a user, service
+	// principal or group in the account by its ID in the value sub-attribute.
 	Members []ComplexValue `json:"members,omitempty"`
 	// Container for the group identifier. Workspace local versus account.
 	Meta *ResourceMeta `json:"meta,omitempty"`
-	// Indicates if the group has the admin role.
+	// Lists the account roles that are assigned to the group. The only
+	// supported role value is `account_admin`.
 	Roles []ComplexValue `json:"roles,omitempty"`
 
 	ForceSendFields []string `json:"-" url:"-"`
@@ -2153,17 +2312,24 @@ func (s UpdateAccountGroupRequest) MarshalJSON() ([]byte, error) {
 }
 
 type UpdateAccountServicePrincipalRequest struct {
-	// If this user is active
+	// Indicates whether the service principal is active. A deactivated service
+	// principal cannot authenticate or access Databricks APIs, but it keeps its
+	// permissions.
 	Active bool `json:"active,omitempty"`
-	// UUID relating to the service principal
+	// Sets the application ID of a Microsoft Entra ID service principal. Only
+	// Azure accepts this field. On AWS and GCP, Databricks generates the
+	// application ID and rejects requests that set it.
 	ApplicationId string `json:"applicationId,omitempty"`
-	// String that represents a concatenation of given and family names.
+	// Sets the human-readable name of the service principal. The name is
+	// required unless the request sets `applicationId`.
 	DisplayName string `json:"displayName,omitempty"`
-
+	// Sets the identifier of the service principal in an external identity
+	// provider.
 	ExternalId string `json:"externalId,omitempty"`
-	// Databricks service principal ID.
+	// Identifies the service principal within Databricks.
 	Id string `json:"-" url:"-"`
-	// Indicates if the group has the admin role.
+	// Lists the account roles that are assigned to the service principal. The
+	// only supported role value is `account_admin`.
 	Roles []ComplexValue `json:"roles,omitempty"`
 
 	ForceSendFields []string `json:"-" url:"-"`
@@ -2245,8 +2411,14 @@ func (s UpdateGroupRequest) MarshalJSON() ([]byte, error) {
 }
 
 type UpdateObjectPermissions struct {
+	// Permissions to apply to the object, with one entry per principal. Each
+	// entry names exactly one principal through `user_name`, `group_name` or
+	// `service_principal_name` and the `permission_level` for that principal.
 	AccessControlList []AccessControlRequest `json:"access_control_list,omitempty"`
-	// The id of the request object.
+	// The id of the object. It is the id that the object's own API uses, for
+	// example the cluster id for clusters, the job id for jobs, and the
+	// workspace object id for notebooks and directories. For the
+	// `authorization` object type, use `tokens` to manage token permissions.
 	RequestObjectId string `json:"-" url:"-"`
 	// The type of the request object. Can be one of the following: alerts,
 	// alertsv2, authorization, clusters, cluster-policies, dashboards,

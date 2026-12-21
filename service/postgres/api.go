@@ -28,6 +28,10 @@ import (
 )
 
 type PostgresInterface interface {
+	AcknowledgeAssessmentWarnings(ctx context.Context, request AcknowledgeAssessmentWarningsRequest) (AcknowledgeAssessmentWarningsOperationInterface, error)
+
+	AssessMigration(ctx context.Context, request AssessMigrationRequest) (AssessMigrationOperationInterface, error)
+
 	CreateBranch(ctx context.Context, request CreateBranchRequest) (CreateBranchOperationInterface, error)
 
 	CreateCatalog(ctx context.Context, request CreateCatalogRequest) (CreateCatalogOperationInterface, error)
@@ -39,6 +43,8 @@ type PostgresInterface interface {
 	CreateDatabase(ctx context.Context, request CreateDatabaseRequest) (CreateDatabaseOperationInterface, error)
 
 	CreateEndpoint(ctx context.Context, request CreateEndpointRequest) (CreateEndpointOperationInterface, error)
+
+	CreateMigration(ctx context.Context, request CreateMigrationRequest) (CreateMigrationOperationInterface, error)
 
 	CreateProject(ctx context.Context, request CreateProjectRequest) (CreateProjectOperationInterface, error)
 
@@ -60,6 +66,8 @@ type PostgresInterface interface {
 
 	DeleteEndpoint(ctx context.Context, request DeleteEndpointRequest) (DeleteEndpointOperationInterface, error)
 
+	DeleteMigration(ctx context.Context, request DeleteMigrationRequest) (DeleteMigrationOperationInterface, error)
+
 	DeleteProject(ctx context.Context, request DeleteProjectRequest) (DeleteProjectOperationInterface, error)
 
 	DeleteRole(ctx context.Context, request DeleteRoleRequest) (DeleteRoleOperationInterface, error)
@@ -68,34 +76,53 @@ type PostgresInterface interface {
 
 	DeleteSyncedTable(ctx context.Context, request DeleteSyncedTableRequest) (DeleteSyncedTableOperationInterface, error)
 
-	// Generate OAuth credentials for a Postgres database.
+	// Generates a short-lived OAuth token for connecting to a Postgres endpoint.
+	// Use the token as the password and the caller's Databricks identity as the
+	// user name. The identity must have a corresponding Postgres role. When the
+	// request sets no expiration, the token expires after one hour. For connection
+	// steps, see https://docs.databricks.com/aws/en/oltp/projects/authentication.
 	GenerateDatabaseCredential(ctx context.Context, request GenerateDatabaseCredentialRequest) (*DatabaseCredential, error)
+
+	// Gets a migration assessment run.
+	GetAssessment(ctx context.Context, request GetAssessmentRequest) (*Assessment, error)
 
 	// Retrieves information about the specified database branch.
 	GetBranch(ctx context.Context, request GetBranchRequest) (*Branch, error)
 
-	// Get a Database Catalog.
+	// Gets the catalog with the given name. The status reports the Postgres
+	// database, project and branch that the catalog registers.
 	GetCatalog(ctx context.Context, request GetCatalogRequest) (*Catalog, error)
 
 	// Get a single Lakebase CDF configuration, including the source Postgres schema
-	// and target Unity Catalog schema.
+	// and target Unity Catalog schema. Returns NOT_FOUND if the configuration does
+	// not exist.
 	GetCdfConfig(ctx context.Context, request GetCdfConfigRequest) (*CdfConfig, error)
 
 	// Get the CDF status of a single table within a Lakebase CDF configuration,
 	// including its current state and the last committed position in the feed.
+	// Returns RESOURCE_DOES_NOT_EXIST if the table is not currently replicated
+	// under the configuration.
 	GetCdfStatus(ctx context.Context, request GetCdfStatusRequest) (*CdfStatus, error)
 
 	// Get Data API configuration for a database.
 	GetDataApi(ctx context.Context, request GetDataApiRequest) (*DataApi, error)
 
-	// Get a Database.
+	// Retrieves information about the specified Postgres database.
 	GetDatabase(ctx context.Context, request GetDatabaseRequest) (*Database, error)
 
 	// Retrieves information about the specified compute endpoint, including its
 	// connection details and operational state.
 	GetEndpoint(ctx context.Context, request GetEndpointRequest) (*Endpoint, error)
 
-	// Retrieves the status of a long-running operation.
+	// Gets a migration.
+	GetMigration(ctx context.Context, request GetMigrationRequest) (*Migration, error)
+
+	// Retrieves the status of a long-running operation. Methods that create, update
+	// or delete Postgres resources, such as projects, branches and endpoints,
+	// return an operation. Pass the full operation name that such a call returned.
+	// While the operation runs, done is false. When it finishes, done is true and
+	// either response holds the result of the method or error explains why the
+	// operation failed or was cancelled.
 	GetOperation(ctx context.Context, request GetOperationRequest) (*Operation, error)
 
 	// Retrieves information about the specified database project.
@@ -109,11 +136,23 @@ type PostgresInterface interface {
 	GetSnapshot(ctx context.Context, request GetSnapshotRequest) (*Snapshot, error)
 
 	// Retrieves the snapshot schedule for a branch. A branch with no configured
-	// schedule returns an empty schedule (not NOT_FOUND).
+	// schedule returns an empty schedule (not NOT_FOUND). Snapshots that the
+	// schedule takes are returned by List Snapshots along with the project's other
+	// snapshots.
 	GetSnapshotSchedule(ctx context.Context, request GetSnapshotScheduleRequest) (*SnapshotSchedule, error)
 
 	// Get a Synced Table.
 	GetSyncedTable(ctx context.Context, request GetSyncedTableRequest) (*SyncedTable, error)
+
+	// Lists assessment runs for a migration.
+	//
+	// This method is generated by Databricks SDK Code Generator.
+	ListAssessments(ctx context.Context, request ListAssessmentsRequest) listing.Iterator[Assessment]
+
+	// Lists assessment runs for a migration.
+	//
+	// This method is generated by Databricks SDK Code Generator.
+	ListAssessmentsAll(ctx context.Context, request ListAssessmentsRequest) ([]Assessment, error)
 
 	// Returns a paginated list of database branches in the project.
 	//
@@ -153,25 +192,37 @@ type PostgresInterface interface {
 	// This method is generated by Databricks SDK Code Generator.
 	ListCdfStatusesAll(ctx context.Context, request ListCdfStatusesRequest) ([]CdfStatus, error)
 
-	// List Databases.
+	// Returns a list of Postgres databases in the branch.
 	//
 	// This method is generated by Databricks SDK Code Generator.
 	ListDatabases(ctx context.Context, request ListDatabasesRequest) listing.Iterator[Database]
 
-	// List Databases.
+	// Returns a list of Postgres databases in the branch.
 	//
 	// This method is generated by Databricks SDK Code Generator.
 	ListDatabasesAll(ctx context.Context, request ListDatabasesRequest) ([]Database, error)
 
-	// Returns a paginated list of compute endpoints in the branch.
+	// Lists the compute endpoints in the branch, including its read-write endpoint
+	// and any read-only endpoints.
 	//
 	// This method is generated by Databricks SDK Code Generator.
 	ListEndpoints(ctx context.Context, request ListEndpointsRequest) listing.Iterator[Endpoint]
 
-	// Returns a paginated list of compute endpoints in the branch.
+	// Lists the compute endpoints in the branch, including its read-write endpoint
+	// and any read-only endpoints.
 	//
 	// This method is generated by Databricks SDK Code Generator.
 	ListEndpointsAll(ctx context.Context, request ListEndpointsRequest) ([]Endpoint, error)
+
+	// Lists migrations in the workspace.
+	//
+	// This method is generated by Databricks SDK Code Generator.
+	ListMigrations(ctx context.Context, request ListMigrationsRequest) listing.Iterator[Migration]
+
+	// Lists migrations in the workspace.
+	//
+	// This method is generated by Databricks SDK Code Generator.
+	ListMigrationsAll(ctx context.Context, request ListMigrationsRequest) ([]Migration, error)
 
 	// Returns a paginated list of database projects in the workspace that the user
 	// has permission to access.
@@ -208,7 +259,11 @@ type PostgresInterface interface {
 	// Reveals the current password for a password-authenticated Postgres role.
 	RevealRolePassword(ctx context.Context, request RevealRolePasswordRequest) (*RevealRolePasswordResponse, error)
 
+	StartMigration(ctx context.Context, request StartMigrationRequest) (StartMigrationOperationInterface, error)
+
 	UndeleteBranch(ctx context.Context, request UndeleteBranchRequest) (UndeleteBranchOperationInterface, error)
+
+	UndeleteMigration(ctx context.Context, request UndeleteMigrationRequest) (UndeleteMigrationOperationInterface, error)
 
 	UndeleteProject(ctx context.Context, request UndeleteProjectRequest) (UndeleteProjectOperationInterface, error)
 
@@ -220,11 +275,15 @@ type PostgresInterface interface {
 
 	UpdateEndpoint(ctx context.Context, request UpdateEndpointRequest) (UpdateEndpointOperationInterface, error)
 
+	UpdateMigration(ctx context.Context, request UpdateMigrationRequest) (UpdateMigrationOperationInterface, error)
+
 	UpdateProject(ctx context.Context, request UpdateProjectRequest) (UpdateProjectOperationInterface, error)
 
 	UpdateRole(ctx context.Context, request UpdateRoleRequest) (UpdateRoleOperationInterface, error)
 
 	UpdateSnapshotSchedule(ctx context.Context, request UpdateSnapshotScheduleRequest) (UpdateSnapshotScheduleOperationInterface, error)
+
+	UpdateSyncedTable(ctx context.Context, request UpdateSyncedTableRequest) (UpdateSyncedTableOperationInterface, error)
 }
 
 func NewPostgres(client *client.DatabricksClient) *PostgresAPI {
@@ -250,6 +309,304 @@ func NewPostgres(client *client.DatabricksClient) *PostgresAPI {
 // `display_name`.
 type PostgresAPI struct {
 	postgresImpl
+}
+
+func (a *PostgresAPI) AcknowledgeAssessmentWarnings(ctx context.Context, request AcknowledgeAssessmentWarningsRequest) (AcknowledgeAssessmentWarningsOperationInterface, error) {
+	operation, err := a.postgresImpl.AcknowledgeAssessmentWarnings(ctx, request)
+	if err != nil {
+		return nil, err
+	}
+	return &acknowledgeAssessmentWarningsOperation{
+		impl:      &a.postgresImpl,
+		operation: operation,
+	}, nil
+}
+
+type AcknowledgeAssessmentWarningsOperationInterface interface {
+
+	// Wait blocks until the long-running operation is completed. If no timeout is
+	// specified, this will poll indefinitely. If a timeout is provided and the operation
+	// didn't finish within the timeout, this function will return an error, otherwise
+	// returns successful response and any errors encountered.
+	Wait(ctx context.Context, opts ...api.Option) (*AcknowledgeAssessmentWarningsResponse, error)
+
+	// Name returns the name of the long-running operation. The name is assigned
+	// by the server and is unique within the service from which the operation is created.
+	Name() string
+
+	// Metadata returns metadata associated with the long-running operation.
+	// If the metadata is not available, the returned metadata and error are both nil.
+	Metadata() (*MigrationOperationMetadata, error)
+
+	// Done reports whether the long-running operation has completed.
+	Done() (bool, error)
+}
+
+type acknowledgeAssessmentWarningsOperation struct {
+	impl      *postgresImpl
+	operation *Operation
+}
+
+// Wait blocks until the long-running operation is completed. If no timeout is
+// specified, this will poll indefinitely. If a timeout is provided and the operation
+// didn't finish within the timeout, this function will return an error, otherwise
+// returns successful response and any errors encountered.
+func (a *acknowledgeAssessmentWarningsOperation) Wait(ctx context.Context, opts ...api.Option) (*AcknowledgeAssessmentWarningsResponse, error) {
+	ctx = useragent.InContext(ctx, "sdk-feature", "long-running")
+
+	errOperationInProgress := errors.New("operation still in progress")
+	var result *AcknowledgeAssessmentWarningsResponse
+	call := func(ctx context.Context) error {
+		operation, err := a.impl.GetOperation(ctx, GetOperationRequest{
+			Name: a.operation.Name,
+		})
+		if err != nil {
+			return err
+		}
+
+		// Update local operation state
+		a.operation = operation
+
+		if !operation.Done {
+			return errOperationInProgress
+		}
+
+		if operation.Error != nil {
+			var errorMsg string
+			if operation.Error.Message != "" {
+				errorMsg = operation.Error.Message
+			} else {
+				errorMsg = "unknown error"
+			}
+
+			if operation.Error.ErrorCode != "" {
+				errorMsg = fmt.Sprintf("[%s] %s", operation.Error.ErrorCode, errorMsg)
+			}
+
+			return fmt.Errorf("operation failed: %s", errorMsg)
+		}
+
+		// Operation completed successfully, unmarshal response
+		if operation.Response == nil {
+			return fmt.Errorf("operation completed but no response available")
+		}
+
+		var acknowledgeAssessmentWarningsResponse AcknowledgeAssessmentWarningsResponse
+		err = json.Unmarshal(operation.Response, &acknowledgeAssessmentWarningsResponse)
+		if err != nil {
+			return fmt.Errorf("failed to unmarshal acknowledgeAssessmentWarningsResponse response: %w", err)
+		}
+
+		result = &acknowledgeAssessmentWarningsResponse
+
+		return nil
+	}
+
+	// Create a retrier that retries on errOperationInProgress with exponential backoff.
+	retrier := api.RetryOn(api.BackoffPolicy{}, func(err error) bool {
+		return errors.Is(err, errOperationInProgress)
+	})
+
+	// Add default retrier.
+	defaultOpts := []api.Option{
+		api.WithRetrier(func() api.Retrier { return retrier }),
+	}
+	allOpts := append(defaultOpts, opts...)
+
+	err := api.Execute(ctx, call, allOpts...)
+
+	if err != nil {
+		return nil, err
+	}
+	return result, nil
+
+}
+
+// Name returns the name of the long-running operation. The name is assigned
+// by the server and is unique within the service from which the operation is created.
+func (a *acknowledgeAssessmentWarningsOperation) Name() string {
+	return a.operation.Name
+}
+
+// Metadata returns metadata associated with the long-running operation.
+// If the metadata is not available, the returned metadata and error are both nil.
+func (a *acknowledgeAssessmentWarningsOperation) Metadata() (*MigrationOperationMetadata, error) {
+	if a.operation.Metadata == nil {
+		return nil, nil
+	}
+
+	var metadata MigrationOperationMetadata
+	err := json.Unmarshal(a.operation.Metadata, &metadata)
+	if err != nil {
+		return nil, fmt.Errorf("failed to unmarshal operation metadata: %w", err)
+	}
+
+	return &metadata, nil
+}
+
+// Done reports whether the long-running operation has completed.
+func (a *acknowledgeAssessmentWarningsOperation) Done() (bool, error) {
+	// Refresh the operation state first
+	operation, err := a.impl.GetOperation(context.Background(), GetOperationRequest{
+		Name: a.operation.Name,
+	})
+	if err != nil {
+		return false, err
+	}
+
+	// Update local operation state
+	a.operation = operation
+
+	return operation.Done, nil
+}
+
+func (a *PostgresAPI) AssessMigration(ctx context.Context, request AssessMigrationRequest) (AssessMigrationOperationInterface, error) {
+	operation, err := a.postgresImpl.AssessMigration(ctx, request)
+	if err != nil {
+		return nil, err
+	}
+	return &assessMigrationOperation{
+		impl:      &a.postgresImpl,
+		operation: operation,
+	}, nil
+}
+
+type AssessMigrationOperationInterface interface {
+
+	// Wait blocks until the long-running operation is completed. If no timeout is
+	// specified, this will poll indefinitely. If a timeout is provided and the operation
+	// didn't finish within the timeout, this function will return an error, otherwise
+	// returns successful response and any errors encountered.
+	Wait(ctx context.Context, opts ...api.Option) (*AssessMigrationResponse, error)
+
+	// Name returns the name of the long-running operation. The name is assigned
+	// by the server and is unique within the service from which the operation is created.
+	Name() string
+
+	// Metadata returns metadata associated with the long-running operation.
+	// If the metadata is not available, the returned metadata and error are both nil.
+	Metadata() (*MigrationOperationMetadata, error)
+
+	// Done reports whether the long-running operation has completed.
+	Done() (bool, error)
+}
+
+type assessMigrationOperation struct {
+	impl      *postgresImpl
+	operation *Operation
+}
+
+// Wait blocks until the long-running operation is completed. If no timeout is
+// specified, this will poll indefinitely. If a timeout is provided and the operation
+// didn't finish within the timeout, this function will return an error, otherwise
+// returns successful response and any errors encountered.
+func (a *assessMigrationOperation) Wait(ctx context.Context, opts ...api.Option) (*AssessMigrationResponse, error) {
+	ctx = useragent.InContext(ctx, "sdk-feature", "long-running")
+
+	errOperationInProgress := errors.New("operation still in progress")
+	var result *AssessMigrationResponse
+	call := func(ctx context.Context) error {
+		operation, err := a.impl.GetOperation(ctx, GetOperationRequest{
+			Name: a.operation.Name,
+		})
+		if err != nil {
+			return err
+		}
+
+		// Update local operation state
+		a.operation = operation
+
+		if !operation.Done {
+			return errOperationInProgress
+		}
+
+		if operation.Error != nil {
+			var errorMsg string
+			if operation.Error.Message != "" {
+				errorMsg = operation.Error.Message
+			} else {
+				errorMsg = "unknown error"
+			}
+
+			if operation.Error.ErrorCode != "" {
+				errorMsg = fmt.Sprintf("[%s] %s", operation.Error.ErrorCode, errorMsg)
+			}
+
+			return fmt.Errorf("operation failed: %s", errorMsg)
+		}
+
+		// Operation completed successfully, unmarshal response
+		if operation.Response == nil {
+			return fmt.Errorf("operation completed but no response available")
+		}
+
+		var assessMigrationResponse AssessMigrationResponse
+		err = json.Unmarshal(operation.Response, &assessMigrationResponse)
+		if err != nil {
+			return fmt.Errorf("failed to unmarshal assessMigrationResponse response: %w", err)
+		}
+
+		result = &assessMigrationResponse
+
+		return nil
+	}
+
+	// Create a retrier that retries on errOperationInProgress with exponential backoff.
+	retrier := api.RetryOn(api.BackoffPolicy{}, func(err error) bool {
+		return errors.Is(err, errOperationInProgress)
+	})
+
+	// Add default retrier.
+	defaultOpts := []api.Option{
+		api.WithRetrier(func() api.Retrier { return retrier }),
+	}
+	allOpts := append(defaultOpts, opts...)
+
+	err := api.Execute(ctx, call, allOpts...)
+
+	if err != nil {
+		return nil, err
+	}
+	return result, nil
+
+}
+
+// Name returns the name of the long-running operation. The name is assigned
+// by the server and is unique within the service from which the operation is created.
+func (a *assessMigrationOperation) Name() string {
+	return a.operation.Name
+}
+
+// Metadata returns metadata associated with the long-running operation.
+// If the metadata is not available, the returned metadata and error are both nil.
+func (a *assessMigrationOperation) Metadata() (*MigrationOperationMetadata, error) {
+	if a.operation.Metadata == nil {
+		return nil, nil
+	}
+
+	var metadata MigrationOperationMetadata
+	err := json.Unmarshal(a.operation.Metadata, &metadata)
+	if err != nil {
+		return nil, fmt.Errorf("failed to unmarshal operation metadata: %w", err)
+	}
+
+	return &metadata, nil
+}
+
+// Done reports whether the long-running operation has completed.
+func (a *assessMigrationOperation) Done() (bool, error) {
+	// Refresh the operation state first
+	operation, err := a.impl.GetOperation(context.Background(), GetOperationRequest{
+		Name: a.operation.Name,
+	})
+	if err != nil {
+		return false, err
+	}
+
+	// Update local operation state
+	a.operation = operation
+
+	return operation.Done, nil
 }
 
 func (a *PostgresAPI) CreateBranch(ctx context.Context, request CreateBranchRequest) (CreateBranchOperationInterface, error) {
@@ -1132,6 +1489,155 @@ func (a *createEndpointOperation) Metadata() (*EndpointOperationMetadata, error)
 
 // Done reports whether the long-running operation has completed.
 func (a *createEndpointOperation) Done() (bool, error) {
+	// Refresh the operation state first
+	operation, err := a.impl.GetOperation(context.Background(), GetOperationRequest{
+		Name: a.operation.Name,
+	})
+	if err != nil {
+		return false, err
+	}
+
+	// Update local operation state
+	a.operation = operation
+
+	return operation.Done, nil
+}
+
+func (a *PostgresAPI) CreateMigration(ctx context.Context, request CreateMigrationRequest) (CreateMigrationOperationInterface, error) {
+	operation, err := a.postgresImpl.CreateMigration(ctx, request)
+	if err != nil {
+		return nil, err
+	}
+	return &createMigrationOperation{
+		impl:      &a.postgresImpl,
+		operation: operation,
+	}, nil
+}
+
+type CreateMigrationOperationInterface interface {
+
+	// Wait blocks until the long-running operation is completed. If no timeout is
+	// specified, this will poll indefinitely. If a timeout is provided and the operation
+	// didn't finish within the timeout, this function will return an error, otherwise
+	// returns successful response and any errors encountered.
+	Wait(ctx context.Context, opts ...api.Option) (*Migration, error)
+
+	// Name returns the name of the long-running operation. The name is assigned
+	// by the server and is unique within the service from which the operation is created.
+	Name() string
+
+	// Metadata returns metadata associated with the long-running operation.
+	// If the metadata is not available, the returned metadata and error are both nil.
+	Metadata() (*MigrationOperationMetadata, error)
+
+	// Done reports whether the long-running operation has completed.
+	Done() (bool, error)
+}
+
+type createMigrationOperation struct {
+	impl      *postgresImpl
+	operation *Operation
+}
+
+// Wait blocks until the long-running operation is completed. If no timeout is
+// specified, this will poll indefinitely. If a timeout is provided and the operation
+// didn't finish within the timeout, this function will return an error, otherwise
+// returns successful response and any errors encountered.
+func (a *createMigrationOperation) Wait(ctx context.Context, opts ...api.Option) (*Migration, error) {
+	ctx = useragent.InContext(ctx, "sdk-feature", "long-running")
+
+	errOperationInProgress := errors.New("operation still in progress")
+	var result *Migration
+	call := func(ctx context.Context) error {
+		operation, err := a.impl.GetOperation(ctx, GetOperationRequest{
+			Name: a.operation.Name,
+		})
+		if err != nil {
+			return err
+		}
+
+		// Update local operation state
+		a.operation = operation
+
+		if !operation.Done {
+			return errOperationInProgress
+		}
+
+		if operation.Error != nil {
+			var errorMsg string
+			if operation.Error.Message != "" {
+				errorMsg = operation.Error.Message
+			} else {
+				errorMsg = "unknown error"
+			}
+
+			if operation.Error.ErrorCode != "" {
+				errorMsg = fmt.Sprintf("[%s] %s", operation.Error.ErrorCode, errorMsg)
+			}
+
+			return fmt.Errorf("operation failed: %s", errorMsg)
+		}
+
+		// Operation completed successfully, unmarshal response
+		if operation.Response == nil {
+			return fmt.Errorf("operation completed but no response available")
+		}
+
+		var migration Migration
+		err = json.Unmarshal(operation.Response, &migration)
+		if err != nil {
+			return fmt.Errorf("failed to unmarshal migration response: %w", err)
+		}
+
+		result = &migration
+
+		return nil
+	}
+
+	// Create a retrier that retries on errOperationInProgress with exponential backoff.
+	retrier := api.RetryOn(api.BackoffPolicy{}, func(err error) bool {
+		return errors.Is(err, errOperationInProgress)
+	})
+
+	// Add default retrier.
+	defaultOpts := []api.Option{
+		api.WithRetrier(func() api.Retrier { return retrier }),
+	}
+	allOpts := append(defaultOpts, opts...)
+
+	err := api.Execute(ctx, call, allOpts...)
+
+	if err != nil {
+		return nil, err
+	}
+	return result, nil
+
+}
+
+// Name returns the name of the long-running operation. The name is assigned
+// by the server and is unique within the service from which the operation is created.
+func (a *createMigrationOperation) Name() string {
+	return a.operation.Name
+}
+
+// Metadata returns metadata associated with the long-running operation.
+// If the metadata is not available, the returned metadata and error are both nil.
+func (a *createMigrationOperation) Metadata() (*MigrationOperationMetadata, error) {
+	if a.operation.Metadata == nil {
+		return nil, nil
+	}
+
+	var metadata MigrationOperationMetadata
+	err := json.Unmarshal(a.operation.Metadata, &metadata)
+	if err != nil {
+		return nil, fmt.Errorf("failed to unmarshal operation metadata: %w", err)
+	}
+
+	return &metadata, nil
+}
+
+// Done reports whether the long-running operation has completed.
+func (a *createMigrationOperation) Done() (bool, error) {
 	// Refresh the operation state first
 	operation, err := a.impl.GetOperation(context.Background(), GetOperationRequest{
 		Name: a.operation.Name,
@@ -2570,6 +3076,155 @@ func (a *deleteEndpointOperation) Done() (bool, error) {
 	return operation.Done, nil
 }
 
+func (a *PostgresAPI) DeleteMigration(ctx context.Context, request DeleteMigrationRequest) (DeleteMigrationOperationInterface, error) {
+	operation, err := a.postgresImpl.DeleteMigration(ctx, request)
+	if err != nil {
+		return nil, err
+	}
+	return &deleteMigrationOperation{
+		impl:      &a.postgresImpl,
+		operation: operation,
+	}, nil
+}
+
+type DeleteMigrationOperationInterface interface {
+
+	// Wait blocks until the long-running operation is completed. If no timeout is
+	// specified, this will poll indefinitely. If a timeout is provided and the operation
+	// didn't finish within the timeout, this function will return an error, otherwise
+	// returns successful response and any errors encountered.
+	Wait(ctx context.Context, opts ...api.Option) (*Migration, error)
+
+	// Name returns the name of the long-running operation. The name is assigned
+	// by the server and is unique within the service from which the operation is created.
+	Name() string
+
+	// Metadata returns metadata associated with the long-running operation.
+	// If the metadata is not available, the returned metadata and error are both nil.
+	Metadata() (*MigrationOperationMetadata, error)
+
+	// Done reports whether the long-running operation has completed.
+	Done() (bool, error)
+}
+
+type deleteMigrationOperation struct {
+	impl      *postgresImpl
+	operation *Operation
+}
+
+// Wait blocks until the long-running operation is completed. If no timeout is
+// specified, this will poll indefinitely. If a timeout is provided and the operation
+// didn't finish within the timeout, this function will return an error, otherwise
+// returns successful response and any errors encountered.
+func (a *deleteMigrationOperation) Wait(ctx context.Context, opts ...api.Option) (*Migration, error) {
+	ctx = useragent.InContext(ctx, "sdk-feature", "long-running")
+
+	errOperationInProgress := errors.New("operation still in progress")
+	var result *Migration
+	call := func(ctx context.Context) error {
+		operation, err := a.impl.GetOperation(ctx, GetOperationRequest{
+			Name: a.operation.Name,
+		})
+		if err != nil {
+			return err
+		}
+
+		// Update local operation state
+		a.operation = operation
+
+		if !operation.Done {
+			return errOperationInProgress
+		}
+
+		if operation.Error != nil {
+			var errorMsg string
+			if operation.Error.Message != "" {
+				errorMsg = operation.Error.Message
+			} else {
+				errorMsg = "unknown error"
+			}
+
+			if operation.Error.ErrorCode != "" {
+				errorMsg = fmt.Sprintf("[%s] %s", operation.Error.ErrorCode, errorMsg)
+			}
+
+			return fmt.Errorf("operation failed: %s", errorMsg)
+		}
+
+		// Operation completed successfully, unmarshal response
+		if operation.Response == nil {
+			return fmt.Errorf("operation completed but no response available")
+		}
+
+		var migration Migration
+		err = json.Unmarshal(operation.Response, &migration)
+		if err != nil {
+			return fmt.Errorf("failed to unmarshal migration response: %w", err)
+		}
+
+		result = &migration
+
+		return nil
+	}
+
+	// Create a retrier that retries on errOperationInProgress with exponential backoff.
+	retrier := api.RetryOn(api.BackoffPolicy{}, func(err error) bool {
+		return errors.Is(err, errOperationInProgress)
+	})
+
+	// Add default retrier.
+	defaultOpts := []api.Option{
+		api.WithRetrier(func() api.Retrier { return retrier }),
+	}
+	allOpts := append(defaultOpts, opts...)
+
+	err := api.Execute(ctx, call, allOpts...)
+
+	if err != nil {
+		return nil, err
+	}
+	return result, nil
+
+}
+
+// Name returns the name of the long-running operation. The name is assigned
+// by the server and is unique within the service from which the operation is created.
+func (a *deleteMigrationOperation) Name() string {
+	return a.operation.Name
+}
+
+// Metadata returns metadata associated with the long-running operation.
+// If the metadata is not available, the returned metadata and error are both nil.
+func (a *deleteMigrationOperation) Metadata() (*MigrationOperationMetadata, error) {
+	if a.operation.Metadata == nil {
+		return nil, nil
+	}
+
+	var metadata MigrationOperationMetadata
+	err := json.Unmarshal(a.operation.Metadata, &metadata)
+	if err != nil {
+		return nil, fmt.Errorf("failed to unmarshal operation metadata: %w", err)
+	}
+
+	return &metadata, nil
+}
+
+// Done reports whether the long-running operation has completed.
+func (a *deleteMigrationOperation) Done() (bool, error) {
+	// Refresh the operation state first
+	operation, err := a.impl.GetOperation(context.Background(), GetOperationRequest{
+		Name: a.operation.Name,
+	})
+	if err != nil {
+		return false, err
+	}
+
+	// Update local operation state
+	a.operation = operation
+
+	return operation.Done, nil
+}
+
 func (a *PostgresAPI) DeleteProject(ctx context.Context, request DeleteProjectRequest) (DeleteProjectOperationInterface, error) {
 	operation, err := a.postgresImpl.DeleteProject(ctx, request)
 	if err != nil {
@@ -3122,6 +3777,155 @@ func (a *deleteSyncedTableOperation) Done() (bool, error) {
 	return operation.Done, nil
 }
 
+func (a *PostgresAPI) StartMigration(ctx context.Context, request StartMigrationRequest) (StartMigrationOperationInterface, error) {
+	operation, err := a.postgresImpl.StartMigration(ctx, request)
+	if err != nil {
+		return nil, err
+	}
+	return &startMigrationOperation{
+		impl:      &a.postgresImpl,
+		operation: operation,
+	}, nil
+}
+
+type StartMigrationOperationInterface interface {
+
+	// Wait blocks until the long-running operation is completed. If no timeout is
+	// specified, this will poll indefinitely. If a timeout is provided and the operation
+	// didn't finish within the timeout, this function will return an error, otherwise
+	// returns successful response and any errors encountered.
+	Wait(ctx context.Context, opts ...api.Option) (*StartMigrationResponse, error)
+
+	// Name returns the name of the long-running operation. The name is assigned
+	// by the server and is unique within the service from which the operation is created.
+	Name() string
+
+	// Metadata returns metadata associated with the long-running operation.
+	// If the metadata is not available, the returned metadata and error are both nil.
+	Metadata() (*MigrationOperationMetadata, error)
+
+	// Done reports whether the long-running operation has completed.
+	Done() (bool, error)
+}
+
+type startMigrationOperation struct {
+	impl      *postgresImpl
+	operation *Operation
+}
+
+// Wait blocks until the long-running operation is completed. If no timeout is
+// specified, this will poll indefinitely. If a timeout is provided and the operation
+// didn't finish within the timeout, this function will return an error, otherwise
+// returns successful response and any errors encountered.
+func (a *startMigrationOperation) Wait(ctx context.Context, opts ...api.Option) (*StartMigrationResponse, error) {
+	ctx = useragent.InContext(ctx, "sdk-feature", "long-running")
+
+	errOperationInProgress := errors.New("operation still in progress")
+	var result *StartMigrationResponse
+	call := func(ctx context.Context) error {
+		operation, err := a.impl.GetOperation(ctx, GetOperationRequest{
+			Name: a.operation.Name,
+		})
+		if err != nil {
+			return err
+		}
+
+		// Update local operation state
+		a.operation = operation
+
+		if !operation.Done {
+			return errOperationInProgress
+		}
+
+		if operation.Error != nil {
+			var errorMsg string
+			if operation.Error.Message != "" {
+				errorMsg = operation.Error.Message
+			} else {
+				errorMsg = "unknown error"
+			}
+
+			if operation.Error.ErrorCode != "" {
+				errorMsg = fmt.Sprintf("[%s] %s", operation.Error.ErrorCode, errorMsg)
+			}
+
+			return fmt.Errorf("operation failed: %s", errorMsg)
+		}
+
+		// Operation completed successfully, unmarshal response
+		if operation.Response == nil {
+			return fmt.Errorf("operation completed but no response available")
+		}
+
+		var startMigrationResponse StartMigrationResponse
+		err = json.Unmarshal(operation.Response, &startMigrationResponse)
+		if err != nil {
+			return fmt.Errorf("failed to unmarshal startMigrationResponse response: %w", err)
+		}
+
+		result = &startMigrationResponse
+
+		return nil
+	}
+
+	// Create a retrier that retries on errOperationInProgress with exponential backoff.
+	retrier := api.RetryOn(api.BackoffPolicy{}, func(err error) bool {
+		return errors.Is(err, errOperationInProgress)
+	})
+
+	// Add default retrier.
+	defaultOpts := []api.Option{
+		api.WithRetrier(func() api.Retrier { return retrier }),
+	}
+	allOpts := append(defaultOpts, opts...)
+
+	err := api.Execute(ctx, call, allOpts...)
+
+	if err != nil {
+		return nil, err
+	}
+	return result, nil
+
+}
+
+// Name returns the name of the long-running operation. The name is assigned
+// by the server and is unique within the service from which the operation is created.
+func (a *startMigrationOperation) Name() string {
+	return a.operation.Name
+}
+
+// Metadata returns metadata associated with the long-running operation.
+// If the metadata is not available, the returned metadata and error are both nil.
+func (a *startMigrationOperation) Metadata() (*MigrationOperationMetadata, error) {
+	if a.operation.Metadata == nil {
+		return nil, nil
+	}
+
+	var metadata MigrationOperationMetadata
+	err := json.Unmarshal(a.operation.Metadata, &metadata)
+	if err != nil {
+		return nil, fmt.Errorf("failed to unmarshal operation metadata: %w", err)
+	}
+
+	return &metadata, nil
+}
+
+// Done reports whether the long-running operation has completed.
+func (a *startMigrationOperation) Done() (bool, error) {
+	// Refresh the operation state first
+	operation, err := a.impl.GetOperation(context.Background(), GetOperationRequest{
+		Name: a.operation.Name,
+	})
+	if err != nil {
+		return false, err
+	}
+
+	// Update local operation state
+	a.operation = operation
+
+	return operation.Done, nil
+}
+
 func (a *PostgresAPI) UndeleteBranch(ctx context.Context, request UndeleteBranchRequest) (UndeleteBranchOperationInterface, error) {
 	operation, err := a.postgresImpl.UndeleteBranch(ctx, request)
 	if err != nil {
@@ -3246,6 +4050,155 @@ func (a *undeleteBranchOperation) Metadata() (*BranchOperationMetadata, error) {
 
 // Done reports whether the long-running operation has completed.
 func (a *undeleteBranchOperation) Done() (bool, error) {
+	// Refresh the operation state first
+	operation, err := a.impl.GetOperation(context.Background(), GetOperationRequest{
+		Name: a.operation.Name,
+	})
+	if err != nil {
+		return false, err
+	}
+
+	// Update local operation state
+	a.operation = operation
+
+	return operation.Done, nil
+}
+
+func (a *PostgresAPI) UndeleteMigration(ctx context.Context, request UndeleteMigrationRequest) (UndeleteMigrationOperationInterface, error) {
+	operation, err := a.postgresImpl.UndeleteMigration(ctx, request)
+	if err != nil {
+		return nil, err
+	}
+	return &undeleteMigrationOperation{
+		impl:      &a.postgresImpl,
+		operation: operation,
+	}, nil
+}
+
+type UndeleteMigrationOperationInterface interface {
+
+	// Wait blocks until the long-running operation is completed. If no timeout is
+	// specified, this will poll indefinitely. If a timeout is provided and the operation
+	// didn't finish within the timeout, this function will return an error, otherwise
+	// returns successful response and any errors encountered.
+	Wait(ctx context.Context, opts ...api.Option) (*UndeleteMigrationResponse, error)
+
+	// Name returns the name of the long-running operation. The name is assigned
+	// by the server and is unique within the service from which the operation is created.
+	Name() string
+
+	// Metadata returns metadata associated with the long-running operation.
+	// If the metadata is not available, the returned metadata and error are both nil.
+	Metadata() (*MigrationOperationMetadata, error)
+
+	// Done reports whether the long-running operation has completed.
+	Done() (bool, error)
+}
+
+type undeleteMigrationOperation struct {
+	impl      *postgresImpl
+	operation *Operation
+}
+
+// Wait blocks until the long-running operation is completed. If no timeout is
+// specified, this will poll indefinitely. If a timeout is provided and the operation
+// didn't finish within the timeout, this function will return an error, otherwise
+// returns successful response and any errors encountered.
+func (a *undeleteMigrationOperation) Wait(ctx context.Context, opts ...api.Option) (*UndeleteMigrationResponse, error) {
+	ctx = useragent.InContext(ctx, "sdk-feature", "long-running")
+
+	errOperationInProgress := errors.New("operation still in progress")
+	var result *UndeleteMigrationResponse
+	call := func(ctx context.Context) error {
+		operation, err := a.impl.GetOperation(ctx, GetOperationRequest{
+			Name: a.operation.Name,
+		})
+		if err != nil {
+			return err
+		}
+
+		// Update local operation state
+		a.operation = operation
+
+		if !operation.Done {
+			return errOperationInProgress
+		}
+
+		if operation.Error != nil {
+			var errorMsg string
+			if operation.Error.Message != "" {
+				errorMsg = operation.Error.Message
+			} else {
+				errorMsg = "unknown error"
+			}
+
+			if operation.Error.ErrorCode != "" {
+				errorMsg = fmt.Sprintf("[%s] %s", operation.Error.ErrorCode, errorMsg)
+			}
+
+			return fmt.Errorf("operation failed: %s", errorMsg)
+		}
+
+		// Operation completed successfully, unmarshal response
+		if operation.Response == nil {
+			return fmt.Errorf("operation completed but no response available")
+		}
+
+		var undeleteMigrationResponse UndeleteMigrationResponse
+		err = json.Unmarshal(operation.Response, &undeleteMigrationResponse)
+		if err != nil {
+			return fmt.Errorf("failed to unmarshal undeleteMigrationResponse response: %w", err)
+		}
+
+		result = &undeleteMigrationResponse
+
+		return nil
+	}
+
+	// Create a retrier that retries on errOperationInProgress with exponential backoff.
+	retrier := api.RetryOn(api.BackoffPolicy{}, func(err error) bool {
+		return errors.Is(err, errOperationInProgress)
+	})
+
+	// Add default retrier.
+	defaultOpts := []api.Option{
+		api.WithRetrier(func() api.Retrier { return retrier }),
+	}
+	allOpts := append(defaultOpts, opts...)
+
+	err := api.Execute(ctx, call, allOpts...)
+
+	if err != nil {
+		return nil, err
+	}
+	return result, nil
+
+}
+
+// Name returns the name of the long-running operation. The name is assigned
+// by the server and is unique within the service from which the operation is created.
+func (a *undeleteMigrationOperation) Name() string {
+	return a.operation.Name
+}
+
+// Metadata returns metadata associated with the long-running operation.
+// If the metadata is not available, the returned metadata and error are both nil.
+func (a *undeleteMigrationOperation) Metadata() (*MigrationOperationMetadata, error) {
+	if a.operation.Metadata == nil {
+		return nil, nil
+	}
+
+	var metadata MigrationOperationMetadata
+	err := json.Unmarshal(a.operation.Metadata, &metadata)
+	if err != nil {
+		return nil, fmt.Errorf("failed to unmarshal operation metadata: %w", err)
+	}
+
+	return &metadata, nil
+}
+
+// Done reports whether the long-running operation has completed.
+func (a *undeleteMigrationOperation) Done() (bool, error) {
 	// Refresh the operation state first
 	operation, err := a.impl.GetOperation(context.Background(), GetOperationRequest{
 		Name: a.operation.Name,
@@ -3994,6 +4947,155 @@ func (a *updateEndpointOperation) Done() (bool, error) {
 	return operation.Done, nil
 }
 
+func (a *PostgresAPI) UpdateMigration(ctx context.Context, request UpdateMigrationRequest) (UpdateMigrationOperationInterface, error) {
+	operation, err := a.postgresImpl.UpdateMigration(ctx, request)
+	if err != nil {
+		return nil, err
+	}
+	return &updateMigrationOperation{
+		impl:      &a.postgresImpl,
+		operation: operation,
+	}, nil
+}
+
+type UpdateMigrationOperationInterface interface {
+
+	// Wait blocks until the long-running operation is completed. If no timeout is
+	// specified, this will poll indefinitely. If a timeout is provided and the operation
+	// didn't finish within the timeout, this function will return an error, otherwise
+	// returns successful response and any errors encountered.
+	Wait(ctx context.Context, opts ...api.Option) (*Migration, error)
+
+	// Name returns the name of the long-running operation. The name is assigned
+	// by the server and is unique within the service from which the operation is created.
+	Name() string
+
+	// Metadata returns metadata associated with the long-running operation.
+	// If the metadata is not available, the returned metadata and error are both nil.
+	Metadata() (*MigrationOperationMetadata, error)
+
+	// Done reports whether the long-running operation has completed.
+	Done() (bool, error)
+}
+
+type updateMigrationOperation struct {
+	impl      *postgresImpl
+	operation *Operation
+}
+
+// Wait blocks until the long-running operation is completed. If no timeout is
+// specified, this will poll indefinitely. If a timeout is provided and the operation
+// didn't finish within the timeout, this function will return an error, otherwise
+// returns successful response and any errors encountered.
+func (a *updateMigrationOperation) Wait(ctx context.Context, opts ...api.Option) (*Migration, error) {
+	ctx = useragent.InContext(ctx, "sdk-feature", "long-running")
+
+	errOperationInProgress := errors.New("operation still in progress")
+	var result *Migration
+	call := func(ctx context.Context) error {
+		operation, err := a.impl.GetOperation(ctx, GetOperationRequest{
+			Name: a.operation.Name,
+		})
+		if err != nil {
+			return err
+		}
+
+		// Update local operation state
+		a.operation = operation
+
+		if !operation.Done {
+			return errOperationInProgress
+		}
+
+		if operation.Error != nil {
+			var errorMsg string
+			if operation.Error.Message != "" {
+				errorMsg = operation.Error.Message
+			} else {
+				errorMsg = "unknown error"
+			}
+
+			if operation.Error.ErrorCode != "" {
+				errorMsg = fmt.Sprintf("[%s] %s", operation.Error.ErrorCode, errorMsg)
+			}
+
+			return fmt.Errorf("operation failed: %s", errorMsg)
+		}
+
+		// Operation completed successfully, unmarshal response
+		if operation.Response == nil {
+			return fmt.Errorf("operation completed but no response available")
+		}
+
+		var migration Migration
+		err = json.Unmarshal(operation.Response, &migration)
+		if err != nil {
+			return fmt.Errorf("failed to unmarshal migration response: %w", err)
+		}
+
+		result = &migration
+
+		return nil
+	}
+
+	// Create a retrier that retries on errOperationInProgress with exponential backoff.
+	retrier := api.RetryOn(api.BackoffPolicy{}, func(err error) bool {
+		return errors.Is(err, errOperationInProgress)
+	})
+
+	// Add default retrier.
+	defaultOpts := []api.Option{
+		api.WithRetrier(func() api.Retrier { return retrier }),
+	}
+	allOpts := append(defaultOpts, opts...)
+
+	err := api.Execute(ctx, call, allOpts...)
+
+	if err != nil {
+		return nil, err
+	}
+	return result, nil
+
+}
+
+// Name returns the name of the long-running operation. The name is assigned
+// by the server and is unique within the service from which the operation is created.
+func (a *updateMigrationOperation) Name() string {
+	return a.operation.Name
+}
+
+// Metadata returns metadata associated with the long-running operation.
+// If the metadata is not available, the returned metadata and error are both nil.
+func (a *updateMigrationOperation) Metadata() (*MigrationOperationMetadata, error) {
+	if a.operation.Metadata == nil {
+		return nil, nil
+	}
+
+	var metadata MigrationOperationMetadata
+	err := json.Unmarshal(a.operation.Metadata, &metadata)
+	if err != nil {
+		return nil, fmt.Errorf("failed to unmarshal operation metadata: %w", err)
+	}
+
+	return &metadata, nil
+}
+
+// Done reports whether the long-running operation has completed.
+func (a *updateMigrationOperation) Done() (bool, error) {
+	// Refresh the operation state first
+	operation, err := a.impl.GetOperation(context.Background(), GetOperationRequest{
+		Name: a.operation.Name,
+	})
+	if err != nil {
+		return false, err
+	}
+
+	// Update local operation state
+	a.operation = operation
+
+	return operation.Done, nil
+}
+
 func (a *PostgresAPI) UpdateProject(ctx context.Context, request UpdateProjectRequest) (UpdateProjectOperationInterface, error) {
 	operation, err := a.postgresImpl.UpdateProject(ctx, request)
 	if err != nil {
@@ -4427,6 +5529,155 @@ func (a *updateSnapshotScheduleOperation) Metadata() (*SnapshotScheduleOperation
 
 // Done reports whether the long-running operation has completed.
 func (a *updateSnapshotScheduleOperation) Done() (bool, error) {
+	// Refresh the operation state first
+	operation, err := a.impl.GetOperation(context.Background(), GetOperationRequest{
+		Name: a.operation.Name,
+	})
+	if err != nil {
+		return false, err
+	}
+
+	// Update local operation state
+	a.operation = operation
+
+	return operation.Done, nil
+}
+
+func (a *PostgresAPI) UpdateSyncedTable(ctx context.Context, request UpdateSyncedTableRequest) (UpdateSyncedTableOperationInterface, error) {
+	operation, err := a.postgresImpl.UpdateSyncedTable(ctx, request)
+	if err != nil {
+		return nil, err
+	}
+	return &updateSyncedTableOperation{
+		impl:      &a.postgresImpl,
+		operation: operation,
+	}, nil
+}
+
+type UpdateSyncedTableOperationInterface interface {
+
+	// Wait blocks until the long-running operation is completed. If no timeout is
+	// specified, this will poll indefinitely. If a timeout is provided and the operation
+	// didn't finish within the timeout, this function will return an error, otherwise
+	// returns successful response and any errors encountered.
+	Wait(ctx context.Context, opts ...api.Option) (*SyncedTable, error)
+
+	// Name returns the name of the long-running operation. The name is assigned
+	// by the server and is unique within the service from which the operation is created.
+	Name() string
+
+	// Metadata returns metadata associated with the long-running operation.
+	// If the metadata is not available, the returned metadata and error are both nil.
+	Metadata() (*SyncedTableOperationMetadata, error)
+
+	// Done reports whether the long-running operation has completed.
+	Done() (bool, error)
+}
+
+type updateSyncedTableOperation struct {
+	impl      *postgresImpl
+	operation *Operation
+}
+
+// Wait blocks until the long-running operation is completed. If no timeout is
+// specified, this will poll indefinitely. If a timeout is provided and the operation
+// didn't finish within the timeout, this function will return an error, otherwise
+// returns successful response and any errors encountered.
+func (a *updateSyncedTableOperation) Wait(ctx context.Context, opts ...api.Option) (*SyncedTable, error) {
+	ctx = useragent.InContext(ctx, "sdk-feature", "long-running")
+
+	errOperationInProgress := errors.New("operation still in progress")
+	var result *SyncedTable
+	call := func(ctx context.Context) error {
+		operation, err := a.impl.GetOperation(ctx, GetOperationRequest{
+			Name: a.operation.Name,
+		})
+		if err != nil {
+			return err
+		}
+
+		// Update local operation state
+		a.operation = operation
+
+		if !operation.Done {
+			return errOperationInProgress
+		}
+
+		if operation.Error != nil {
+			var errorMsg string
+			if operation.Error.Message != "" {
+				errorMsg = operation.Error.Message
+			} else {
+				errorMsg = "unknown error"
+			}
+
+			if operation.Error.ErrorCode != "" {
+				errorMsg = fmt.Sprintf("[%s] %s", operation.Error.ErrorCode, errorMsg)
+			}
+
+			return fmt.Errorf("operation failed: %s", errorMsg)
+		}
+
+		// Operation completed successfully, unmarshal response
+		if operation.Response == nil {
+			return fmt.Errorf("operation completed but no response available")
+		}
+
+		var syncedTable SyncedTable
+		err = json.Unmarshal(operation.Response, &syncedTable)
+		if err != nil {
+			return fmt.Errorf("failed to unmarshal syncedTable response: %w", err)
+		}
+
+		result = &syncedTable
+
+		return nil
+	}
+
+	// Create a retrier that retries on errOperationInProgress with exponential backoff.
+	retrier := api.RetryOn(api.BackoffPolicy{}, func(err error) bool {
+		return errors.Is(err, errOperationInProgress)
+	})
+
+	// Add default retrier.
+	defaultOpts := []api.Option{
+		api.WithRetrier(func() api.Retrier { return retrier }),
+	}
+	allOpts := append(defaultOpts, opts...)
+
+	err := api.Execute(ctx, call, allOpts...)
+
+	if err != nil {
+		return nil, err
+	}
+	return result, nil
+
+}
+
+// Name returns the name of the long-running operation. The name is assigned
+// by the server and is unique within the service from which the operation is created.
+func (a *updateSyncedTableOperation) Name() string {
+	return a.operation.Name
+}
+
+// Metadata returns metadata associated with the long-running operation.
+// If the metadata is not available, the returned metadata and error are both nil.
+func (a *updateSyncedTableOperation) Metadata() (*SyncedTableOperationMetadata, error) {
+	if a.operation.Metadata == nil {
+		return nil, nil
+	}
+
+	var metadata SyncedTableOperationMetadata
+	err := json.Unmarshal(a.operation.Metadata, &metadata)
+	if err != nil {
+		return nil, fmt.Errorf("failed to unmarshal operation metadata: %w", err)
+	}
+
+	return &metadata, nil
+}
+
+// Done reports whether the long-running operation has completed.
+func (a *updateSyncedTableOperation) Done() (bool, error) {
 	// Refresh the operation state first
 	operation, err := a.impl.GetOperation(context.Background(), GetOperationRequest{
 		Name: a.operation.Name,

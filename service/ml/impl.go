@@ -7,18 +7,33 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http"
+	"slices"
 	"strings"
 
 	"github.com/databricks/databricks-sdk-go/client"
 	"github.com/databricks/databricks-sdk-go/listing"
 	"github.com/databricks/databricks-sdk-go/useragent"
 	"github.com/google/uuid"
-	"golang.org/x/exp/slices"
 )
 
 // unexported type that holds implementations of just Experiments API methods
 type experimentsImpl struct {
 	client *client.DatabricksClient
+}
+
+func (a *experimentsImpl) CancelIssueDetectionRun(ctx context.Context, request CancelIssueDetectionRunRequest) (*CancelIssueDetectionRunResponse, error) {
+	var cancelIssueDetectionRunResponse CancelIssueDetectionRunResponse
+	path := fmt.Sprintf("/api/2.0/mlflow/%v/cancel", request.Name)
+	queryParams := make(map[string]any)
+	headers := make(map[string]string)
+	headers["Accept"] = "application/json"
+	headers["Content-Type"] = "application/json"
+	cfg := a.client.Config
+	if cfg.WorkspaceID != "" {
+		headers["X-Databricks-Workspace-Id"] = cfg.WorkspaceID
+	}
+	err := a.client.Do(ctx, http.MethodPost, path, headers, queryParams, request, &cancelIssueDetectionRunResponse)
+	return &cancelIssueDetectionRunResponse, err
 }
 
 func (a *experimentsImpl) CreateExperiment(ctx context.Context, request CreateExperiment) (*CreateExperimentResponse, error) {
@@ -99,6 +114,19 @@ func (a *experimentsImpl) DeleteExperiment(ctx context.Context, request DeleteEx
 	return err
 }
 
+func (a *experimentsImpl) DeleteIssue(ctx context.Context, request DeleteIssueRequest) error {
+	path := fmt.Sprintf("/api/2.0/mlflow/%v", request.Name)
+	queryParams := make(map[string]any)
+	headers := make(map[string]string)
+	headers["Accept"] = "application/json"
+	cfg := a.client.Config
+	if cfg.WorkspaceID != "" {
+		headers["X-Databricks-Workspace-Id"] = cfg.WorkspaceID
+	}
+	err := a.client.Do(ctx, http.MethodDelete, path, headers, queryParams, request, nil)
+	return err
+}
+
 func (a *experimentsImpl) DeleteLoggedModel(ctx context.Context, request DeleteLoggedModelRequest) error {
 	path := fmt.Sprintf("/api/2.0/mlflow/logged-models/%v", request.ModelId)
 	queryParams := make(map[string]any)
@@ -166,6 +194,21 @@ func (a *experimentsImpl) DeleteTag(ctx context.Context, request DeleteTag) erro
 	}
 	err := a.client.Do(ctx, http.MethodPost, path, headers, queryParams, request, nil)
 	return err
+}
+
+func (a *experimentsImpl) DetectIssues(ctx context.Context, request DetectIssuesRequest) (*DetectIssuesResponse, error) {
+	var detectIssuesResponse DetectIssuesResponse
+	path := fmt.Sprintf("/api/2.0/mlflow/%v/issues:detect", request.Parent)
+	queryParams := make(map[string]any)
+	headers := make(map[string]string)
+	headers["Accept"] = "application/json"
+	headers["Content-Type"] = "application/json"
+	cfg := a.client.Config
+	if cfg.WorkspaceID != "" {
+		headers["X-Databricks-Workspace-Id"] = cfg.WorkspaceID
+	}
+	err := a.client.Do(ctx, http.MethodPost, path, headers, queryParams, request, &detectIssuesResponse)
+	return &detectIssuesResponse, err
 }
 
 func (a *experimentsImpl) FinalizeLoggedModel(ctx context.Context, request FinalizeLoggedModelRequest) (*FinalizeLoggedModelResponse, error) {
@@ -268,6 +311,20 @@ func (a *experimentsImpl) GetIssue(ctx context.Context, request GetIssueRequest)
 	}
 	err := a.client.Do(ctx, http.MethodGet, path, headers, queryParams, request, &issue)
 	return &issue, err
+}
+
+func (a *experimentsImpl) GetIssueDetectionRun(ctx context.Context, request GetIssueDetectionRunRequest) (*IssueDetectionRun, error) {
+	var issueDetectionRun IssueDetectionRun
+	path := fmt.Sprintf("/api/2.0/mlflow/%v", request.Name)
+	queryParams := make(map[string]any)
+	headers := make(map[string]string)
+	headers["Accept"] = "application/json"
+	cfg := a.client.Config
+	if cfg.WorkspaceID != "" {
+		headers["X-Databricks-Workspace-Id"] = cfg.WorkspaceID
+	}
+	err := a.client.Do(ctx, http.MethodGet, path, headers, queryParams, request, &issueDetectionRun)
+	return &issueDetectionRun, err
 }
 
 func (a *experimentsImpl) GetLoggedModel(ctx context.Context, request GetLoggedModelRequest) (*GetLoggedModelResponse, error) {
@@ -381,7 +438,8 @@ func (a *experimentsImpl) internalListArtifacts(ctx context.Context, request Lis
 	return &listArtifactsResponse, err
 }
 
-// Gets a list of all experiments.
+// Gets a list of all experiments, ordered by creation time with the newest
+// first.
 func (a *experimentsImpl) ListExperiments(ctx context.Context, request ListExperimentsRequest) listing.Iterator[Experiment] {
 
 	getNextPage := func(ctx context.Context, req ListExperimentsRequest) (*ListExperimentsResponse, error) {
@@ -406,7 +464,8 @@ func (a *experimentsImpl) ListExperiments(ctx context.Context, request ListExper
 	return iterator
 }
 
-// Gets a list of all experiments.
+// Gets a list of all experiments, ordered by creation time with the newest
+// first.
 func (a *experimentsImpl) ListExperimentsAll(ctx context.Context, request ListExperimentsRequest) ([]Experiment, error) {
 	iterator := a.ListExperiments(ctx, request)
 	return listing.ToSlice[Experiment](ctx, iterator)
@@ -676,7 +735,7 @@ func (a *experimentsImpl) SearchLoggedModels(ctx context.Context, request Search
 
 // Searches for runs that satisfy expressions.
 //
-// Search expressions can use `mlflowMetric` and `mlflowParam` keys.
+// Search expressions can use metric, param, and tag keys.
 func (a *experimentsImpl) SearchRuns(ctx context.Context, request SearchRuns) listing.Iterator[Run] {
 
 	getNextPage := func(ctx context.Context, req SearchRuns) (*SearchRunsResponse, error) {
@@ -703,7 +762,7 @@ func (a *experimentsImpl) SearchRuns(ctx context.Context, request SearchRuns) li
 
 // Searches for runs that satisfy expressions.
 //
-// Search expressions can use `mlflowMetric` and `mlflowParam` keys.
+// Search expressions can use metric, param, and tag keys.
 func (a *experimentsImpl) SearchRunsAll(ctx context.Context, request SearchRuns) ([]Run, error) {
 	iterator := a.SearchRuns(ctx, request)
 	return listing.ToSlice[Run](ctx, iterator)
@@ -914,6 +973,21 @@ func (a *featureEngineeringImpl) CreateFeature(ctx context.Context, request Crea
 	return &feature, err
 }
 
+func (a *featureEngineeringImpl) CreateFeatureSpec(ctx context.Context, request CreateFeatureSpecRequest) (*FeatureSpec, error) {
+	var featureSpec FeatureSpec
+	path := "/api/2.0/feature-engineering/feature-specs"
+	queryParams := make(map[string]any)
+	headers := make(map[string]string)
+	headers["Accept"] = "application/json"
+	headers["Content-Type"] = "application/json"
+	cfg := a.client.Config
+	if cfg.WorkspaceID != "" {
+		headers["X-Databricks-Workspace-Id"] = cfg.WorkspaceID
+	}
+	err := a.client.Do(ctx, http.MethodPost, path, headers, queryParams, request.FeatureSpec, &featureSpec)
+	return &featureSpec, err
+}
+
 func (a *featureEngineeringImpl) CreateKafkaConfig(ctx context.Context, request CreateKafkaConfigRequest) (*KafkaConfig, error) {
 	var kafkaConfig KafkaConfig
 	path := "/api/2.0/feature-engineering/features/kafka-configs"
@@ -927,6 +1001,28 @@ func (a *featureEngineeringImpl) CreateKafkaConfig(ctx context.Context, request 
 	}
 	err := a.client.Do(ctx, http.MethodPost, path, headers, queryParams, request.KafkaConfig, &kafkaConfig)
 	return &kafkaConfig, err
+}
+
+func (a *featureEngineeringImpl) CreateMaterializationSet(ctx context.Context, request CreateMaterializationSetRequest) (*Operation, error) {
+	var operation Operation
+	if request.RequestId == "" {
+		request.RequestId = uuid.New().String()
+	}
+	path := "/api/2.0/feature-engineering/materialization-sets"
+	queryParams := make(map[string]any)
+
+	if request.RequestId != "" || slices.Contains(request.ForceSendFields, "RequestId") {
+		queryParams["request_id"] = request.RequestId
+	}
+	headers := make(map[string]string)
+	headers["Accept"] = "application/json"
+	headers["Content-Type"] = "application/json"
+	cfg := a.client.Config
+	if cfg.WorkspaceID != "" {
+		headers["X-Databricks-Workspace-Id"] = cfg.WorkspaceID
+	}
+	err := a.client.Do(ctx, http.MethodPost, path, headers, queryParams, request.MaterializationSet, &operation)
+	return &operation, err
 }
 
 func (a *featureEngineeringImpl) CreateMaterializedFeature(ctx context.Context, request CreateMaterializedFeatureRequest) (*MaterializedFeature, error) {
@@ -972,6 +1068,19 @@ func (a *featureEngineeringImpl) DeleteFeature(ctx context.Context, request Dele
 	return err
 }
 
+func (a *featureEngineeringImpl) DeleteFeatureSpec(ctx context.Context, request DeleteFeatureSpecRequest) error {
+	path := fmt.Sprintf("/api/2.0/feature-engineering/feature-specs/%v", request.Name)
+	queryParams := make(map[string]any)
+	headers := make(map[string]string)
+	headers["Accept"] = "application/json"
+	cfg := a.client.Config
+	if cfg.WorkspaceID != "" {
+		headers["X-Databricks-Workspace-Id"] = cfg.WorkspaceID
+	}
+	err := a.client.Do(ctx, http.MethodDelete, path, headers, queryParams, request, nil)
+	return err
+}
+
 func (a *featureEngineeringImpl) DeleteKafkaConfig(ctx context.Context, request DeleteKafkaConfigRequest) error {
 	path := fmt.Sprintf("/api/2.0/feature-engineering/features/kafka-configs/%v", request.Name)
 	queryParams := make(map[string]any)
@@ -983,6 +1092,23 @@ func (a *featureEngineeringImpl) DeleteKafkaConfig(ctx context.Context, request 
 	}
 	err := a.client.Do(ctx, http.MethodDelete, path, headers, queryParams, request, nil)
 	return err
+}
+
+func (a *featureEngineeringImpl) DeleteMaterializationSet(ctx context.Context, request DeleteMaterializationSetRequest) (*Operation, error) {
+	var operation Operation
+	if request.RequestId == "" {
+		request.RequestId = uuid.New().String()
+	}
+	path := fmt.Sprintf("/api/2.0/feature-engineering/materialization-sets/%v", request.MaterializationSetId)
+	queryParams := make(map[string]any)
+	headers := make(map[string]string)
+	headers["Accept"] = "application/json"
+	cfg := a.client.Config
+	if cfg.WorkspaceID != "" {
+		headers["X-Databricks-Workspace-Id"] = cfg.WorkspaceID
+	}
+	err := a.client.Do(ctx, http.MethodDelete, path, headers, queryParams, request, &operation)
+	return &operation, err
 }
 
 func (a *featureEngineeringImpl) DeleteMaterializedFeature(ctx context.Context, request DeleteMaterializedFeatureRequest) error {
@@ -1025,6 +1151,20 @@ func (a *featureEngineeringImpl) GetFeature(ctx context.Context, request GetFeat
 	return &feature, err
 }
 
+func (a *featureEngineeringImpl) GetFeatureSpec(ctx context.Context, request GetFeatureSpecRequest) (*FeatureSpec, error) {
+	var featureSpec FeatureSpec
+	path := fmt.Sprintf("/api/2.0/feature-engineering/feature-specs/%v", request.Name)
+	queryParams := make(map[string]any)
+	headers := make(map[string]string)
+	headers["Accept"] = "application/json"
+	cfg := a.client.Config
+	if cfg.WorkspaceID != "" {
+		headers["X-Databricks-Workspace-Id"] = cfg.WorkspaceID
+	}
+	err := a.client.Do(ctx, http.MethodGet, path, headers, queryParams, request, &featureSpec)
+	return &featureSpec, err
+}
+
 func (a *featureEngineeringImpl) GetKafkaConfig(ctx context.Context, request GetKafkaConfigRequest) (*KafkaConfig, error) {
 	var kafkaConfig KafkaConfig
 	path := fmt.Sprintf("/api/2.0/feature-engineering/features/kafka-configs/%v", request.Name)
@@ -1037,6 +1177,20 @@ func (a *featureEngineeringImpl) GetKafkaConfig(ctx context.Context, request Get
 	}
 	err := a.client.Do(ctx, http.MethodGet, path, headers, queryParams, request, &kafkaConfig)
 	return &kafkaConfig, err
+}
+
+func (a *featureEngineeringImpl) GetMaterializationSet(ctx context.Context, request GetMaterializationSetRequest) (*MaterializationSet, error) {
+	var materializationSet MaterializationSet
+	path := fmt.Sprintf("/api/2.0/feature-engineering/materialization-sets/%v", request.MaterializationSetId)
+	queryParams := make(map[string]any)
+	headers := make(map[string]string)
+	headers["Accept"] = "application/json"
+	cfg := a.client.Config
+	if cfg.WorkspaceID != "" {
+		headers["X-Databricks-Workspace-Id"] = cfg.WorkspaceID
+	}
+	err := a.client.Do(ctx, http.MethodGet, path, headers, queryParams, request, &materializationSet)
+	return &materializationSet, err
 }
 
 func (a *featureEngineeringImpl) GetMaterializedFeature(ctx context.Context, request GetMaterializedFeatureRequest) (*MaterializedFeature, error) {
@@ -1283,6 +1437,24 @@ func (a *featureEngineeringImpl) PurgeFeatureEntities(ctx context.Context, reque
 	return &operation, err
 }
 
+func (a *featureEngineeringImpl) TriggerMaterializationSet(ctx context.Context, request TriggerMaterializationSetRequest) (*Operation, error) {
+	var operation Operation
+	if request.RequestId == "" {
+		request.RequestId = uuid.New().String()
+	}
+	path := fmt.Sprintf("/api/2.0/feature-engineering/materialization-sets/%v/trigger", request.MaterializationSetId)
+	queryParams := make(map[string]any)
+	headers := make(map[string]string)
+	headers["Accept"] = "application/json"
+	headers["Content-Type"] = "application/json"
+	cfg := a.client.Config
+	if cfg.WorkspaceID != "" {
+		headers["X-Databricks-Workspace-Id"] = cfg.WorkspaceID
+	}
+	err := a.client.Do(ctx, http.MethodPost, path, headers, queryParams, request, &operation)
+	return &operation, err
+}
+
 func (a *featureEngineeringImpl) UpdateFeature(ctx context.Context, request UpdateFeatureRequest) (*Feature, error) {
 	var feature Feature
 	path := fmt.Sprintf("/api/2.0/feature-engineering/features/%v", request.FullName)
@@ -1322,6 +1494,35 @@ func (a *featureEngineeringImpl) UpdateKafkaConfig(ctx context.Context, request 
 	}
 	err := a.client.Do(ctx, http.MethodPatch, path, headers, queryParams, request.KafkaConfig, &kafkaConfig)
 	return &kafkaConfig, err
+}
+
+func (a *featureEngineeringImpl) UpdateMaterializationSet(ctx context.Context, request UpdateMaterializationSetRequest) (*Operation, error) {
+	var operation Operation
+	if request.RequestId == "" {
+		request.RequestId = uuid.New().String()
+	}
+	path := fmt.Sprintf("/api/2.0/feature-engineering/materialization-sets/%v", request.MaterializationSetId)
+	queryParams := make(map[string]any)
+
+	if request.RequestId != "" || slices.Contains(request.ForceSendFields, "RequestId") {
+		queryParams["request_id"] = request.RequestId
+	}
+
+	updateMaskJson, updateMaskMarshallError := json.Marshal(request.UpdateMask)
+	if updateMaskMarshallError != nil {
+		return nil, updateMaskMarshallError
+	}
+
+	queryParams["update_mask"] = strings.Trim(string(updateMaskJson), `"`)
+	headers := make(map[string]string)
+	headers["Accept"] = "application/json"
+	headers["Content-Type"] = "application/json"
+	cfg := a.client.Config
+	if cfg.WorkspaceID != "" {
+		headers["X-Databricks-Workspace-Id"] = cfg.WorkspaceID
+	}
+	err := a.client.Do(ctx, http.MethodPatch, path, headers, queryParams, request.MaterializationSet, &operation)
+	return &operation, err
 }
 
 func (a *featureEngineeringImpl) UpdateMaterializedFeature(ctx context.Context, request UpdateMaterializedFeatureRequest) (*MaterializedFeature, error) {

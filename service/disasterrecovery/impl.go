@@ -7,12 +7,12 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http"
+	"slices"
 	"strings"
 
 	"github.com/databricks/databricks-sdk-go/client"
 	"github.com/databricks/databricks-sdk-go/listing"
 	"github.com/databricks/databricks-sdk-go/useragent"
-	"golang.org/x/exp/slices"
 )
 
 // unexported type that holds implementations of just DisasterRecovery API methods
@@ -114,10 +114,11 @@ func (a *disasterRecoveryImpl) GetStableUrl(ctx context.Context, request GetStab
 	return &stableUrl, err
 }
 
-// List failover groups.
+// List the failover groups in an account.
 //
-// List entries are abbreviated: `state` and `replication_point` are not
-// populated. Call GetFailoverGroup to retrieve the full resource.
+// List entries are abbreviated: `state`, `replication_point` and
+// `unity_catalog_assets.location_mappings` are not populated. Call
+// GetFailoverGroup to retrieve the full resource.
 func (a *disasterRecoveryImpl) ListFailoverGroups(ctx context.Context, request ListFailoverGroupsRequest) listing.Iterator[FailoverGroup] {
 
 	getNextPage := func(ctx context.Context, req ListFailoverGroupsRequest) (*ListFailoverGroupsResponse, error) {
@@ -142,10 +143,11 @@ func (a *disasterRecoveryImpl) ListFailoverGroups(ctx context.Context, request L
 	return iterator
 }
 
-// List failover groups.
+// List the failover groups in an account.
 //
-// List entries are abbreviated: `state` and `replication_point` are not
-// populated. Call GetFailoverGroup to retrieve the full resource.
+// List entries are abbreviated: `state`, `replication_point` and
+// `unity_catalog_assets.location_mappings` are not populated. Call
+// GetFailoverGroup to retrieve the full resource.
 func (a *disasterRecoveryImpl) ListFailoverGroupsAll(ctx context.Context, request ListFailoverGroupsRequest) ([]FailoverGroup, error) {
 	iterator := a.ListFailoverGroups(ctx, request)
 	return listing.ToSlice[FailoverGroup](ctx, iterator)
@@ -202,6 +204,18 @@ func (a *disasterRecoveryImpl) internalListStableUrls(ctx context.Context, reque
 
 	err := a.client.Do(ctx, http.MethodGet, path, headers, queryParams, request, &listStableUrlsResponse)
 	return &listStableUrlsResponse, err
+}
+
+func (a *disasterRecoveryImpl) RefreshAssetReplicationConfig(ctx context.Context, request RefreshAssetReplicationConfigRequest) (*RefreshAssetReplicationConfigResponse, error) {
+	var refreshAssetReplicationConfigResponse RefreshAssetReplicationConfigResponse
+	path := fmt.Sprintf("/api/disaster-recovery/v1/%v/refreshAssetReplicationConfig", request.Name)
+	queryParams := make(map[string]any)
+	headers := make(map[string]string)
+	headers["Accept"] = "application/json"
+	headers["Content-Type"] = "application/json"
+
+	err := a.client.Do(ctx, http.MethodPost, path, headers, queryParams, request, &refreshAssetReplicationConfigResponse)
+	return &refreshAssetReplicationConfigResponse, err
 }
 
 func (a *disasterRecoveryImpl) UpdateFailoverGroup(ctx context.Context, request UpdateFailoverGroupRequest) (*FailoverGroup, error) {

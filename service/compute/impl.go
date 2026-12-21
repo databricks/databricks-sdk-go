@@ -4,8 +4,10 @@ package compute
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"net/http"
+	"strings"
 
 	"github.com/databricks/databricks-sdk-go/client"
 	"github.com/databricks/databricks-sdk-go/listing"
@@ -1000,8 +1002,11 @@ type librariesImpl struct {
 	client *client.DatabricksClient
 }
 
-// Get the status of all libraries on all clusters. A status is returned for all
-// libraries installed on this cluster via the API or the libraries UI.
+// Get the status of all libraries on all clusters in the workspace. A status is
+// returned for all libraries installed on each cluster via the API or the
+// libraries UI. If the workspace has more library statuses than the response
+// limit allows, the request fails; call the per-cluster status method for each
+// cluster instead.
 func (a *librariesImpl) AllClusterStatuses(ctx context.Context) listing.Iterator[ClusterLibraryStatuses] {
 	request := struct{}{}
 
@@ -1021,8 +1026,11 @@ func (a *librariesImpl) AllClusterStatuses(ctx context.Context) listing.Iterator
 	return iterator
 }
 
-// Get the status of all libraries on all clusters. A status is returned for all
-// libraries installed on this cluster via the API or the libraries UI.
+// Get the status of all libraries on all clusters in the workspace. A status is
+// returned for all libraries installed on each cluster via the API or the
+// libraries UI. If the workspace has more library statuses than the response
+// limit allows, the request fails; call the per-cluster status method for each
+// cluster instead.
 func (a *librariesImpl) AllClusterStatusesAll(ctx context.Context) ([]ClusterLibraryStatuses, error) {
 	iterator := a.AllClusterStatuses(ctx)
 	return listing.ToSlice[ClusterLibraryStatuses](ctx, iterator)
@@ -1047,8 +1055,8 @@ func (a *librariesImpl) internalAllClusterStatuses(ctx context.Context) (*ListAl
 // order of returned libraries is as follows: 1. Libraries set to be installed
 // on this cluster, in the order that the libraries were added to the cluster,
 // are returned first. 2. Libraries that were previously requested to be
-// installed on this cluster or, but are now marked for removal, in no
-// particular order, are returned last.
+// installed on this cluster but are now marked for removal, in no particular
+// order, are returned last.
 func (a *librariesImpl) ClusterStatus(ctx context.Context, request ClusterStatus) listing.Iterator[LibraryFullStatus] {
 
 	getNextPage := func(ctx context.Context, req ClusterStatus) (*ClusterLibraryStatuses, error) {
@@ -1072,8 +1080,8 @@ func (a *librariesImpl) ClusterStatus(ctx context.Context, request ClusterStatus
 // order of returned libraries is as follows: 1. Libraries set to be installed
 // on this cluster, in the order that the libraries were added to the cluster,
 // are returned first. 2. Libraries that were previously requested to be
-// installed on this cluster or, but are now marked for removal, in no
-// particular order, are returned last.
+// installed on this cluster but are now marked for removal, in no particular
+// order, are returned last.
 func (a *librariesImpl) ClusterStatusAll(ctx context.Context, request ClusterStatus) ([]LibraryFullStatus, error) {
 	iterator := a.ClusterStatus(ctx, request)
 	return listing.ToSlice[LibraryFullStatus](ctx, iterator)
@@ -1283,4 +1291,169 @@ func (a *policyFamiliesImpl) internalList(ctx context.Context, request ListPolic
 	}
 	err := a.client.Do(ctx, http.MethodGet, path, headers, queryParams, request, &listPolicyFamiliesResponse)
 	return &listPolicyFamiliesResponse, err
+}
+
+// unexported type that holds implementations of just ServerlessComputeService API methods
+type serverlessComputeServiceImpl struct {
+	client *client.DatabricksClient
+}
+
+func (a *serverlessComputeServiceImpl) CreateComputePolicy(ctx context.Context, request CreateComputePolicyRequest) (*ComputePolicy, error) {
+	var computePolicy ComputePolicy
+	path := "/api/2.0/policies/compute"
+	queryParams := make(map[string]any)
+	headers := make(map[string]string)
+	headers["Accept"] = "application/json"
+	headers["Content-Type"] = "application/json"
+	cfg := a.client.Config
+	if cfg.WorkspaceID != "" {
+		headers["X-Databricks-Workspace-Id"] = cfg.WorkspaceID
+	}
+	err := a.client.Do(ctx, http.MethodPost, path, headers, queryParams, request.ComputePolicy, &computePolicy)
+	return &computePolicy, err
+}
+
+func (a *serverlessComputeServiceImpl) DeleteComputePolicy(ctx context.Context, request DeleteComputePolicyRequest) error {
+	path := fmt.Sprintf("/api/2.0/policies/compute/%v", request.ComputePolicyId)
+	queryParams := make(map[string]any)
+	headers := make(map[string]string)
+	headers["Accept"] = "application/json"
+	cfg := a.client.Config
+	if cfg.WorkspaceID != "" {
+		headers["X-Databricks-Workspace-Id"] = cfg.WorkspaceID
+	}
+	err := a.client.Do(ctx, http.MethodDelete, path, headers, queryParams, request, nil)
+	return err
+}
+
+func (a *serverlessComputeServiceImpl) GetComputePolicy(ctx context.Context, request GetComputePolicyRequest) (*ComputePolicy, error) {
+	var computePolicy ComputePolicy
+	path := fmt.Sprintf("/api/2.0/policies/compute/%v", request.ComputePolicyId)
+	queryParams := make(map[string]any)
+	headers := make(map[string]string)
+	headers["Accept"] = "application/json"
+	cfg := a.client.Config
+	if cfg.WorkspaceID != "" {
+		headers["X-Databricks-Workspace-Id"] = cfg.WorkspaceID
+	}
+	err := a.client.Do(ctx, http.MethodGet, path, headers, queryParams, request, &computePolicy)
+	return &computePolicy, err
+}
+
+// Lists Interactive serverless computes that the caller can use or manage.
+// Results are returned in an unspecified order.
+func (a *serverlessComputeServiceImpl) List(ctx context.Context, request ListServerlessComputesRequest) listing.Iterator[ServerlessCompute] {
+
+	getNextPage := func(ctx context.Context, req ListServerlessComputesRequest) (*ListServerlessComputesResponse, error) {
+		ctx = useragent.InContext(ctx, "sdk-feature", "pagination")
+		return a.internalList(ctx, req)
+	}
+	getItems := func(resp *ListServerlessComputesResponse) []ServerlessCompute {
+		return resp.ServerlessComputes
+	}
+	getNextReq := func(resp *ListServerlessComputesResponse) *ListServerlessComputesRequest {
+		if resp.NextPageToken == "" {
+			return nil
+		}
+		request.PageToken = resp.NextPageToken
+		return &request
+	}
+	iterator := listing.NewIterator(
+		&request,
+		getNextPage,
+		getItems,
+		getNextReq)
+	return iterator
+}
+
+// Lists Interactive serverless computes that the caller can use or manage.
+// Results are returned in an unspecified order.
+func (a *serverlessComputeServiceImpl) ListAll(ctx context.Context, request ListServerlessComputesRequest) ([]ServerlessCompute, error) {
+	iterator := a.List(ctx, request)
+	return listing.ToSlice[ServerlessCompute](ctx, iterator)
+}
+
+func (a *serverlessComputeServiceImpl) internalList(ctx context.Context, request ListServerlessComputesRequest) (*ListServerlessComputesResponse, error) {
+	var listServerlessComputesResponse ListServerlessComputesResponse
+	path := "/api/2.0/serverless-compute"
+	queryParams := make(map[string]any)
+	headers := make(map[string]string)
+	headers["Accept"] = "application/json"
+	cfg := a.client.Config
+	if cfg.WorkspaceID != "" {
+		headers["X-Databricks-Workspace-Id"] = cfg.WorkspaceID
+	}
+	err := a.client.Do(ctx, http.MethodGet, path, headers, queryParams, request, &listServerlessComputesResponse)
+	return &listServerlessComputesResponse, err
+}
+
+// Lists compute policies in the workspace. Results are returned in an
+// unspecified order; callers should sort client-side if a specific order is
+// needed.
+func (a *serverlessComputeServiceImpl) ListComputePolicies(ctx context.Context, request ListComputePoliciesRequest) listing.Iterator[ComputePolicy] {
+
+	getNextPage := func(ctx context.Context, req ListComputePoliciesRequest) (*ListComputePoliciesResponse, error) {
+		ctx = useragent.InContext(ctx, "sdk-feature", "pagination")
+		return a.internalListComputePolicies(ctx, req)
+	}
+	getItems := func(resp *ListComputePoliciesResponse) []ComputePolicy {
+		return resp.ComputePolicies
+	}
+	getNextReq := func(resp *ListComputePoliciesResponse) *ListComputePoliciesRequest {
+		if resp.NextPageToken == "" {
+			return nil
+		}
+		request.PageToken = resp.NextPageToken
+		return &request
+	}
+	iterator := listing.NewIterator(
+		&request,
+		getNextPage,
+		getItems,
+		getNextReq)
+	return iterator
+}
+
+// Lists compute policies in the workspace. Results are returned in an
+// unspecified order; callers should sort client-side if a specific order is
+// needed.
+func (a *serverlessComputeServiceImpl) ListComputePoliciesAll(ctx context.Context, request ListComputePoliciesRequest) ([]ComputePolicy, error) {
+	iterator := a.ListComputePolicies(ctx, request)
+	return listing.ToSlice[ComputePolicy](ctx, iterator)
+}
+
+func (a *serverlessComputeServiceImpl) internalListComputePolicies(ctx context.Context, request ListComputePoliciesRequest) (*ListComputePoliciesResponse, error) {
+	var listComputePoliciesResponse ListComputePoliciesResponse
+	path := "/api/2.0/policies/compute"
+	queryParams := make(map[string]any)
+	headers := make(map[string]string)
+	headers["Accept"] = "application/json"
+	cfg := a.client.Config
+	if cfg.WorkspaceID != "" {
+		headers["X-Databricks-Workspace-Id"] = cfg.WorkspaceID
+	}
+	err := a.client.Do(ctx, http.MethodGet, path, headers, queryParams, request, &listComputePoliciesResponse)
+	return &listComputePoliciesResponse, err
+}
+
+func (a *serverlessComputeServiceImpl) UpdateComputePolicy(ctx context.Context, request UpdateComputePolicyRequest) (*ComputePolicy, error) {
+	var computePolicy ComputePolicy
+	path := fmt.Sprintf("/api/2.0/policies/compute/%v", request.ComputePolicyId)
+	queryParams := make(map[string]any)
+
+	updateMaskJson, updateMaskMarshallError := json.Marshal(request.UpdateMask)
+	if updateMaskMarshallError != nil {
+		return nil, updateMaskMarshallError
+	}
+
+	queryParams["update_mask"] = strings.Trim(string(updateMaskJson), `"`)
+	headers := make(map[string]string)
+	headers["Accept"] = "application/json"
+	headers["Content-Type"] = "application/json"
+	cfg := a.client.Config
+	if cfg.WorkspaceID != "" {
+		headers["X-Databricks-Workspace-Id"] = cfg.WorkspaceID
+	}
+	err := a.client.Do(ctx, http.MethodPatch, path, headers, queryParams, request.ComputePolicy, &computePolicy)
+	return &computePolicy, err
 }

@@ -7,12 +7,12 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http"
+	"slices"
 	"strings"
 
 	"github.com/databricks/databricks-sdk-go/client"
 	"github.com/databricks/databricks-sdk-go/listing"
 	"github.com/databricks/databricks-sdk-go/useragent"
-	"golang.org/x/exp/slices"
 )
 
 // unexported type that holds implementations of just AccountMetastoreAssignments API methods
@@ -663,7 +663,7 @@ func (a *aiGatewayImpl) internalListModelProviderServices(ctx context.Context, r
 //
 // Requires `USE_CATALOG` on the parent catalog and `USE_SCHEMA` on the parent
 // schema. Only model services the caller can access (as owner or through
-// `EXECUTE`, `READ_METADATA`, or `MANAGE`) are returned.
+// `EXECUTE`, `READ_METADATA`, or `MANAGE`) are returned by default.
 func (a *aiGatewayImpl) ListModelServices(ctx context.Context, request ListModelServicesRequest) listing.Iterator[ModelService] {
 
 	getNextPage := func(ctx context.Context, req ListModelServicesRequest) (*ListModelServicesResponse, error) {
@@ -694,7 +694,7 @@ func (a *aiGatewayImpl) ListModelServices(ctx context.Context, request ListModel
 //
 // Requires `USE_CATALOG` on the parent catalog and `USE_SCHEMA` on the parent
 // schema. Only model services the caller can access (as owner or through
-// `EXECUTE`, `READ_METADATA`, or `MANAGE`) are returned.
+// `EXECUTE`, `READ_METADATA`, or `MANAGE`) are returned by default.
 func (a *aiGatewayImpl) ListModelServicesAll(ctx context.Context, request ListModelServicesRequest) ([]ModelService, error) {
 	iterator := a.ListModelServices(ctx, request)
 	return listing.ToSlice[ModelService](ctx, iterator)
@@ -2243,6 +2243,21 @@ func (a *metastoresImpl) Unassign(ctx context.Context, request UnassignRequest) 
 	return err
 }
 
+func (a *metastoresImpl) UndropMetastoreById(ctx context.Context, request UndropMetastoreByIdRequest) (*MetastoreInfo, error) {
+	var metastoreInfo MetastoreInfo
+	path := "/api/2.1/unity-catalog/metastores:undropById"
+	queryParams := make(map[string]any)
+	headers := make(map[string]string)
+	headers["Accept"] = "application/json"
+	headers["Content-Type"] = "application/json"
+	cfg := a.client.Config
+	if cfg.WorkspaceID != "" {
+		headers["X-Databricks-Workspace-Id"] = cfg.WorkspaceID
+	}
+	err := a.client.Do(ctx, http.MethodPost, path, headers, queryParams, request, &metastoreInfo)
+	return &metastoreInfo, err
+}
+
 func (a *metastoresImpl) Update(ctx context.Context, request UpdateMetastore) (*MetastoreInfo, error) {
 	var metastoreInfo MetastoreInfo
 	path := fmt.Sprintf("/api/2.1/unity-catalog/metastores/%v", request.Id)
@@ -3193,14 +3208,18 @@ func (a *secretsUcImpl) GetSecret(ctx context.Context, request GetSecretRequest)
 	return &secret, err
 }
 
-// Lists secrets in Unity Catalog.
+// Lists the secrets in a schema.
 //
-// You must be a metastore admin, the owner of the secret, or have the
-// **MANAGE** privilege on the secret.
+// With **USE CATALOG** on the catalog and **USE SCHEMA** on the schema, the
+// response contains the secrets that you own or hold a privilege on. Metastore
+// admins, principals with the **MANAGE** privilege on the catalog, and
+// principals with the **MANAGE** privilege on the schema together with **USE
+// CATALOG** on the catalog see every secret in the schema.
 //
-// Both **catalog_name** and **schema_name** must be specified together to
-// filter secrets within a specific schema. Results are paginated; use the
-// **page_token** field from the response to retrieve subsequent pages.
+// Secrets are listed within a single schema, so both **catalog_name** and
+// **schema_name** must be specified. Results are paginated; pass the
+// **next_page_token** value from the response as **page_token** to retrieve the
+// next page.
 func (a *secretsUcImpl) ListSecrets(ctx context.Context, request ListSecretsRequest) listing.Iterator[Secret] {
 
 	getNextPage := func(ctx context.Context, req ListSecretsRequest) (*ListSecretsResponse, error) {
@@ -3225,14 +3244,18 @@ func (a *secretsUcImpl) ListSecrets(ctx context.Context, request ListSecretsRequ
 	return iterator
 }
 
-// Lists secrets in Unity Catalog.
+// Lists the secrets in a schema.
 //
-// You must be a metastore admin, the owner of the secret, or have the
-// **MANAGE** privilege on the secret.
+// With **USE CATALOG** on the catalog and **USE SCHEMA** on the schema, the
+// response contains the secrets that you own or hold a privilege on. Metastore
+// admins, principals with the **MANAGE** privilege on the catalog, and
+// principals with the **MANAGE** privilege on the schema together with **USE
+// CATALOG** on the catalog see every secret in the schema.
 //
-// Both **catalog_name** and **schema_name** must be specified together to
-// filter secrets within a specific schema. Results are paginated; use the
-// **page_token** field from the response to retrieve subsequent pages.
+// Secrets are listed within a single schema, so both **catalog_name** and
+// **schema_name** must be specified. Results are paginated; pass the
+// **next_page_token** value from the response as **page_token** to retrieve the
+// next page.
 func (a *secretsUcImpl) ListSecretsAll(ctx context.Context, request ListSecretsRequest) ([]Secret, error) {
 	iterator := a.ListSecrets(ctx, request)
 	return listing.ToSlice[Secret](ctx, iterator)

@@ -26,15 +26,23 @@ type EnvironmentsInterface interface {
 	// Deletes a WorkspaceBaseEnvironment. Deleting a base environment may impact
 	// linked notebooks and jobs. This operation is irreversible and should be
 	// performed only when you are certain the environment is no longer needed.
+	// Databricks-provided base environments cannot be deleted.
 	DeleteWorkspaceBaseEnvironment(ctx context.Context, request DeleteWorkspaceBaseEnvironmentRequest) error
 
 	// Gets the default WorkspaceBaseEnvironment configuration for the workspace.
 	// Returns the current default base environment settings for both CPU and GPU
-	// compute.
+	// compute. An unset CPU or GPU field means that compute type uses the
+	// Databricks Standard base environment.
 	GetDefaultWorkspaceBaseEnvironment(ctx context.Context, request GetDefaultWorkspaceBaseEnvironmentRequest) (*DefaultWorkspaceBaseEnvironment, error)
 
 	// Gets the status of a long-running operation. Clients can use this method to
-	// poll the operation result.
+	// poll the operation result. Create, update and refresh return an operation
+	// named `operations/{workspace_base_environment_id}`. The operation is done
+	// when the materialized environment build finishes. On success, `response`
+	// contains the WorkspaceBaseEnvironment with status `CREATED`. When the status
+	// is `FAILED`, `EXPIRED` or `INVALID`, `error` is set instead, and
+	// `error.message` carries the environment's status message when one is
+	// available.
 	GetOperation(ctx context.Context, request GetOperationRequest) (*Operation, error)
 
 	// Retrieves a WorkspaceBaseEnvironment by its name.
@@ -78,7 +86,9 @@ type EnvironmentsInterface interface {
 
 	// Updates the default WorkspaceBaseEnvironment configuration for the workspace.
 	// Sets the specified base environments as the workspace defaults for CPU and/or
-	// GPU compute.
+	// GPU compute. Unsetting a default makes that compute type use the Databricks
+	// Standard base environment. The Standard base environment has no resource
+	// name, so unsetting the field is the only way to select it.
 	UpdateDefaultWorkspaceBaseEnvironment(ctx context.Context, request UpdateDefaultWorkspaceBaseEnvironmentRequest) (*DefaultWorkspaceBaseEnvironment, error)
 
 	UpdateWorkspaceBaseEnvironment(ctx context.Context, request UpdateWorkspaceBaseEnvironmentRequest) (UpdateWorkspaceBaseEnvironmentOperationInterface, error)

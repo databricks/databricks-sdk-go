@@ -8,7 +8,6 @@ For scoped coding rules, skills, and prompt templates, see the `.agent/` directo
 ### Rules (`.agent/rules/`)
 - **api-design.md** — API design principles for the Databricks SDK.
 - **error-handling.md** — Error handling conventions for the Databricks SDK.
-- **style-guide.md** — Go code style and naming conventions for the Databricks SDK.
 - **testing.md** — Testing standards and anti-patterns for the Databricks SDK.
 
 ### Skills (`.agent/skills/`)
@@ -19,21 +18,20 @@ For scoped coding rules, skills, and prompt templates, see the `.agent/` directo
 
 ## Development
 
-Prerequisites: Go 1.25+ (see `go.mod`), `goimports`, `staticcheck`, `gotestsum`.
+Prerequisites: Go 1.26+ (see `go.mod`), `goimports`, `staticcheck`, `gotestsum`.
 
 ```bash
 make build      # go build ./...
 make test       # Unit tests with coverage
 make fmt        # goimports + gofmt
 make lint       # staticcheck ./...
-make integration # Integration tests (requires cloud env)
 make vendor     # Vendor dependencies
 make coverage   # View HTML coverage report
 make codegen    # Regenerate service/ from OpenAPI specs
 ```
 
-CI runs `make test` across Go 1.25 and 1.26; lint and fmt run on Go 1.26.
-Code must compile on all CI versions — do not use stdlib APIs newer than Go 1.25
+CI runs `make test` across Go 1.26 and 1.27; lint and fmt run on Go 1.26.
+Code must compile on all CI versions — do not use stdlib APIs newer than Go 1.26
 (the module's minimum version in `go.mod`) without a local shim.
 
 ## Architecture
@@ -54,7 +52,7 @@ Code must compile on all CI versions — do not use stdlib APIs newer than Go 1.
 ├── service/        # Auto-generated API service clients (DO NOT EDIT)
 ├── useragent/      # User-agent string construction
 ├── .codegen/       # Code generation templates (.tmpl files)
-└── qa/             # Integration test helpers (RandomName, RandomEmail, etc.)
+└── qa/             # Test helpers: HTTP fixtures, polling, locking
 ```
 
 ## Generated Code — DO NOT EDIT
@@ -99,9 +97,9 @@ Run `make fmt test lint` before submitting.
 
 ### Changelog
 
-For changes that need a release note, add a uniquely named
-`.nextchanges/<timestamp>.md` fragment in the Universe source checkout, using the
-format in `.nextchanges/README.md`. Genkit consumes these fragments into
-`CHANGELOG.md` during release preparation. Pending fragments are not published
-to the public mirror. Changes that do not need a release note do not require a
-fragment.
+Add a uniquely named `.nextchanges/<timestamp>.yaml` fragment in the Universe
+source checkout for changes that need a release note. Follow the `changelog`
+format, `.yml` and `commit` restrictions, and transition guidance in
+`.nextchanges/README.md`. Genkit consumes these fragments into `CHANGELOG.md`
+during release preparation. Pending fragments are not published to the public
+mirror. Changes that do not need a release note do not require a fragment.

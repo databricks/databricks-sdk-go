@@ -7,12 +7,12 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http"
+	"slices"
 	"strings"
 
 	"github.com/databricks/databricks-sdk-go/client"
 	"github.com/databricks/databricks-sdk-go/listing"
 	"github.com/databricks/databricks-sdk-go/useragent"
-	"golang.org/x/exp/slices"
 )
 
 // unexported type that holds implementations of just AccountIamV2 API methods
@@ -22,7 +22,7 @@ type accountIamV2Impl struct {
 
 func (a *accountIamV2Impl) CreateDirectGroupMember(ctx context.Context, request CreateDirectGroupMemberRequest) (*DirectGroupMember, error) {
 	var directGroupMember DirectGroupMember
-	path := fmt.Sprintf("/api/2.0/identity/accounts/%v/groups/%v/direct-members", a.client.ConfiguredAccountID(), request.GroupId)
+	path := fmt.Sprintf("/api/2.0/identity/%v/direct-members", request.Parent)
 	queryParams := make(map[string]any)
 	headers := make(map[string]string)
 	headers["Accept"] = "application/json"
@@ -34,7 +34,7 @@ func (a *accountIamV2Impl) CreateDirectGroupMember(ctx context.Context, request 
 
 func (a *accountIamV2Impl) CreateGroup(ctx context.Context, request CreateGroupRequest) (*Group, error) {
 	var group Group
-	path := fmt.Sprintf("/api/2.0/identity/accounts/%v/groups", a.client.ConfiguredAccountID())
+	path := fmt.Sprintf("/api/2.0/identity/%v/groups", request.Parent)
 	queryParams := make(map[string]any)
 	headers := make(map[string]string)
 	headers["Accept"] = "application/json"
@@ -62,7 +62,7 @@ func (a *accountIamV2Impl) CreateIdentityVisibilityFilter(ctx context.Context, r
 
 func (a *accountIamV2Impl) CreateServicePrincipal(ctx context.Context, request CreateServicePrincipalRequest) (*ServicePrincipal, error) {
 	var servicePrincipal ServicePrincipal
-	path := fmt.Sprintf("/api/2.0/identity/accounts/%v/service-principals", a.client.ConfiguredAccountID())
+	path := fmt.Sprintf("/api/2.0/identity/%v/service-principals", request.Parent)
 	queryParams := make(map[string]any)
 	headers := make(map[string]string)
 	headers["Accept"] = "application/json"
@@ -74,7 +74,7 @@ func (a *accountIamV2Impl) CreateServicePrincipal(ctx context.Context, request C
 
 func (a *accountIamV2Impl) CreateUser(ctx context.Context, request CreateUserRequest) (*User, error) {
 	var user User
-	path := fmt.Sprintf("/api/2.0/identity/accounts/%v/users", a.client.ConfiguredAccountID())
+	path := fmt.Sprintf("/api/2.0/identity/%v/users", request.Parent)
 	queryParams := make(map[string]any)
 	headers := make(map[string]string)
 	headers["Accept"] = "application/json"
@@ -86,7 +86,7 @@ func (a *accountIamV2Impl) CreateUser(ctx context.Context, request CreateUserReq
 
 func (a *accountIamV2Impl) CreateWorkspaceAssignment(ctx context.Context, request CreateWorkspaceAssignmentRequest) (*WorkspaceAssignment, error) {
 	var workspaceAssignment WorkspaceAssignment
-	path := fmt.Sprintf("/api/2.0/identity/accounts/%v/workspaces/%v/workspace-assignments", a.client.ConfiguredAccountID(), request.WorkspaceId)
+	path := fmt.Sprintf("/api/2.0/identity/%v/workspace-assignments", request.Parent)
 	queryParams := make(map[string]any)
 	headers := make(map[string]string)
 	headers["Accept"] = "application/json"
@@ -109,7 +109,7 @@ func (a *accountIamV2Impl) CreateWorkspaceAssignmentDetail(ctx context.Context, 
 }
 
 func (a *accountIamV2Impl) DeleteDirectGroupMember(ctx context.Context, request DeleteDirectGroupMemberRequest) error {
-	path := fmt.Sprintf("/api/2.0/identity/accounts/%v/groups/%v/direct-members/%v", a.client.ConfiguredAccountID(), request.GroupId, request.PrincipalId)
+	path := fmt.Sprintf("/api/2.0/identity/%v", request.Name)
 	queryParams := make(map[string]any)
 	headers := make(map[string]string)
 	headers["Accept"] = "application/json"
@@ -119,7 +119,7 @@ func (a *accountIamV2Impl) DeleteDirectGroupMember(ctx context.Context, request 
 }
 
 func (a *accountIamV2Impl) DeleteGroup(ctx context.Context, request DeleteGroupRequest) error {
-	path := fmt.Sprintf("/api/2.0/identity/accounts/%v/groups/%v", a.client.ConfiguredAccountID(), request.GroupId)
+	path := fmt.Sprintf("/api/2.0/identity/%v", request.Name)
 	queryParams := make(map[string]any)
 	headers := make(map[string]string)
 	headers["Accept"] = "application/json"
@@ -139,7 +139,7 @@ func (a *accountIamV2Impl) DeleteIdentityVisibilityFilter(ctx context.Context, r
 }
 
 func (a *accountIamV2Impl) DeleteServicePrincipal(ctx context.Context, request DeleteServicePrincipalRequest) error {
-	path := fmt.Sprintf("/api/2.0/identity/accounts/%v/service-principals/%v", a.client.ConfiguredAccountID(), request.ServicePrincipalId)
+	path := fmt.Sprintf("/api/2.0/identity/%v", request.Name)
 	queryParams := make(map[string]any)
 	headers := make(map[string]string)
 	headers["Accept"] = "application/json"
@@ -149,7 +149,7 @@ func (a *accountIamV2Impl) DeleteServicePrincipal(ctx context.Context, request D
 }
 
 func (a *accountIamV2Impl) DeleteUser(ctx context.Context, request DeleteUserRequest) error {
-	path := fmt.Sprintf("/api/2.0/identity/accounts/%v/users/%v", a.client.ConfiguredAccountID(), request.UserId)
+	path := fmt.Sprintf("/api/2.0/identity/%v", request.Name)
 	queryParams := make(map[string]any)
 	headers := make(map[string]string)
 	headers["Accept"] = "application/json"
@@ -159,7 +159,7 @@ func (a *accountIamV2Impl) DeleteUser(ctx context.Context, request DeleteUserReq
 }
 
 func (a *accountIamV2Impl) DeleteWorkspaceAssignment(ctx context.Context, request DeleteWorkspaceAssignmentRequest) error {
-	path := fmt.Sprintf("/api/2.0/identity/accounts/%v/workspaces/%v/workspace-assignments/%v", a.client.ConfiguredAccountID(), request.WorkspaceId, request.PrincipalId)
+	path := fmt.Sprintf("/api/2.0/identity/%v", request.Name)
 	queryParams := make(map[string]any)
 	headers := make(map[string]string)
 	headers["Accept"] = "application/json"
@@ -180,7 +180,7 @@ func (a *accountIamV2Impl) DeleteWorkspaceAssignmentDetail(ctx context.Context, 
 
 func (a *accountIamV2Impl) GetDirectGroupMember(ctx context.Context, request GetDirectGroupMemberRequest) (*DirectGroupMember, error) {
 	var directGroupMember DirectGroupMember
-	path := fmt.Sprintf("/api/2.0/identity/accounts/%v/groups/%v/direct-members/%v", a.client.ConfiguredAccountID(), request.GroupId, request.PrincipalId)
+	path := fmt.Sprintf("/api/2.0/identity/%v", request.Name)
 	queryParams := make(map[string]any)
 	headers := make(map[string]string)
 	headers["Accept"] = "application/json"
@@ -224,7 +224,7 @@ func (a *accountIamV2Impl) GetExternalUser(ctx context.Context, request GetExter
 
 func (a *accountIamV2Impl) GetGroup(ctx context.Context, request GetGroupRequest) (*Group, error) {
 	var group Group
-	path := fmt.Sprintf("/api/2.0/identity/accounts/%v/groups/%v", a.client.ConfiguredAccountID(), request.GroupId)
+	path := fmt.Sprintf("/api/2.0/identity/%v", request.Name)
 	queryParams := make(map[string]any)
 	headers := make(map[string]string)
 	headers["Accept"] = "application/json"
@@ -244,9 +244,31 @@ func (a *accountIamV2Impl) GetIdentityVisibilityFilter(ctx context.Context, requ
 	return &identityVisibilityFilter, err
 }
 
+func (a *accountIamV2Impl) GetMe(ctx context.Context, request GetMeRequest) (*Me, error) {
+	var me Me
+	path := fmt.Sprintf("/api/2.0/identity/%v", request.Name)
+	queryParams := make(map[string]any)
+	headers := make(map[string]string)
+	headers["Accept"] = "application/json"
+
+	err := a.client.Do(ctx, http.MethodGet, path, headers, queryParams, request, &me)
+	return &me, err
+}
+
+func (a *accountIamV2Impl) GetMeTransitiveParentGroup(ctx context.Context, request GetMeTransitiveParentGroupRequest) (*MeTransitiveParentGroup, error) {
+	var meTransitiveParentGroup MeTransitiveParentGroup
+	path := fmt.Sprintf("/api/2.0/identity/%v", request.Name)
+	queryParams := make(map[string]any)
+	headers := make(map[string]string)
+	headers["Accept"] = "application/json"
+
+	err := a.client.Do(ctx, http.MethodGet, path, headers, queryParams, request, &meTransitiveParentGroup)
+	return &meTransitiveParentGroup, err
+}
+
 func (a *accountIamV2Impl) GetServicePrincipal(ctx context.Context, request GetServicePrincipalRequest) (*ServicePrincipal, error) {
 	var servicePrincipal ServicePrincipal
-	path := fmt.Sprintf("/api/2.0/identity/accounts/%v/service-principals/%v", a.client.ConfiguredAccountID(), request.ServicePrincipalId)
+	path := fmt.Sprintf("/api/2.0/identity/%v", request.Name)
 	queryParams := make(map[string]any)
 	headers := make(map[string]string)
 	headers["Accept"] = "application/json"
@@ -257,7 +279,7 @@ func (a *accountIamV2Impl) GetServicePrincipal(ctx context.Context, request GetS
 
 func (a *accountIamV2Impl) GetUser(ctx context.Context, request GetUserRequest) (*User, error) {
 	var user User
-	path := fmt.Sprintf("/api/2.0/identity/accounts/%v/users/%v", a.client.ConfiguredAccountID(), request.UserId)
+	path := fmt.Sprintf("/api/2.0/identity/%v", request.Name)
 	queryParams := make(map[string]any)
 	headers := make(map[string]string)
 	headers["Accept"] = "application/json"
@@ -268,7 +290,7 @@ func (a *accountIamV2Impl) GetUser(ctx context.Context, request GetUserRequest) 
 
 func (a *accountIamV2Impl) GetWorkspaceAccessDetail(ctx context.Context, request GetWorkspaceAccessDetailRequest) (*WorkspaceAccessDetail, error) {
 	var workspaceAccessDetail WorkspaceAccessDetail
-	path := fmt.Sprintf("/api/2.0/identity/accounts/%v/workspaces/%v/workspace-access-details/%v", a.client.ConfiguredAccountID(), request.WorkspaceId, request.PrincipalId)
+	path := fmt.Sprintf("/api/2.0/identity/%v", request.Name)
 	queryParams := make(map[string]any)
 	headers := make(map[string]string)
 	headers["Accept"] = "application/json"
@@ -279,7 +301,7 @@ func (a *accountIamV2Impl) GetWorkspaceAccessDetail(ctx context.Context, request
 
 func (a *accountIamV2Impl) GetWorkspaceAssignment(ctx context.Context, request GetWorkspaceAssignmentRequest) (*WorkspaceAssignment, error) {
 	var workspaceAssignment WorkspaceAssignment
-	path := fmt.Sprintf("/api/2.0/identity/accounts/%v/workspaces/%v/workspace-assignments/%v", a.client.ConfiguredAccountID(), request.WorkspaceId, request.PrincipalId)
+	path := fmt.Sprintf("/api/2.0/identity/%v", request.Name)
 	queryParams := make(map[string]any)
 	headers := make(map[string]string)
 	headers["Accept"] = "application/json"
@@ -299,8 +321,15 @@ func (a *accountIamV2Impl) GetWorkspaceAssignmentDetail(ctx context.Context, req
 	return &workspaceAssignmentDetail, err
 }
 
-// Lists provisioned direct members of a group with their membership source
-// (internal or from identity provider).
+// Lists the direct members of a group, sorted by display name, with where each
+// membership comes from. Results combine memberships added in Databricks (in
+// the UI, through the API, or through SCIM provisioning) with, if automatic
+// identity management is on and the group has an `external_id`, memberships
+// from your identity provider (IdP). Only members in your Databricks account
+// are returned: an IdP member of the group appears only if that user, service
+// principal, or group has been added to Databricks. Nested groups aren't
+// expanded. To get the full membership, list the direct members of each member
+// group.
 func (a *accountIamV2Impl) ListDirectGroupMembers(ctx context.Context, request ListDirectGroupMembersRequest) listing.Iterator[DirectGroupMember] {
 
 	getNextPage := func(ctx context.Context, req ListDirectGroupMembersRequest) (*ListDirectGroupMembersResponse, error) {
@@ -325,8 +354,15 @@ func (a *accountIamV2Impl) ListDirectGroupMembers(ctx context.Context, request L
 	return iterator
 }
 
-// Lists provisioned direct members of a group with their membership source
-// (internal or from identity provider).
+// Lists the direct members of a group, sorted by display name, with where each
+// membership comes from. Results combine memberships added in Databricks (in
+// the UI, through the API, or through SCIM provisioning) with, if automatic
+// identity management is on and the group has an `external_id`, memberships
+// from your identity provider (IdP). Only members in your Databricks account
+// are returned: an IdP member of the group appears only if that user, service
+// principal, or group has been added to Databricks. Nested groups aren't
+// expanded. To get the full membership, list the direct members of each member
+// group.
 func (a *accountIamV2Impl) ListDirectGroupMembersAll(ctx context.Context, request ListDirectGroupMembersRequest) ([]DirectGroupMember, error) {
 	iterator := a.ListDirectGroupMembers(ctx, request)
 	return listing.ToSlice[DirectGroupMember](ctx, iterator)
@@ -334,7 +370,7 @@ func (a *accountIamV2Impl) ListDirectGroupMembersAll(ctx context.Context, reques
 
 func (a *accountIamV2Impl) internalListDirectGroupMembers(ctx context.Context, request ListDirectGroupMembersRequest) (*ListDirectGroupMembersResponse, error) {
 	var listDirectGroupMembersResponse ListDirectGroupMembersResponse
-	path := fmt.Sprintf("/api/2.0/identity/accounts/%v/groups/%v/direct-members", a.client.ConfiguredAccountID(), request.GroupId)
+	path := fmt.Sprintf("/api/2.0/identity/%v/direct-members", request.Parent)
 	queryParams := make(map[string]any)
 	headers := make(map[string]string)
 	headers["Accept"] = "application/json"
@@ -343,8 +379,8 @@ func (a *accountIamV2Impl) internalListDirectGroupMembers(ctx context.Context, r
 	return &listDirectGroupMembersResponse, err
 }
 
-// Lists the groups in the Databricks account, returning one page per call.
-// Supports filtering by group name or external ID.
+// Lists the groups in your account, sorted by Databricks ID. Groups in your
+// identity provider that haven't been added to Databricks aren't included.
 func (a *accountIamV2Impl) ListGroups(ctx context.Context, request ListGroupsRequest) listing.Iterator[Group] {
 
 	getNextPage := func(ctx context.Context, req ListGroupsRequest) (*ListGroupsResponse, error) {
@@ -369,8 +405,8 @@ func (a *accountIamV2Impl) ListGroups(ctx context.Context, request ListGroupsReq
 	return iterator
 }
 
-// Lists the groups in the Databricks account, returning one page per call.
-// Supports filtering by group name or external ID.
+// Lists the groups in your account, sorted by Databricks ID. Groups in your
+// identity provider that haven't been added to Databricks aren't included.
 func (a *accountIamV2Impl) ListGroupsAll(ctx context.Context, request ListGroupsRequest) ([]Group, error) {
 	iterator := a.ListGroups(ctx, request)
 	return listing.ToSlice[Group](ctx, iterator)
@@ -378,7 +414,7 @@ func (a *accountIamV2Impl) ListGroupsAll(ctx context.Context, request ListGroups
 
 func (a *accountIamV2Impl) internalListGroups(ctx context.Context, request ListGroupsRequest) (*ListGroupsResponse, error) {
 	var listGroupsResponse ListGroupsResponse
-	path := fmt.Sprintf("/api/2.0/identity/accounts/%v/groups", a.client.ConfiguredAccountID())
+	path := fmt.Sprintf("/api/2.0/identity/%v/groups", request.Parent)
 	queryParams := make(map[string]any)
 	headers := make(map[string]string)
 	headers["Accept"] = "application/json"
@@ -387,11 +423,8 @@ func (a *accountIamV2Impl) internalListGroups(ctx context.Context, request ListG
 	return &listGroupsResponse, err
 }
 
-// Lists group visibility filters in the account, returning one page per call.
-// Requires account admin privileges. Returns filter rules, not the groups
-// matched by those rules. To retrieve the next page, pass the response's
-// `next_page_token` as `page_token` in the next request. If `next_page_token`
-// is omitted, there are no more pages.
+// Lists the group visibility filters in an account. It returns the rules, not
+// the groups they match.
 func (a *accountIamV2Impl) ListIdentityVisibilityFilters(ctx context.Context, request ListIdentityVisibilityFiltersRequest) listing.Iterator[IdentityVisibilityFilter] {
 
 	getNextPage := func(ctx context.Context, req ListIdentityVisibilityFiltersRequest) (*ListIdentityVisibilityFiltersResponse, error) {
@@ -416,11 +449,8 @@ func (a *accountIamV2Impl) ListIdentityVisibilityFilters(ctx context.Context, re
 	return iterator
 }
 
-// Lists group visibility filters in the account, returning one page per call.
-// Requires account admin privileges. Returns filter rules, not the groups
-// matched by those rules. To retrieve the next page, pass the response's
-// `next_page_token` as `page_token` in the next request. If `next_page_token`
-// is omitted, there are no more pages.
+// Lists the group visibility filters in an account. It returns the rules, not
+// the groups they match.
 func (a *accountIamV2Impl) ListIdentityVisibilityFiltersAll(ctx context.Context, request ListIdentityVisibilityFiltersRequest) ([]IdentityVisibilityFilter, error) {
 	iterator := a.ListIdentityVisibilityFilters(ctx, request)
 	return listing.ToSlice[IdentityVisibilityFilter](ctx, iterator)
@@ -437,8 +467,51 @@ func (a *accountIamV2Impl) internalListIdentityVisibilityFilters(ctx context.Con
 	return &listIdentityVisibilityFiltersResponse, err
 }
 
-// Lists the service principals in the Databricks account, returning one page
-// per call. Supports filtering by application ID or external ID.
+// Lists direct and inherited parent groups for the principal.
+func (a *accountIamV2Impl) ListMeTransitiveParentGroups(ctx context.Context, request ListMeTransitiveParentGroupsRequest) listing.Iterator[MeTransitiveParentGroup] {
+
+	getNextPage := func(ctx context.Context, req ListMeTransitiveParentGroupsRequest) (*ListMeTransitiveParentGroupsResponse, error) {
+		ctx = useragent.InContext(ctx, "sdk-feature", "pagination")
+		return a.internalListMeTransitiveParentGroups(ctx, req)
+	}
+	getItems := func(resp *ListMeTransitiveParentGroupsResponse) []MeTransitiveParentGroup {
+		return resp.MeTransitiveParentGroups
+	}
+	getNextReq := func(resp *ListMeTransitiveParentGroupsResponse) *ListMeTransitiveParentGroupsRequest {
+		if resp.NextPageToken == "" {
+			return nil
+		}
+		request.PageToken = resp.NextPageToken
+		return &request
+	}
+	iterator := listing.NewIterator(
+		&request,
+		getNextPage,
+		getItems,
+		getNextReq)
+	return iterator
+}
+
+// Lists direct and inherited parent groups for the principal.
+func (a *accountIamV2Impl) ListMeTransitiveParentGroupsAll(ctx context.Context, request ListMeTransitiveParentGroupsRequest) ([]MeTransitiveParentGroup, error) {
+	iterator := a.ListMeTransitiveParentGroups(ctx, request)
+	return listing.ToSlice[MeTransitiveParentGroup](ctx, iterator)
+}
+
+func (a *accountIamV2Impl) internalListMeTransitiveParentGroups(ctx context.Context, request ListMeTransitiveParentGroupsRequest) (*ListMeTransitiveParentGroupsResponse, error) {
+	var listMeTransitiveParentGroupsResponse ListMeTransitiveParentGroupsResponse
+	path := fmt.Sprintf("/api/2.0/identity/%v/transitive-parent-groups", request.Parent)
+	queryParams := make(map[string]any)
+	headers := make(map[string]string)
+	headers["Accept"] = "application/json"
+
+	err := a.client.Do(ctx, http.MethodGet, path, headers, queryParams, request, &listMeTransitiveParentGroupsResponse)
+	return &listMeTransitiveParentGroupsResponse, err
+}
+
+// Lists the service principals in your account, sorted by Databricks ID.
+// Service principals in your identity provider that haven't been added to
+// Databricks aren't included.
 func (a *accountIamV2Impl) ListServicePrincipals(ctx context.Context, request ListServicePrincipalsRequest) listing.Iterator[ServicePrincipal] {
 
 	getNextPage := func(ctx context.Context, req ListServicePrincipalsRequest) (*ListServicePrincipalsResponse, error) {
@@ -463,8 +536,9 @@ func (a *accountIamV2Impl) ListServicePrincipals(ctx context.Context, request Li
 	return iterator
 }
 
-// Lists the service principals in the Databricks account, returning one page
-// per call. Supports filtering by application ID or external ID.
+// Lists the service principals in your account, sorted by Databricks ID.
+// Service principals in your identity provider that haven't been added to
+// Databricks aren't included.
 func (a *accountIamV2Impl) ListServicePrincipalsAll(ctx context.Context, request ListServicePrincipalsRequest) ([]ServicePrincipal, error) {
 	iterator := a.ListServicePrincipals(ctx, request)
 	return listing.ToSlice[ServicePrincipal](ctx, iterator)
@@ -472,7 +546,7 @@ func (a *accountIamV2Impl) ListServicePrincipalsAll(ctx context.Context, request
 
 func (a *accountIamV2Impl) internalListServicePrincipals(ctx context.Context, request ListServicePrincipalsRequest) (*ListServicePrincipalsResponse, error) {
 	var listServicePrincipalsResponse ListServicePrincipalsResponse
-	path := fmt.Sprintf("/api/2.0/identity/accounts/%v/service-principals", a.client.ConfiguredAccountID())
+	path := fmt.Sprintf("/api/2.0/identity/%v/service-principals", request.Parent)
 	queryParams := make(map[string]any)
 	headers := make(map[string]string)
 	headers["Accept"] = "application/json"
@@ -483,7 +557,7 @@ func (a *accountIamV2Impl) internalListServicePrincipals(ctx context.Context, re
 
 func (a *accountIamV2Impl) ListTransitiveParentGroups(ctx context.Context, request ListTransitiveParentGroupsRequest) (*ListTransitiveParentGroupsResponse, error) {
 	var listTransitiveParentGroupsResponse ListTransitiveParentGroupsResponse
-	path := fmt.Sprintf("/api/2.0/identity/accounts/%v/principals/%v/transitive-parent-groups", a.client.ConfiguredAccountID(), request.PrincipalId)
+	path := fmt.Sprintf("/api/2.0/identity/%v/transitive-parent-groups", request.Parent)
 	queryParams := make(map[string]any)
 	headers := make(map[string]string)
 	headers["Accept"] = "application/json"
@@ -492,8 +566,8 @@ func (a *accountIamV2Impl) ListTransitiveParentGroups(ctx context.Context, reque
 	return &listTransitiveParentGroupsResponse, err
 }
 
-// Lists the users in the Databricks account, returning one page per call.
-// Supports filtering by username or external ID.
+// Lists the users in your account, sorted by Databricks ID. Users in your
+// identity provider who haven't been added to Databricks aren't included.
 func (a *accountIamV2Impl) ListUsers(ctx context.Context, request ListUsersRequest) listing.Iterator[User] {
 
 	getNextPage := func(ctx context.Context, req ListUsersRequest) (*ListUsersResponse, error) {
@@ -518,8 +592,8 @@ func (a *accountIamV2Impl) ListUsers(ctx context.Context, request ListUsersReque
 	return iterator
 }
 
-// Lists the users in the Databricks account, returning one page per call.
-// Supports filtering by username or external ID.
+// Lists the users in your account, sorted by Databricks ID. Users in your
+// identity provider who haven't been added to Databricks aren't included.
 func (a *accountIamV2Impl) ListUsersAll(ctx context.Context, request ListUsersRequest) ([]User, error) {
 	iterator := a.ListUsers(ctx, request)
 	return listing.ToSlice[User](ctx, iterator)
@@ -527,7 +601,7 @@ func (a *accountIamV2Impl) ListUsersAll(ctx context.Context, request ListUsersRe
 
 func (a *accountIamV2Impl) internalListUsers(ctx context.Context, request ListUsersRequest) (*ListUsersResponse, error) {
 	var listUsersResponse ListUsersResponse
-	path := fmt.Sprintf("/api/2.0/identity/accounts/%v/users", a.client.ConfiguredAccountID())
+	path := fmt.Sprintf("/api/2.0/identity/%v/users", request.Parent)
 	queryParams := make(map[string]any)
 	headers := make(map[string]string)
 	headers["Accept"] = "application/json"
@@ -584,10 +658,9 @@ func (a *accountIamV2Impl) internalListWorkspaceAssignmentDetails(ctx context.Co
 	return &listWorkspaceAssignmentDetailsResponse, err
 }
 
-// Lists workspace assignments for a workspace. The response omits the
-// per-principal entitlement fields (`entitlements` and
-// `effective_entitlements`). To read the entitlements for a single principal,
-// get that principal's assignment.
+// Lists the principals assigned directly to a workspace. The response leaves
+// `entitlements` and `effective_entitlements` empty. To read a principal's
+// entitlements, get its assignment.
 func (a *accountIamV2Impl) ListWorkspaceAssignments(ctx context.Context, request ListWorkspaceAssignmentsRequest) listing.Iterator[WorkspaceAssignment] {
 
 	getNextPage := func(ctx context.Context, req ListWorkspaceAssignmentsRequest) (*ListWorkspaceAssignmentsResponse, error) {
@@ -612,10 +685,9 @@ func (a *accountIamV2Impl) ListWorkspaceAssignments(ctx context.Context, request
 	return iterator
 }
 
-// Lists workspace assignments for a workspace. The response omits the
-// per-principal entitlement fields (`entitlements` and
-// `effective_entitlements`). To read the entitlements for a single principal,
-// get that principal's assignment.
+// Lists the principals assigned directly to a workspace. The response leaves
+// `entitlements` and `effective_entitlements` empty. To read a principal's
+// entitlements, get its assignment.
 func (a *accountIamV2Impl) ListWorkspaceAssignmentsAll(ctx context.Context, request ListWorkspaceAssignmentsRequest) ([]WorkspaceAssignment, error) {
 	iterator := a.ListWorkspaceAssignments(ctx, request)
 	return listing.ToSlice[WorkspaceAssignment](ctx, iterator)
@@ -623,7 +695,7 @@ func (a *accountIamV2Impl) ListWorkspaceAssignmentsAll(ctx context.Context, requ
 
 func (a *accountIamV2Impl) internalListWorkspaceAssignments(ctx context.Context, request ListWorkspaceAssignmentsRequest) (*ListWorkspaceAssignmentsResponse, error) {
 	var listWorkspaceAssignmentsResponse ListWorkspaceAssignmentsResponse
-	path := fmt.Sprintf("/api/2.0/identity/accounts/%v/workspaces/%v/workspace-assignments", a.client.ConfiguredAccountID(), request.WorkspaceId)
+	path := fmt.Sprintf("/api/2.0/identity/%v/workspace-assignments", request.Parent)
 	queryParams := make(map[string]any)
 	headers := make(map[string]string)
 	headers["Accept"] = "application/json"
@@ -670,7 +742,7 @@ func (a *accountIamV2Impl) ResolveUser(ctx context.Context, request ResolveUserR
 
 func (a *accountIamV2Impl) UpdateGroup(ctx context.Context, request UpdateGroupRequest) (*Group, error) {
 	var group Group
-	path := fmt.Sprintf("/api/2.0/identity/accounts/%v/groups/%v", a.client.ConfiguredAccountID(), request.GroupId)
+	path := fmt.Sprintf("/api/2.0/identity/%v", request.Name)
 	queryParams := make(map[string]any)
 
 	if request.UpdateMask != "" {
@@ -686,7 +758,7 @@ func (a *accountIamV2Impl) UpdateGroup(ctx context.Context, request UpdateGroupR
 
 func (a *accountIamV2Impl) UpdateServicePrincipal(ctx context.Context, request UpdateServicePrincipalRequest) (*ServicePrincipal, error) {
 	var servicePrincipal ServicePrincipal
-	path := fmt.Sprintf("/api/2.0/identity/accounts/%v/service-principals/%v", a.client.ConfiguredAccountID(), request.ServicePrincipalId)
+	path := fmt.Sprintf("/api/2.0/identity/%v", request.Name)
 	queryParams := make(map[string]any)
 
 	if request.UpdateMask != "" {
@@ -702,7 +774,7 @@ func (a *accountIamV2Impl) UpdateServicePrincipal(ctx context.Context, request U
 
 func (a *accountIamV2Impl) UpdateUser(ctx context.Context, request UpdateUserRequest) (*User, error) {
 	var user User
-	path := fmt.Sprintf("/api/2.0/identity/accounts/%v/users/%v", a.client.ConfiguredAccountID(), request.UserId)
+	path := fmt.Sprintf("/api/2.0/identity/%v", request.Name)
 	queryParams := make(map[string]any)
 
 	if request.UpdateMask != "" {
@@ -718,7 +790,7 @@ func (a *accountIamV2Impl) UpdateUser(ctx context.Context, request UpdateUserReq
 
 func (a *accountIamV2Impl) UpdateWorkspaceAssignment(ctx context.Context, request UpdateWorkspaceAssignmentRequest) (*WorkspaceAssignment, error) {
 	var workspaceAssignment WorkspaceAssignment
-	path := fmt.Sprintf("/api/2.0/identity/accounts/%v/workspaces/%v/workspace-assignments/%v", a.client.ConfiguredAccountID(), request.WorkspaceId, request.PrincipalId)
+	path := fmt.Sprintf("/api/2.0/identity/%v", request.Name)
 	queryParams := make(map[string]any)
 
 	updateMaskJson, updateMaskMarshallError := json.Marshal(request.UpdateMask)
@@ -761,7 +833,7 @@ type workspaceIamV2Impl struct {
 
 func (a *workspaceIamV2Impl) CreateDirectGroupMemberProxy(ctx context.Context, request CreateDirectGroupMemberProxyRequest) (*DirectGroupMember, error) {
 	var directGroupMember DirectGroupMember
-	path := fmt.Sprintf("/api/2.0/identity/groups/%v/direct-members", request.GroupId)
+	path := fmt.Sprintf("/api/2.0/identity/%v/direct-members", request.Parent)
 	queryParams := make(map[string]any)
 	headers := make(map[string]string)
 	headers["Accept"] = "application/json"
@@ -778,6 +850,10 @@ func (a *workspaceIamV2Impl) CreateGroupProxy(ctx context.Context, request Creat
 	var group Group
 	path := "/api/2.0/identity/groups"
 	queryParams := make(map[string]any)
+
+	if request.Parent != "" || slices.Contains(request.ForceSendFields, "Parent") {
+		queryParams["parent"] = request.Parent
+	}
 	headers := make(map[string]string)
 	headers["Accept"] = "application/json"
 	headers["Content-Type"] = "application/json"
@@ -793,6 +869,10 @@ func (a *workspaceIamV2Impl) CreateServicePrincipalProxy(ctx context.Context, re
 	var servicePrincipal ServicePrincipal
 	path := "/api/2.0/identity/service-principals"
 	queryParams := make(map[string]any)
+
+	if request.Parent != "" || slices.Contains(request.ForceSendFields, "Parent") {
+		queryParams["parent"] = request.Parent
+	}
 	headers := make(map[string]string)
 	headers["Accept"] = "application/json"
 	headers["Content-Type"] = "application/json"
@@ -808,6 +888,10 @@ func (a *workspaceIamV2Impl) CreateUserProxy(ctx context.Context, request Create
 	var user User
 	path := "/api/2.0/identity/users"
 	queryParams := make(map[string]any)
+
+	if request.Parent != "" || slices.Contains(request.ForceSendFields, "Parent") {
+		queryParams["parent"] = request.Parent
+	}
 	headers := make(map[string]string)
 	headers["Accept"] = "application/json"
 	headers["Content-Type"] = "application/json"
@@ -838,6 +922,10 @@ func (a *workspaceIamV2Impl) CreateWorkspaceAssignmentProxy(ctx context.Context,
 	var workspaceAssignment WorkspaceAssignment
 	path := "/api/2.0/identity/workspace-assignments"
 	queryParams := make(map[string]any)
+
+	if request.Parent != "" || slices.Contains(request.ForceSendFields, "Parent") {
+		queryParams["parent"] = request.Parent
+	}
 	headers := make(map[string]string)
 	headers["Accept"] = "application/json"
 	headers["Content-Type"] = "application/json"
@@ -850,7 +938,7 @@ func (a *workspaceIamV2Impl) CreateWorkspaceAssignmentProxy(ctx context.Context,
 }
 
 func (a *workspaceIamV2Impl) DeleteDirectGroupMemberProxy(ctx context.Context, request DeleteDirectGroupMemberProxyRequest) error {
-	path := fmt.Sprintf("/api/2.0/identity/groups/%v/direct-members/%v", request.GroupId, request.PrincipalId)
+	path := fmt.Sprintf("/api/2.0/identity/%v", request.Name)
 	queryParams := make(map[string]any)
 	headers := make(map[string]string)
 	headers["Accept"] = "application/json"
@@ -863,7 +951,7 @@ func (a *workspaceIamV2Impl) DeleteDirectGroupMemberProxy(ctx context.Context, r
 }
 
 func (a *workspaceIamV2Impl) DeleteGroupProxy(ctx context.Context, request DeleteGroupProxyRequest) error {
-	path := fmt.Sprintf("/api/2.0/identity/groups/%v", request.GroupId)
+	path := fmt.Sprintf("/api/2.0/identity/%v", request.Name)
 	queryParams := make(map[string]any)
 	headers := make(map[string]string)
 	headers["Accept"] = "application/json"
@@ -876,7 +964,7 @@ func (a *workspaceIamV2Impl) DeleteGroupProxy(ctx context.Context, request Delet
 }
 
 func (a *workspaceIamV2Impl) DeleteServicePrincipalProxy(ctx context.Context, request DeleteServicePrincipalProxyRequest) error {
-	path := fmt.Sprintf("/api/2.0/identity/service-principals/%v", request.ServicePrincipalId)
+	path := fmt.Sprintf("/api/2.0/identity/%v", request.Name)
 	queryParams := make(map[string]any)
 	headers := make(map[string]string)
 	headers["Accept"] = "application/json"
@@ -889,7 +977,7 @@ func (a *workspaceIamV2Impl) DeleteServicePrincipalProxy(ctx context.Context, re
 }
 
 func (a *workspaceIamV2Impl) DeleteUserProxy(ctx context.Context, request DeleteUserProxyRequest) error {
-	path := fmt.Sprintf("/api/2.0/identity/users/%v", request.UserId)
+	path := fmt.Sprintf("/api/2.0/identity/%v", request.Name)
 	queryParams := make(map[string]any)
 	headers := make(map[string]string)
 	headers["Accept"] = "application/json"
@@ -915,7 +1003,7 @@ func (a *workspaceIamV2Impl) DeleteWorkspaceAssignmentDetailProxy(ctx context.Co
 }
 
 func (a *workspaceIamV2Impl) DeleteWorkspaceAssignmentProxy(ctx context.Context, request DeleteWorkspaceAssignmentProxyRequest) error {
-	path := fmt.Sprintf("/api/2.0/identity/workspace-assignments/%v", request.PrincipalId)
+	path := fmt.Sprintf("/api/2.0/identity/%v", request.Name)
 	queryParams := make(map[string]any)
 	headers := make(map[string]string)
 	headers["Accept"] = "application/json"
@@ -929,7 +1017,7 @@ func (a *workspaceIamV2Impl) DeleteWorkspaceAssignmentProxy(ctx context.Context,
 
 func (a *workspaceIamV2Impl) GetDirectGroupMemberProxy(ctx context.Context, request GetDirectGroupMemberProxyRequest) (*DirectGroupMember, error) {
 	var directGroupMember DirectGroupMember
-	path := fmt.Sprintf("/api/2.0/identity/groups/%v/direct-members/%v", request.GroupId, request.PrincipalId)
+	path := fmt.Sprintf("/api/2.0/identity/%v", request.Name)
 	queryParams := make(map[string]any)
 	headers := make(map[string]string)
 	headers["Accept"] = "application/json"
@@ -985,7 +1073,7 @@ func (a *workspaceIamV2Impl) GetExternalUserProxy(ctx context.Context, request G
 
 func (a *workspaceIamV2Impl) GetGroupProxy(ctx context.Context, request GetGroupProxyRequest) (*Group, error) {
 	var group Group
-	path := fmt.Sprintf("/api/2.0/identity/groups/%v", request.GroupId)
+	path := fmt.Sprintf("/api/2.0/identity/%v", request.Name)
 	queryParams := make(map[string]any)
 	headers := make(map[string]string)
 	headers["Accept"] = "application/json"
@@ -997,9 +1085,37 @@ func (a *workspaceIamV2Impl) GetGroupProxy(ctx context.Context, request GetGroup
 	return &group, err
 }
 
+func (a *workspaceIamV2Impl) GetMeProxy(ctx context.Context, request GetMeProxyRequest) (*Me, error) {
+	var me Me
+	path := fmt.Sprintf("/api/2.0/identity/%v", request.Name)
+	queryParams := make(map[string]any)
+	headers := make(map[string]string)
+	headers["Accept"] = "application/json"
+	cfg := a.client.Config
+	if cfg.WorkspaceID != "" {
+		headers["X-Databricks-Workspace-Id"] = cfg.WorkspaceID
+	}
+	err := a.client.Do(ctx, http.MethodGet, path, headers, queryParams, request, &me)
+	return &me, err
+}
+
+func (a *workspaceIamV2Impl) GetMeTransitiveParentGroupProxy(ctx context.Context, request GetMeTransitiveParentGroupProxyRequest) (*MeTransitiveParentGroup, error) {
+	var meTransitiveParentGroup MeTransitiveParentGroup
+	path := fmt.Sprintf("/api/2.0/identity/%v", request.Name)
+	queryParams := make(map[string]any)
+	headers := make(map[string]string)
+	headers["Accept"] = "application/json"
+	cfg := a.client.Config
+	if cfg.WorkspaceID != "" {
+		headers["X-Databricks-Workspace-Id"] = cfg.WorkspaceID
+	}
+	err := a.client.Do(ctx, http.MethodGet, path, headers, queryParams, request, &meTransitiveParentGroup)
+	return &meTransitiveParentGroup, err
+}
+
 func (a *workspaceIamV2Impl) GetServicePrincipalProxy(ctx context.Context, request GetServicePrincipalProxyRequest) (*ServicePrincipal, error) {
 	var servicePrincipal ServicePrincipal
-	path := fmt.Sprintf("/api/2.0/identity/service-principals/%v", request.ServicePrincipalId)
+	path := fmt.Sprintf("/api/2.0/identity/%v", request.Name)
 	queryParams := make(map[string]any)
 	headers := make(map[string]string)
 	headers["Accept"] = "application/json"
@@ -1013,7 +1129,7 @@ func (a *workspaceIamV2Impl) GetServicePrincipalProxy(ctx context.Context, reque
 
 func (a *workspaceIamV2Impl) GetUserProxy(ctx context.Context, request GetUserProxyRequest) (*User, error) {
 	var user User
-	path := fmt.Sprintf("/api/2.0/identity/users/%v", request.UserId)
+	path := fmt.Sprintf("/api/2.0/identity/%v", request.Name)
 	queryParams := make(map[string]any)
 	headers := make(map[string]string)
 	headers["Accept"] = "application/json"
@@ -1027,7 +1143,7 @@ func (a *workspaceIamV2Impl) GetUserProxy(ctx context.Context, request GetUserPr
 
 func (a *workspaceIamV2Impl) GetWorkspaceAccessDetailLocal(ctx context.Context, request GetWorkspaceAccessDetailLocalRequest) (*WorkspaceAccessDetail, error) {
 	var workspaceAccessDetail WorkspaceAccessDetail
-	path := fmt.Sprintf("/api/2.0/identity/workspace-access-details/%v", request.PrincipalId)
+	path := fmt.Sprintf("/api/2.0/identity/%v", request.Name)
 	queryParams := make(map[string]any)
 	headers := make(map[string]string)
 	headers["Accept"] = "application/json"
@@ -1055,7 +1171,7 @@ func (a *workspaceIamV2Impl) GetWorkspaceAssignmentDetailProxy(ctx context.Conte
 
 func (a *workspaceIamV2Impl) GetWorkspaceAssignmentProxy(ctx context.Context, request GetWorkspaceAssignmentProxyRequest) (*WorkspaceAssignment, error) {
 	var workspaceAssignment WorkspaceAssignment
-	path := fmt.Sprintf("/api/2.0/identity/workspace-assignments/%v", request.PrincipalId)
+	path := fmt.Sprintf("/api/2.0/identity/%v", request.Name)
 	queryParams := make(map[string]any)
 	headers := make(map[string]string)
 	headers["Accept"] = "application/json"
@@ -1069,7 +1185,7 @@ func (a *workspaceIamV2Impl) GetWorkspaceAssignmentProxy(ctx context.Context, re
 
 func (a *workspaceIamV2Impl) GetWorkspaceIdentityDetail(ctx context.Context, request GetWorkspaceIdentityDetailRequest) (*WorkspaceIdentityDetail, error) {
 	var workspaceIdentityDetail WorkspaceIdentityDetail
-	path := fmt.Sprintf("/api/2.0/identity/workspace-identity-details/%v", request.PrincipalId)
+	path := fmt.Sprintf("/api/2.0/identity/%v", request.Name)
 	queryParams := make(map[string]any)
 	headers := make(map[string]string)
 	headers["Accept"] = "application/json"
@@ -1081,8 +1197,15 @@ func (a *workspaceIamV2Impl) GetWorkspaceIdentityDetail(ctx context.Context, req
 	return &workspaceIdentityDetail, err
 }
 
-// Lists provisioned direct members of a group with their membership source
-// (internal or from identity provider).
+// Lists the direct members of a group in the account that contains this
+// workspace, sorted by display name, with where each membership comes from.
+// Results combine memberships added in Databricks (in the UI, through the API,
+// or through SCIM provisioning) with, if automatic identity management is on
+// and the group has an `external_id`, memberships from your identity provider
+// (IdP). Only members in your Databricks account are returned: an IdP member of
+// the group appears only if that user, service principal, or group has been
+// added to Databricks. Nested groups aren't expanded. To get the full
+// membership, list the direct members of each member group.
 func (a *workspaceIamV2Impl) ListDirectGroupMembersProxy(ctx context.Context, request ListDirectGroupMembersProxyRequest) listing.Iterator[DirectGroupMember] {
 
 	getNextPage := func(ctx context.Context, req ListDirectGroupMembersProxyRequest) (*ListDirectGroupMembersResponse, error) {
@@ -1107,8 +1230,15 @@ func (a *workspaceIamV2Impl) ListDirectGroupMembersProxy(ctx context.Context, re
 	return iterator
 }
 
-// Lists provisioned direct members of a group with their membership source
-// (internal or from identity provider).
+// Lists the direct members of a group in the account that contains this
+// workspace, sorted by display name, with where each membership comes from.
+// Results combine memberships added in Databricks (in the UI, through the API,
+// or through SCIM provisioning) with, if automatic identity management is on
+// and the group has an `external_id`, memberships from your identity provider
+// (IdP). Only members in your Databricks account are returned: an IdP member of
+// the group appears only if that user, service principal, or group has been
+// added to Databricks. Nested groups aren't expanded. To get the full
+// membership, list the direct members of each member group.
 func (a *workspaceIamV2Impl) ListDirectGroupMembersProxyAll(ctx context.Context, request ListDirectGroupMembersProxyRequest) ([]DirectGroupMember, error) {
 	iterator := a.ListDirectGroupMembersProxy(ctx, request)
 	return listing.ToSlice[DirectGroupMember](ctx, iterator)
@@ -1116,7 +1246,7 @@ func (a *workspaceIamV2Impl) ListDirectGroupMembersProxyAll(ctx context.Context,
 
 func (a *workspaceIamV2Impl) internalListDirectGroupMembersProxy(ctx context.Context, request ListDirectGroupMembersProxyRequest) (*ListDirectGroupMembersResponse, error) {
 	var listDirectGroupMembersResponse ListDirectGroupMembersResponse
-	path := fmt.Sprintf("/api/2.0/identity/groups/%v/direct-members", request.GroupId)
+	path := fmt.Sprintf("/api/2.0/identity/%v/direct-members", request.Parent)
 	queryParams := make(map[string]any)
 	headers := make(map[string]string)
 	headers["Accept"] = "application/json"
@@ -1128,9 +1258,9 @@ func (a *workspaceIamV2Impl) internalListDirectGroupMembersProxy(ctx context.Con
 	return &listDirectGroupMembersResponse, err
 }
 
-// Lists the groups in the Databricks account that parents the calling
-// workspace, returning one page per call. Supports filtering by group name or
-// external ID.
+// Lists the groups in the account that contains this workspace, sorted by
+// Databricks ID. Groups in your identity provider that haven't been added to
+// Databricks aren't included.
 func (a *workspaceIamV2Impl) ListGroupsProxy(ctx context.Context, request ListGroupsProxyRequest) listing.Iterator[Group] {
 
 	getNextPage := func(ctx context.Context, req ListGroupsProxyRequest) (*ListGroupsResponse, error) {
@@ -1155,9 +1285,9 @@ func (a *workspaceIamV2Impl) ListGroupsProxy(ctx context.Context, request ListGr
 	return iterator
 }
 
-// Lists the groups in the Databricks account that parents the calling
-// workspace, returning one page per call. Supports filtering by group name or
-// external ID.
+// Lists the groups in the account that contains this workspace, sorted by
+// Databricks ID. Groups in your identity provider that haven't been added to
+// Databricks aren't included.
 func (a *workspaceIamV2Impl) ListGroupsProxyAll(ctx context.Context, request ListGroupsProxyRequest) ([]Group, error) {
 	iterator := a.ListGroupsProxy(ctx, request)
 	return listing.ToSlice[Group](ctx, iterator)
@@ -1177,9 +1307,56 @@ func (a *workspaceIamV2Impl) internalListGroupsProxy(ctx context.Context, reques
 	return &listGroupsResponse, err
 }
 
-// Lists the service principals in the Databricks account that parents the
-// calling workspace, returning one page per call. Supports filtering by
-// application ID or external ID.
+// Lists direct and inherited parent groups for the principal in the current
+// workspace.
+func (a *workspaceIamV2Impl) ListMeTransitiveParentGroupsProxy(ctx context.Context, request ListMeTransitiveParentGroupsProxyRequest) listing.Iterator[MeTransitiveParentGroup] {
+
+	getNextPage := func(ctx context.Context, req ListMeTransitiveParentGroupsProxyRequest) (*ListMeTransitiveParentGroupsResponse, error) {
+		ctx = useragent.InContext(ctx, "sdk-feature", "pagination")
+		return a.internalListMeTransitiveParentGroupsProxy(ctx, req)
+	}
+	getItems := func(resp *ListMeTransitiveParentGroupsResponse) []MeTransitiveParentGroup {
+		return resp.MeTransitiveParentGroups
+	}
+	getNextReq := func(resp *ListMeTransitiveParentGroupsResponse) *ListMeTransitiveParentGroupsProxyRequest {
+		if resp.NextPageToken == "" {
+			return nil
+		}
+		request.PageToken = resp.NextPageToken
+		return &request
+	}
+	iterator := listing.NewIterator(
+		&request,
+		getNextPage,
+		getItems,
+		getNextReq)
+	return iterator
+}
+
+// Lists direct and inherited parent groups for the principal in the current
+// workspace.
+func (a *workspaceIamV2Impl) ListMeTransitiveParentGroupsProxyAll(ctx context.Context, request ListMeTransitiveParentGroupsProxyRequest) ([]MeTransitiveParentGroup, error) {
+	iterator := a.ListMeTransitiveParentGroupsProxy(ctx, request)
+	return listing.ToSlice[MeTransitiveParentGroup](ctx, iterator)
+}
+
+func (a *workspaceIamV2Impl) internalListMeTransitiveParentGroupsProxy(ctx context.Context, request ListMeTransitiveParentGroupsProxyRequest) (*ListMeTransitiveParentGroupsResponse, error) {
+	var listMeTransitiveParentGroupsResponse ListMeTransitiveParentGroupsResponse
+	path := fmt.Sprintf("/api/2.0/identity/%v/transitive-parent-groups", request.Parent)
+	queryParams := make(map[string]any)
+	headers := make(map[string]string)
+	headers["Accept"] = "application/json"
+	cfg := a.client.Config
+	if cfg.WorkspaceID != "" {
+		headers["X-Databricks-Workspace-Id"] = cfg.WorkspaceID
+	}
+	err := a.client.Do(ctx, http.MethodGet, path, headers, queryParams, request, &listMeTransitiveParentGroupsResponse)
+	return &listMeTransitiveParentGroupsResponse, err
+}
+
+// Lists the service principals in the account that contains this workspace,
+// sorted by Databricks ID. Service principals in your identity provider that
+// haven't been added to Databricks aren't included.
 func (a *workspaceIamV2Impl) ListServicePrincipalsProxy(ctx context.Context, request ListServicePrincipalsProxyRequest) listing.Iterator[ServicePrincipal] {
 
 	getNextPage := func(ctx context.Context, req ListServicePrincipalsProxyRequest) (*ListServicePrincipalsResponse, error) {
@@ -1204,9 +1381,9 @@ func (a *workspaceIamV2Impl) ListServicePrincipalsProxy(ctx context.Context, req
 	return iterator
 }
 
-// Lists the service principals in the Databricks account that parents the
-// calling workspace, returning one page per call. Supports filtering by
-// application ID or external ID.
+// Lists the service principals in the account that contains this workspace,
+// sorted by Databricks ID. Service principals in your identity provider that
+// haven't been added to Databricks aren't included.
 func (a *workspaceIamV2Impl) ListServicePrincipalsProxyAll(ctx context.Context, request ListServicePrincipalsProxyRequest) ([]ServicePrincipal, error) {
 	iterator := a.ListServicePrincipalsProxy(ctx, request)
 	return listing.ToSlice[ServicePrincipal](ctx, iterator)
@@ -1228,7 +1405,7 @@ func (a *workspaceIamV2Impl) internalListServicePrincipalsProxy(ctx context.Cont
 
 func (a *workspaceIamV2Impl) ListTransitiveParentGroupsProxy(ctx context.Context, request ListTransitiveParentGroupsProxyRequest) (*ListTransitiveParentGroupsResponse, error) {
 	var listTransitiveParentGroupsResponse ListTransitiveParentGroupsResponse
-	path := fmt.Sprintf("/api/2.0/identity/principals/%v/transitive-parent-groups", request.PrincipalId)
+	path := fmt.Sprintf("/api/2.0/identity/%v/transitive-parent-groups", request.Parent)
 	queryParams := make(map[string]any)
 	headers := make(map[string]string)
 	headers["Accept"] = "application/json"
@@ -1240,8 +1417,9 @@ func (a *workspaceIamV2Impl) ListTransitiveParentGroupsProxy(ctx context.Context
 	return &listTransitiveParentGroupsResponse, err
 }
 
-// Lists the users in the Databricks account that parents the calling workspace,
-// returning one page per call. Supports filtering by username or external ID.
+// Lists the users in the account that contains this workspace, sorted by
+// Databricks ID. Users in your identity provider who haven't been added to
+// Databricks aren't included.
 func (a *workspaceIamV2Impl) ListUsersProxy(ctx context.Context, request ListUsersProxyRequest) listing.Iterator[User] {
 
 	getNextPage := func(ctx context.Context, req ListUsersProxyRequest) (*ListUsersResponse, error) {
@@ -1266,8 +1444,9 @@ func (a *workspaceIamV2Impl) ListUsersProxy(ctx context.Context, request ListUse
 	return iterator
 }
 
-// Lists the users in the Databricks account that parents the calling workspace,
-// returning one page per call. Supports filtering by username or external ID.
+// Lists the users in the account that contains this workspace, sorted by
+// Databricks ID. Users in your identity provider who haven't been added to
+// Databricks aren't included.
 func (a *workspaceIamV2Impl) ListUsersProxyAll(ctx context.Context, request ListUsersProxyRequest) ([]User, error) {
 	iterator := a.ListUsersProxy(ctx, request)
 	return listing.ToSlice[User](ctx, iterator)
@@ -1338,10 +1517,9 @@ func (a *workspaceIamV2Impl) internalListWorkspaceAssignmentDetailsProxy(ctx con
 	return &listWorkspaceAssignmentDetailsResponse, err
 }
 
-// Lists workspace assignments for the calling workspace. The response omits the
-// per-principal entitlement fields (`entitlements` and
-// `effective_entitlements`). To read the entitlements for a single principal,
-// get that principal's assignment.
+// Lists the principals assigned directly to this workspace. The response leaves
+// `entitlements` and `effective_entitlements` empty. To read a principal's
+// entitlements, get its assignment.
 func (a *workspaceIamV2Impl) ListWorkspaceAssignmentsProxy(ctx context.Context, request ListWorkspaceAssignmentsProxyRequest) listing.Iterator[WorkspaceAssignment] {
 
 	getNextPage := func(ctx context.Context, req ListWorkspaceAssignmentsProxyRequest) (*ListWorkspaceAssignmentsResponse, error) {
@@ -1366,10 +1544,9 @@ func (a *workspaceIamV2Impl) ListWorkspaceAssignmentsProxy(ctx context.Context, 
 	return iterator
 }
 
-// Lists workspace assignments for the calling workspace. The response omits the
-// per-principal entitlement fields (`entitlements` and
-// `effective_entitlements`). To read the entitlements for a single principal,
-// get that principal's assignment.
+// Lists the principals assigned directly to this workspace. The response leaves
+// `entitlements` and `effective_entitlements` empty. To read a principal's
+// entitlements, get its assignment.
 func (a *workspaceIamV2Impl) ListWorkspaceAssignmentsProxyAll(ctx context.Context, request ListWorkspaceAssignmentsProxyRequest) ([]WorkspaceAssignment, error) {
 	iterator := a.ListWorkspaceAssignmentsProxy(ctx, request)
 	return listing.ToSlice[WorkspaceAssignment](ctx, iterator)
@@ -1436,7 +1613,7 @@ func (a *workspaceIamV2Impl) ResolveUserProxy(ctx context.Context, request Resol
 
 func (a *workspaceIamV2Impl) UpdateGroupProxy(ctx context.Context, request UpdateGroupProxyRequest) (*Group, error) {
 	var group Group
-	path := fmt.Sprintf("/api/2.0/identity/groups/%v", request.GroupId)
+	path := fmt.Sprintf("/api/2.0/identity/%v", request.Name)
 	queryParams := make(map[string]any)
 
 	if request.UpdateMask != "" {
@@ -1455,7 +1632,7 @@ func (a *workspaceIamV2Impl) UpdateGroupProxy(ctx context.Context, request Updat
 
 func (a *workspaceIamV2Impl) UpdateServicePrincipalProxy(ctx context.Context, request UpdateServicePrincipalProxyRequest) (*ServicePrincipal, error) {
 	var servicePrincipal ServicePrincipal
-	path := fmt.Sprintf("/api/2.0/identity/service-principals/%v", request.ServicePrincipalId)
+	path := fmt.Sprintf("/api/2.0/identity/%v", request.Name)
 	queryParams := make(map[string]any)
 
 	if request.UpdateMask != "" {
@@ -1474,7 +1651,7 @@ func (a *workspaceIamV2Impl) UpdateServicePrincipalProxy(ctx context.Context, re
 
 func (a *workspaceIamV2Impl) UpdateUserProxy(ctx context.Context, request UpdateUserProxyRequest) (*User, error) {
 	var user User
-	path := fmt.Sprintf("/api/2.0/identity/users/%v", request.UserId)
+	path := fmt.Sprintf("/api/2.0/identity/%v", request.Name)
 	queryParams := make(map[string]any)
 
 	if request.UpdateMask != "" {
@@ -1515,7 +1692,7 @@ func (a *workspaceIamV2Impl) UpdateWorkspaceAssignmentDetailProxy(ctx context.Co
 
 func (a *workspaceIamV2Impl) UpdateWorkspaceAssignmentProxy(ctx context.Context, request UpdateWorkspaceAssignmentProxyRequest) (*WorkspaceAssignment, error) {
 	var workspaceAssignment WorkspaceAssignment
-	path := fmt.Sprintf("/api/2.0/identity/workspace-assignments/%v", request.PrincipalId)
+	path := fmt.Sprintf("/api/2.0/identity/%v", request.Name)
 	queryParams := make(map[string]any)
 
 	updateMaskJson, updateMaskMarshallError := json.Marshal(request.UpdateMask)
@@ -1537,7 +1714,7 @@ func (a *workspaceIamV2Impl) UpdateWorkspaceAssignmentProxy(ctx context.Context,
 
 func (a *workspaceIamV2Impl) UpdateWorkspaceIdentityDetail(ctx context.Context, request UpdateWorkspaceIdentityDetailRequest) (*WorkspaceIdentityDetail, error) {
 	var workspaceIdentityDetail WorkspaceIdentityDetail
-	path := fmt.Sprintf("/api/2.0/identity/workspace-identity-details/%v", request.PrincipalId)
+	path := fmt.Sprintf("/api/2.0/identity/%v", request.Name)
 	queryParams := make(map[string]any)
 
 	updateMaskJson, updateMaskMarshallError := json.Marshal(request.UpdateMask)

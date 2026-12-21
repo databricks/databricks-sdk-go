@@ -58,8 +58,9 @@ func (s *ClearSessionItemsResponse) UnmarshalJSON(b []byte) error {
 type CreateManagedMemoryEntryRequest struct {
 	// The memory entry to create.
 	ManagedMemoryEntry ManagedMemoryEntry `json:"managed_memory_entry"`
-	// Optional caller-selected memory entry ID. The service generates an ID
-	// when omitted.
+	// Caller-selected memory entry ID. It must contain 1-255 letters, digits,
+	// hyphens, or underscores, and it becomes the last segment of the entry's
+	// `name`. The service generates a UUID when it is omitted.
 	ManagedMemoryEntryId string `json:"-" url:"managed_memory_entry_id,omitempty"`
 	// Memory store that will contain the entry, in the form
 	// `memory-stores/{managed_memory_store_id}`.
@@ -81,7 +82,9 @@ type CreateManagedMemoryStoreRequest struct {
 	ManagedMemoryStore ManagedMemoryStore `json:"managed_memory_store"`
 	// Caller-provided, workspace-unique memory store ID. It must be 3-56
 	// characters, begin with a lowercase letter, contain only lowercase
-	// letters, digits, and hyphens, and end with a letter or digit.
+	// letters, digits, and hyphens, and end with a letter or digit. It becomes
+	// the last segment of the store's `name` and cannot be changed after
+	// creation.
 	ManagedMemoryStoreId string `json:"-" url:"managed_memory_store_id"`
 }
 
@@ -170,7 +173,8 @@ type ExtractMemoriesRequest struct {
 	// memory store. Defaults to false, which persists the extracted entries and
 	// returns them.
 	DryRun bool `json:"dry_run,omitempty"`
-	// Instructions steering what is extracted from the session.
+	// Instructions steering what is extracted from the session. The value can
+	// be at most 10,000 characters long.
 	Instructions string `json:"instructions,omitempty"`
 	// Memory store the extracted entries are written to, in the form
 	// `memory-stores/{managed_memory_store_id}`.
@@ -274,6 +278,15 @@ func (s *GetManagedMemoryStoreRequest) UnmarshalJSON(b []byte) error {
 	return marshal.Unmarshal(b, s)
 }
 
+type GetMemoryStorePermissionRequest struct {
+	// Resource name in the form `memory-stores/{managed_memory_store_id}`.
+	Name string `json:"-" url:"-"`
+}
+
+func (s *GetMemoryStorePermissionRequest) UnmarshalJSON(b []byte) error {
+	return marshal.Unmarshal(b, s)
+}
+
 type GetSessionRequest struct {
 	// Resource name in the form
 	// `session-stores/{session_store_id}/sessions/{session_id}`.
@@ -281,6 +294,15 @@ type GetSessionRequest struct {
 }
 
 func (s *GetSessionRequest) UnmarshalJSON(b []byte) error {
+	return marshal.Unmarshal(b, s)
+}
+
+type GetSessionStorePermissionRequest struct {
+	// Resource name in the form `session-stores/{session_store_id}`.
+	Name string `json:"-" url:"-"`
+}
+
+func (s *GetSessionStorePermissionRequest) UnmarshalJSON(b []byte) error {
 	return marshal.Unmarshal(b, s)
 }
 
@@ -293,23 +315,73 @@ func (s *GetSessionStoreRequest) UnmarshalJSON(b []byte) error {
 	return marshal.Unmarshal(b, s)
 }
 
+// Request to grant a READ or WRITE permission on a memory store to a principal.
+// Only the store owner or a workspace admin may grant permissions.
+type GrantMemoryStorePermissionRequest struct {
+	// Resource name in the form `memory-stores/{managed_memory_store_id}`.
+	Name string `json:"-" url:"-"`
+	// Permission level to grant. `WRITE` includes `READ`. Grants are additive:
+	// granting `READ` to a principal that already holds `WRITE` does not lower
+	// its access. To downgrade a principal, revoke its grants and grant again.
+	Permission PermissionLevel `json:"permission"`
+	// Principal to grant the permission to.
+	Principal StorePrincipal `json:"principal"`
+}
+
+func (s *GrantMemoryStorePermissionRequest) UnmarshalJSON(b []byte) error {
+	return marshal.Unmarshal(b, s)
+}
+
+// Response from granting a permission on a memory store.
+type GrantMemoryStorePermissionResponse struct {
+}
+
+func (s *GrantMemoryStorePermissionResponse) UnmarshalJSON(b []byte) error {
+	return marshal.Unmarshal(b, s)
+}
+
+// Request to grant a READ or WRITE permission on a session store to a
+// principal. Only the store owner or a workspace admin may grant permissions.
+type GrantSessionStorePermissionRequest struct {
+	// Resource name in the form `session-stores/{session_store_id}`.
+	Name string `json:"-" url:"-"`
+	// Permission level to grant.
+	Permission PermissionLevel `json:"permission"`
+	// Principal to grant the permission to.
+	Principal StorePrincipal `json:"principal"`
+}
+
+func (s *GrantSessionStorePermissionRequest) UnmarshalJSON(b []byte) error {
+	return marshal.Unmarshal(b, s)
+}
+
+// Response from granting a permission on a session store.
+type GrantSessionStorePermissionResponse struct {
+}
+
+func (s *GrantSessionStorePermissionResponse) UnmarshalJSON(b []byte) error {
+	return marshal.Unmarshal(b, s)
+}
+
 type ListManagedMemoryEntriesRequest struct {
 	// Customer-provided identifier for the actor whose entries are listed.
 	ActorId string `json:"-" url:"actor_id"`
 	// Maximum number of entries to return. The service may return fewer entries
 	// than requested. Defaults to 10; must be between 1 and 100.
 	PageSize int `json:"-" url:"page_size,omitempty"`
-	// Opaque pagination token from a previous ListManagedMemoryEntries
-	// response.
+	// Opaque pagination token, taken from the `next_page_token` of a previous
+	// response. The other request parameters must match the request that
+	// returned the token.
 	PageToken string `json:"-" url:"page_token,omitempty"`
 	// Memory store whose entries are listed, in the form
 	// `memory-stores/{managed_memory_store_id}`.
 	Parent string `json:"-" url:"-"`
 	// Optional path prefix used to restrict entries within the actor partition.
 	PathPrefix string `json:"-" url:"path_prefix,omitempty"`
-	// Optional session identifier. When set, only entries with this exact
-	// `session_id` are returned. Omitted-session (cross-session) entries are
-	// not included. Ignored when path is set.
+	// Deprecated: ignored where the service ignores `session_id`. Otherwise,
+	// when set, only entries with this exact `session_id` are returned, and
+	// omitted-session (cross-session) entries are not included. Ignored when
+	// path is set.
 	SessionId string `json:"-" url:"session_id,omitempty"`
 	// Controls whether each returned entry includes memory content. Defaults to
 	// `FULL`.
@@ -328,7 +400,8 @@ func (s ListManagedMemoryEntriesRequest) MarshalJSON() ([]byte, error) {
 
 // Response containing memory entries.
 type ListManagedMemoryEntriesResponse struct {
-	// Memory entries matching the request and selected response view.
+	// Memory entries matching the request and selected response view, ordered
+	// by creation time, oldest first.
 	ManagedMemoryEntries []ManagedMemoryEntry `json:"managed_memory_entries,omitempty"`
 	// Opaque pagination token. This field is omitted when there are no more
 	// results.
@@ -349,7 +422,8 @@ type ListManagedMemoryStoresRequest struct {
 	// Maximum number of stores to return. The service may return fewer stores
 	// than requested. Defaults to 10; must be between 1 and 100.
 	PageSize int `json:"-" url:"page_size,omitempty"`
-	// Opaque pagination token from a previous ListManagedMemoryStores response.
+	// Opaque pagination token, taken from the `next_page_token` of a previous
+	// response.
 	PageToken string `json:"-" url:"page_token,omitempty"`
 
 	ForceSendFields []string `json:"-" url:"-"`
@@ -379,6 +453,46 @@ func (s *ListManagedMemoryStoresResponse) UnmarshalJSON(b []byte) error {
 }
 
 func (s ListManagedMemoryStoresResponse) MarshalJSON() ([]byte, error) {
+	return marshal.Marshal(s)
+}
+
+type ListMemoryStorePermissionsRequest struct {
+	// Maximum number of permissions to return. Defaults to 100; maximum is
+	// 1000.
+	PageSize int `json:"-" url:"page_size,omitempty"`
+	// Continuation token from a previous response.
+	PageToken string `json:"-" url:"page_token,omitempty"`
+	// Resource name of the store, in the form
+	// `memory-stores/{managed_memory_store_id}`.
+	Parent string `json:"-" url:"-"`
+
+	ForceSendFields []string `json:"-" url:"-"`
+}
+
+func (s *ListMemoryStorePermissionsRequest) UnmarshalJSON(b []byte) error {
+	return marshal.Unmarshal(b, s)
+}
+
+func (s ListMemoryStorePermissionsRequest) MarshalJSON() ([]byte, error) {
+	return marshal.Marshal(s)
+}
+
+// A page of explicit memory store permissions.
+type ListMemoryStorePermissionsResponse struct {
+	// Explicit READ or WRITE grants. Implicit owner/admin access and inherited
+	// grants are excluded.
+	MemoryStorePermissions []MemoryStorePermission `json:"memory_store_permissions,omitempty"`
+	// Token for the next page, omitted when all permissions have been returned.
+	NextPageToken string `json:"next_page_token,omitempty"`
+
+	ForceSendFields []string `json:"-" url:"-"`
+}
+
+func (s *ListMemoryStorePermissionsResponse) UnmarshalJSON(b []byte) error {
+	return marshal.Unmarshal(b, s)
+}
+
+func (s ListMemoryStorePermissionsResponse) MarshalJSON() ([]byte, error) {
 	return marshal.Marshal(s)
 }
 
@@ -426,6 +540,46 @@ func (s ListSessionItemsResponse) MarshalJSON() ([]byte, error) {
 	return marshal.Marshal(s)
 }
 
+type ListSessionStorePermissionsRequest struct {
+	// Maximum number of permissions to return. Defaults to 100; maximum is
+	// 1000.
+	PageSize int `json:"-" url:"page_size,omitempty"`
+	// Continuation token from a previous response.
+	PageToken string `json:"-" url:"page_token,omitempty"`
+	// Resource name of the store, in the form
+	// `session-stores/{session_store_id}`.
+	Parent string `json:"-" url:"-"`
+
+	ForceSendFields []string `json:"-" url:"-"`
+}
+
+func (s *ListSessionStorePermissionsRequest) UnmarshalJSON(b []byte) error {
+	return marshal.Unmarshal(b, s)
+}
+
+func (s ListSessionStorePermissionsRequest) MarshalJSON() ([]byte, error) {
+	return marshal.Marshal(s)
+}
+
+// A page of explicit session store permissions.
+type ListSessionStorePermissionsResponse struct {
+	// Token for the next page, omitted when all permissions have been returned.
+	NextPageToken string `json:"next_page_token,omitempty"`
+	// Explicit READ or WRITE grants. Implicit owner/admin access and inherited
+	// grants are excluded.
+	SessionStorePermissions []SessionStorePermission `json:"session_store_permissions,omitempty"`
+
+	ForceSendFields []string `json:"-" url:"-"`
+}
+
+func (s *ListSessionStorePermissionsResponse) UnmarshalJSON(b []byte) error {
+	return marshal.Unmarshal(b, s)
+}
+
+func (s ListSessionStorePermissionsResponse) MarshalJSON() ([]byte, error) {
+	return marshal.Marshal(s)
+}
+
 type ListSessionStoresRequest struct {
 	// Maximum number of session stores to return. Defaults to 10; must be
 	// between 1 and 100.
@@ -463,7 +617,7 @@ func (s ListSessionStoresResponse) MarshalJSON() ([]byte, error) {
 }
 
 type ListSessionsRequest struct {
-	// Filter expression. Supported fields include `actor_id` and `metadata`;
+	// Filter expression. The only supported expression is `actor_id` equality;
 	// for example, `actor_id = "support-customer-123"`.
 	Filter string `json:"-" url:"filter,omitempty"`
 	// Sort order. Defaults to `last_activity_time desc`. Page-token
@@ -511,7 +665,9 @@ func (s ListSessionsResponse) MarshalJSON() ([]byte, error) {
 	return marshal.Marshal(s)
 }
 
-// A workspace-scoped entry in a memory store.
+// A workspace-scoped entry in a memory store. Each entry belongs to one actor
+// and, optionally, one session, and its `path` is unique within that actor and
+// session.
 type ManagedMemoryEntry struct {
 	// Customer-provided identifier for the actor whose memory this entry
 	// represents.
@@ -524,16 +680,21 @@ type ManagedMemoryEntry struct {
 	Description string `json:"description,omitempty"`
 	// Resource name in the form
 	// `memory-stores/{managed_memory_store_id}/entries/{managed_memory_entry_id}`.
+	// Required for updates; assigned by the service on creation.
 	Name string `json:"name,omitempty"`
-	// Absolute, case-sensitive path identifying the entry within its actor and
-	// optional session. Paths must begin with `/` and must not contain empty,
-	// `.` or `..` segments.
+	// Absolute, case-sensitive path identifying the entry within its actor and,
+	// where the deprecated `session_id` is not ignored, its optional session.
+	// Paths must begin with `/` and must not contain empty, `.` or `..`
+	// segments.
 	Path string `json:"path"`
-	// Optional identifier for the session associated with this memory entry.
-	// When omitted, the entry applies across the actor's sessions.
+	// Deprecated: memory entries are identified by `(actor_id, path)`. Where
+	// the service ignores this field, writes store no session and responses
+	// omit it. Otherwise, an omitted value means the entry applies across the
+	// actor's sessions.
 	SessionId string `json:"session_id,omitempty"`
 	// Which writer created this entry. Caller sets this on Create; immutable
-	// after creation.
+	// after creation. The server may store an omitted or UNSPECIFIED value as
+	// AGENT.
 	SourceType ManagedMemoryEntrySourceType `json:"source_type,omitempty"`
 	// Time when the entry was last updated.
 	UpdateTime *time.Time `json:"update_time,omitempty"`
@@ -643,7 +804,11 @@ func (f *ManagedMemoryEntryView) Type() string {
 	return "ManagedMemoryEntryView"
 }
 
-// A workspace-scoped memory store backed by service-managed storage.
+// A workspace-scoped memory store backed by service-managed storage. A store is
+// the container for an agent's memory entries and the boundary at which access
+// is granted; creating one provisions its Lakebase storage automatically. See
+// https://docs.databricks.com/aws/en/agents/agent-memory/managed-memory for an
+// overview.
 type ManagedMemoryStore struct {
 	// Time when the store was created.
 	CreateTime *time.Time `json:"create_time,omitempty"`
@@ -682,6 +847,57 @@ func (s ManagedMemoryStore) MarshalJSON() ([]byte, error) {
 	return marshal.Marshal(s)
 }
 
+// A principal's permission on a memory store.
+type MemoryStorePermission struct {
+	// The permission level. WRITE includes READ; PERMISSION_LEVEL_UNSPECIFIED
+	// means neither is available.
+	Permission PermissionLevel `json:"permission,omitempty"`
+	// The principal whose permission is reported.
+	Principal *StorePrincipal `json:"principal,omitempty"`
+}
+
+func (s *MemoryStorePermission) UnmarshalJSON(b []byte) error {
+	return marshal.Unmarshal(b, s)
+}
+
+// Permission level granted on a store. WRITE is a superset of READ.
+type PermissionLevel string
+
+const PermissionLevelRead PermissionLevel = `READ`
+
+const PermissionLevelWrite PermissionLevel = `WRITE`
+
+// String representation for [fmt.Print]
+func (f *PermissionLevel) String() string {
+	return string(*f)
+}
+
+// Set raw string value and validate it against allowed values
+func (f *PermissionLevel) Set(v string) error {
+	switch v {
+	case `READ`, `WRITE`:
+		*f = PermissionLevel(v)
+		return nil
+	default:
+		return fmt.Errorf(`value "%s" is not one of "READ", "WRITE"`, v)
+	}
+}
+
+// Values returns all possible values for PermissionLevel.
+//
+// There is no guarantee on the order of the values in the slice.
+func (f *PermissionLevel) Values() []PermissionLevel {
+	return []PermissionLevel{
+		PermissionLevelRead,
+		PermissionLevelWrite,
+	}
+}
+
+// Type always returns PermissionLevel to satisfy [pflag.Value] interface
+func (f *PermissionLevel) Type() string {
+	return "PermissionLevel"
+}
+
 // Request to pop an item from a session.
 type PopSessionItemRequest struct {
 	// Resource name of the containing session, in the form
@@ -695,11 +911,91 @@ func (s *PopSessionItemRequest) UnmarshalJSON(b []byte) error {
 
 // Response containing the popped item.
 type PopSessionItemResponse struct {
-	// Removed item, if any.
+	// Removed item, if any. Unset when the session has no items.
 	Item *SessionItem `json:"item,omitempty"`
 }
 
 func (s *PopSessionItemResponse) UnmarshalJSON(b []byte) error {
+	return marshal.Unmarshal(b, s)
+}
+
+// The kind of Databricks principal a store permission is granted to.
+type PrincipalType string
+
+const PrincipalTypeServicePrincipal PrincipalType = `SERVICE_PRINCIPAL`
+
+const PrincipalTypeUser PrincipalType = `USER`
+
+// String representation for [fmt.Print]
+func (f *PrincipalType) String() string {
+	return string(*f)
+}
+
+// Set raw string value and validate it against allowed values
+func (f *PrincipalType) Set(v string) error {
+	switch v {
+	case `SERVICE_PRINCIPAL`, `USER`:
+		*f = PrincipalType(v)
+		return nil
+	default:
+		return fmt.Errorf(`value "%s" is not one of "SERVICE_PRINCIPAL", "USER"`, v)
+	}
+}
+
+// Values returns all possible values for PrincipalType.
+//
+// There is no guarantee on the order of the values in the slice.
+func (f *PrincipalType) Values() []PrincipalType {
+	return []PrincipalType{
+		PrincipalTypeServicePrincipal,
+		PrincipalTypeUser,
+	}
+}
+
+// Type always returns PrincipalType to satisfy [pflag.Value] interface
+func (f *PrincipalType) Type() string {
+	return "PrincipalType"
+}
+
+// Request to revoke all explicit access to a memory store. Only the owner or a
+// workspace admin may revoke permissions.
+type RevokeMemoryStorePermissionRequest struct {
+	// Resource name in the form `memory-stores/{managed_memory_store_id}`.
+	Name string `json:"-" url:"-"`
+	// Principal whose READ and WRITE grants will be removed.
+	Principal StorePrincipal `json:"principal"`
+}
+
+func (s *RevokeMemoryStorePermissionRequest) UnmarshalJSON(b []byte) error {
+	return marshal.Unmarshal(b, s)
+}
+
+// Response from revoking a memory store permission.
+type RevokeMemoryStorePermissionResponse struct {
+}
+
+func (s *RevokeMemoryStorePermissionResponse) UnmarshalJSON(b []byte) error {
+	return marshal.Unmarshal(b, s)
+}
+
+// Request to revoke all explicit access to a session store. Only the owner or a
+// workspace admin may revoke permissions.
+type RevokeSessionStorePermissionRequest struct {
+	// Resource name in the form `session-stores/{session_store_id}`.
+	Name string `json:"-" url:"-"`
+	// Principal whose READ and WRITE grants will be removed.
+	Principal StorePrincipal `json:"principal"`
+}
+
+func (s *RevokeSessionStorePermissionRequest) UnmarshalJSON(b []byte) error {
+	return marshal.Unmarshal(b, s)
+}
+
+// Response from revoking a session store permission.
+type RevokeSessionStorePermissionResponse struct {
+}
+
+func (s *RevokeSessionStorePermissionResponse) UnmarshalJSON(b []byte) error {
 	return marshal.Unmarshal(b, s)
 }
 
@@ -724,11 +1020,12 @@ type SearchManagedMemoryEntriesRequest struct {
 	// entries within the actor partition. The prefix must begin with `/` and
 	// must not contain empty, `.` or `..` segments.
 	PathPrefix string `json:"path_prefix,omitempty"`
-	// Free-form search query.
+	// Free-form search query. Entries are ranked by how well their `content`
+	// and `description` match it.
 	Query string `json:"query"`
-	// Optional session identifier. When set, only entries with this exact
-	// `session_id` are searched. Omitted-session (cross-session) entries are
-	// not included.
+	// Deprecated: ignored where the service ignores `session_id`. Otherwise,
+	// when set, only entries with this exact `session_id` are searched, and
+	// omitted-session (cross-session) entries are not included.
 	SessionId string `json:"session_id,omitempty"`
 	// Controls whether each returned entry includes memory content. Search
 	// scores are always returned. Defaults to `FULL`.
@@ -769,7 +1066,9 @@ func (s SearchManagedMemoryEntriesResponse) MarshalJSON() ([]byte, error) {
 	return marshal.Marshal(s)
 }
 
-// A durable logical interaction stored within a Session Store.
+// A durable interaction with an agent, stored as an ordered history of items in
+// a session store. A session can be a root, a child of another session, or an
+// independent fork.
 type Session struct {
 	// Opaque caller-provided identifier for the application actor associated
 	// with the session.
@@ -865,9 +1164,24 @@ func (s SessionStore) MarshalJSON() ([]byte, error) {
 	return marshal.Marshal(s)
 }
 
+// A principal's permission on a session store.
+type SessionStorePermission struct {
+	// The permission level. WRITE includes READ; PERMISSION_LEVEL_UNSPECIFIED
+	// means neither is available.
+	Permission PermissionLevel `json:"permission,omitempty"`
+	// The principal whose permission is reported.
+	Principal *StorePrincipal `json:"principal,omitempty"`
+}
+
+func (s *SessionStorePermission) UnmarshalJSON(b []byte) error {
+	return marshal.Unmarshal(b, s)
+}
+
 // Service-managed storage backing a memory store.
 type StorageBackend struct {
-	// Backend-specific identifier. For Lakebase, this is the project ID.
+	// Backend-specific identifier. For Lakebase, this is the resource name of
+	// the database that holds the store's entries, in the form
+	// `projects/{project_id}/branches/{branch_id}/databases/{database_id}`.
 	BackendId string `json:"backend_id,omitempty"`
 	// Type of the storage backend.
 	BackendType StorageBackendType `json:"backend_type,omitempty"`
@@ -918,11 +1232,28 @@ func (f *StorageBackendType) Type() string {
 	return "StorageBackendType"
 }
 
+// A principal a store permission is granted to. `name` is the principal's
+// Lakebase identifier: a user's email or a service principal's application
+// (client) id.
+type StorePrincipal struct {
+	// Identifier of the principal: the email address of a user, or the
+	// application (client) ID of a service principal. Groups are not supported.
+	Name string `json:"name"`
+	// The kind of principal, which determines how `name` is interpreted. A
+	// principal without a type is rejected.
+	PrincipalType PrincipalType `json:"principal_type,omitempty"`
+}
+
+func (s *StorePrincipal) UnmarshalJSON(b []byte) error {
+	return marshal.Unmarshal(b, s)
+}
+
 type UpdateManagedMemoryEntryRequest struct {
 	// The memory entry to update.
 	ManagedMemoryEntry ManagedMemoryEntry `json:"managed_memory_entry"`
 	// Resource name in the form
 	// `memory-stores/{managed_memory_store_id}/entries/{managed_memory_entry_id}`.
+	// Required for updates; assigned by the service on creation.
 	Name string `json:"-" url:"-"`
 	// Fields to update. Only `content` and `description` may be updated.
 	UpdateMask fieldmask.FieldMask `json:"-" url:"update_mask"`
@@ -937,8 +1268,9 @@ type UpdateManagedMemoryStoreRequest struct {
 	ManagedMemoryStore ManagedMemoryStore `json:"managed_memory_store"`
 	// Resource name in the form `memory-stores/{managed_memory_store_id}`.
 	Name string `json:"-" url:"-"`
-	// Only `description` and `metadata` may be updated. Selecting `metadata`
-	// replaces the entire map.
+	// Only `description` and `metadata` may be updated. Selecting `description`
+	// while leaving it unset clears it. Selecting `metadata` replaces the
+	// entire map.
 	UpdateMask fieldmask.FieldMask `json:"-" url:"update_mask"`
 }
 
@@ -953,7 +1285,8 @@ type UpdateSessionRequest struct {
 	// Session to update.
 	Session Session `json:"session"`
 	// Fields to update. Only `metadata` is mutable; any other path returns
-	// `INVALID_PARAMETER_VALUE`.
+	// `INVALID_PARAMETER_VALUE`. The supplied `metadata` map replaces the
+	// session's labels; an empty map clears them.
 	UpdateMask fieldmask.FieldMask `json:"-" url:"update_mask"`
 }
 

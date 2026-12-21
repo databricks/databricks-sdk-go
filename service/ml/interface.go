@@ -19,6 +19,13 @@ import (
 // Deprecated: Do not use this interface, it will be removed in a future version of the SDK.
 type ExperimentsService interface {
 
+	// Cancels an issue detection run that is running, whoever started it, and
+	// returns the run. The caller needs CAN_EDIT on the experiment. The run
+	// stops once its agent's session ends, which can take a moment; Issues it
+	// filed before then are kept. Cancelling a run that has already ended
+	// returns it unchanged.
+	CancelIssueDetectionRun(ctx context.Context, request CancelIssueDetectionRunRequest) (*CancelIssueDetectionRunResponse, error)
+
 	// Creates an experiment with a name. Returns the ID of the newly created
 	// experiment. Validates that another experiment with the same name does not
 	// already exist and fails if another experiment with the same name already
@@ -37,14 +44,20 @@ type ExperimentsService interface {
 
 	// Creates a new run within an experiment. A run is usually a single
 	// execution of a machine learning or data ETL pipeline. MLflow uses runs to
-	// track the `mlflowParam`, `mlflowMetric`, and `mlflowRunTag` associated
-	// with a single execution.
+	// track the params, metrics, and tags associated with a single execution.
 	CreateRun(ctx context.Context, request CreateRun) (*CreateRunResponse, error)
 
 	// Marks an experiment and associated metadata, runs, metrics, params, and
 	// tags for deletion. If the experiment uses FileStore, artifacts associated
-	// with the experiment are also deleted.
+	// with the experiment are also deleted. Only workspace experiments can be
+	// deleted through this method.
 	DeleteExperiment(ctx context.Context, request DeleteExperiment) error
+
+	// Deletes an issue. Fails if assessments on the experiment's Unity Catalog
+	// traces reference it, unless `force` is set to delete them too. An
+	// assessment written shortly before the request might not be found yet, so
+	// it is neither checked nor deleted.
+	DeleteIssue(ctx context.Context, request DeleteIssueRequest) error
 
 	// Delete a logged model.
 	DeleteLoggedModel(ctx context.Context, request DeleteLoggedModelRequest) error
@@ -63,6 +76,20 @@ type ExperimentsService interface {
 	// Deletes a tag on a run. Tags are run metadata that can be updated during
 	// a run and after a run completes.
 	DeleteTag(ctx context.Context, request DeleteTag) error
+
+	// Starts an issue detection run over the experiment's traces, and returns
+	// the run as soon as it starts, before its analysis finishes. A Genie Code
+	// agent analyzes the traces as the caller, which might take a long time.
+	// The run is a Jobs run, and files its findings as Issues. The caller needs
+	// CAN_EDIT on the experiment, which must store its traces in Unity Catalog;
+	// otherwise this fails with BAD_REQUEST. The caller also needs SELECT on
+	// the trace tables and MODIFY on the table that stores the traces'
+	// assessments, plus USE CATALOG and USE SCHEMA on their catalogs and
+	// schemas; otherwise this fails with PERMISSION_DENIED before any run
+	// starts. An experiment can have several runs at once. Retrying a request
+	// with the same `idempotency_token` returns the run the first request
+	// started.
+	DetectIssues(ctx context.Context, request DetectIssuesRequest) (*DetectIssuesResponse, error)
 
 	// Finalize a logged model.
 	FinalizeLoggedModel(ctx context.Context, request FinalizeLoggedModelRequest) (*FinalizeLoggedModelResponse, error)
@@ -87,6 +114,10 @@ type ExperimentsService interface {
 
 	// Gets an issue.
 	GetIssue(ctx context.Context, request GetIssueRequest) (*Issue, error)
+
+	// Gets an issue detection run, which anyone who can read the experiment can
+	// see, whoever started it.
+	GetIssueDetectionRun(ctx context.Context, request GetIssueDetectionRunRequest) (*IssueDetectionRun, error)
 
 	// Get a logged model.
 	GetLoggedModel(ctx context.Context, request GetLoggedModelRequest) (*GetLoggedModelResponse, error)
@@ -114,7 +145,8 @@ type ExperimentsService interface {
 	// contents | Files API](/api/workspace/files/listdirectorycontents).
 	ListArtifacts(ctx context.Context, request ListArtifactsRequest) (*ListArtifactsResponse, error)
 
-	// Gets a list of all experiments.
+	// Gets a list of all experiments, ordered by creation time with the newest
+	// first.
 	ListExperiments(ctx context.Context, request ListExperimentsRequest) (*ListExperimentsResponse, error)
 
 	// Logs a batch of metrics, params, and tags for a run. If any data failed
@@ -175,7 +207,7 @@ type ExperimentsService interface {
 	// string value). Examples include hyperparameters used for ML model
 	// training. A param can be logged only once for a logged model, and
 	// attempting to overwrite an existing param with a different value will
-	// result in an error
+	// result in an error.
 	LogLoggedModelParams(ctx context.Context, request LogLoggedModelParamsRequest) error
 
 	// Log a metric for a run. A metric is a key-value pair (string key, float
@@ -202,6 +234,8 @@ type ExperimentsService interface {
 	// Restore an experiment marked for deletion. This also restores associated
 	// metadata, runs, metrics, params, and tags. If experiment uses FileStore,
 	// underlying artifacts associated with experiment are also restored.
+	//
+	// Only workspace experiments can be restored through this method.
 	//
 	// Throws `RESOURCE_DOES_NOT_EXIST` if experiment was never created or was
 	// permanently deleted.
@@ -230,7 +264,7 @@ type ExperimentsService interface {
 
 	// Searches for runs that satisfy expressions.
 	//
-	// Search expressions can use `mlflowMetric` and `mlflowParam` keys.
+	// Search expressions can use metric, param, and tag keys.
 	SearchRuns(ctx context.Context, request SearchRuns) (*SearchRunsResponse, error)
 
 	// Sets a tag on an experiment. Experiment tags are metadata that can be
@@ -249,7 +283,8 @@ type ExperimentsService interface {
 	// run and after a run completes.
 	SetTag(ctx context.Context, request SetTag) error
 
-	// Updates experiment metadata.
+	// Updates experiment metadata. Only workspace experiments can be updated; a
+	// notebook experiment takes its name from its notebook.
 	UpdateExperiment(ctx context.Context, request UpdateExperiment) error
 
 	// Updates the fields of an issue named in `update_mask`.
@@ -281,10 +316,16 @@ type FeatureEngineeringService interface {
 	// Create a Feature.
 	CreateFeature(ctx context.Context, request CreateFeatureRequest) (*Feature, error)
 
+	// Create a feature spec.
+	CreateFeatureSpec(ctx context.Context, request CreateFeatureSpecRequest) (*FeatureSpec, error)
+
 	// Create a Kafka config. During PrPr, Kafka configs can be read and used
 	// when creating features under the entire metastore. Only the creator of
 	// the Kafka config can delete it.
 	CreateKafkaConfig(ctx context.Context, request CreateKafkaConfigRequest) (*KafkaConfig, error)
+
+	// Create a materialization set.
+	CreateMaterializationSet(ctx context.Context, request CreateMaterializationSetRequest) (*Operation, error)
 
 	// Create a materialized feature.
 	CreateMaterializedFeature(ctx context.Context, request CreateMaterializedFeatureRequest) (*MaterializedFeature, error)
@@ -296,10 +337,18 @@ type FeatureEngineeringService interface {
 	// Delete a Feature.
 	DeleteFeature(ctx context.Context, request DeleteFeatureRequest) error
 
+	// Delete a feature spec.
+	DeleteFeatureSpec(ctx context.Context, request DeleteFeatureSpecRequest) error
+
 	// Delete a Kafka config. During PrPr, Kafka configs can be read and used
 	// when creating features under the entire metastore. Only the creator of
 	// the Kafka config can delete it.
 	DeleteKafkaConfig(ctx context.Context, request DeleteKafkaConfigRequest) error
+
+	// Delete a materialization set and every materialized feature in it. The
+	// set is gone afterwards, so a later read returns NOT_FOUND and the set id
+	// is free to use again.
+	DeleteMaterializationSet(ctx context.Context, request DeleteMaterializationSetRequest) (*Operation, error)
 
 	// Delete a materialized feature.
 	DeleteMaterializedFeature(ctx context.Context, request DeleteMaterializedFeatureRequest) error
@@ -310,10 +359,18 @@ type FeatureEngineeringService interface {
 	// Get a Feature.
 	GetFeature(ctx context.Context, request GetFeatureRequest) (*Feature, error)
 
+	// Get a feature spec.
+	GetFeatureSpec(ctx context.Context, request GetFeatureSpecRequest) (*FeatureSpec, error)
+
 	// Get a Kafka config. During PrPr, Kafka configs can be read and used when
 	// creating features under the entire metastore. Only the creator of the
 	// Kafka config can delete it.
 	GetKafkaConfig(ctx context.Context, request GetKafkaConfigRequest) (*KafkaConfig, error)
+
+	// Get a materialization set and the materialized features in it. A set
+	// whose materialized feature members have all been deleted is returned with
+	// an empty member list.
+	GetMaterializationSet(ctx context.Context, request GetMaterializationSetRequest) (*MaterializationSet, error)
 
 	// Get a materialized feature.
 	GetMaterializedFeature(ctx context.Context, request GetMaterializedFeatureRequest) (*MaterializedFeature, error)
@@ -341,6 +398,23 @@ type FeatureEngineeringService interface {
 	// Purge materialized feature values for specified entities.
 	PurgeFeatureEntities(ctx context.Context, request PurgeFeatureEntitiesRequest) (*Operation, error)
 
+	// Requests materialization of all members of the set. The set must be
+	// nonempty and contain only batch materializations. Runs are allowed while
+	// automatic scheduling is paused. Requested runs may wait in a queue,
+	// subject to queue limits and expiry.
+	//
+	// Returns a long-running operation that completes when every requested run
+	// reaches a terminal state. Success requires all runs and any required
+	// online synchronization to succeed. Individual outcomes are available in
+	// `MaterializationSetTriggerProgress`.
+	//
+	// Use `CancelOperation` to request cancellation of this operation's
+	// unfinished work. Cancellation is best effort and does not undo completed
+	// writes. Online synchronization already in progress may continue.
+	//
+	// Runs use the features' configured windows and settling delay.
+	TriggerMaterializationSet(ctx context.Context, request TriggerMaterializationSetRequest) (*Operation, error)
+
 	// Update a Feature.
 	UpdateFeature(ctx context.Context, request UpdateFeatureRequest) (*Feature, error)
 
@@ -349,7 +423,15 @@ type FeatureEngineeringService interface {
 	// the Kafka config can delete it.
 	UpdateKafkaConfig(ctx context.Context, request UpdateKafkaConfigRequest) (*KafkaConfig, error)
 
-	// Update a materialized feature (pause/resume).
+	// Updates a materialization set. Supports changing pause settings and
+	// deleting materialized features from the set.
+	//
+	// Changes are not atomic. Some updates or deletions may succeed even if the
+	// operation fails. Individual outcomes are available in
+	// `MaterializationSetUpdateProgress`.
+	UpdateMaterializationSet(ctx context.Context, request UpdateMaterializationSetRequest) (*Operation, error)
+
+	// Updates a materialized feature.
 	UpdateMaterializedFeature(ctx context.Context, request UpdateMaterializedFeatureRequest) (*MaterializedFeature, error)
 
 	// Update a Stream. Only fields listed in `update_mask` are mutated.
@@ -560,7 +642,7 @@ type ModelRegistryService interface {
 	// Updates a registered model.
 	UpdateModel(ctx context.Context, request UpdateModelRequest) (*UpdateModelResponse, error)
 
-	// Updates the model version.
+	// Updates the description of a model version.
 	UpdateModelVersion(ctx context.Context, request UpdateModelVersionRequest) (*UpdateModelVersionResponse, error)
 
 	// Updates the permissions on a registered model. Registered models can
