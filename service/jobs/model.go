@@ -4087,6 +4087,8 @@ func (s *PerTriggerState) UnmarshalJSON(b []byte) error {
 // Cluster Manager (see cluster-common PerformanceTarget).
 type PerformanceTarget string
 
+const PerformanceTargetCostOptimized PerformanceTarget = `COST_OPTIMIZED`
+
 const PerformanceTargetPerformanceOptimized PerformanceTarget = `PERFORMANCE_OPTIMIZED`
 
 const PerformanceTargetStandard PerformanceTarget = `STANDARD`
@@ -4099,11 +4101,11 @@ func (f *PerformanceTarget) String() string {
 // Set raw string value and validate it against allowed values
 func (f *PerformanceTarget) Set(v string) error {
 	switch v {
-	case `PERFORMANCE_OPTIMIZED`, `STANDARD`:
+	case `COST_OPTIMIZED`, `PERFORMANCE_OPTIMIZED`, `STANDARD`:
 		*f = PerformanceTarget(v)
 		return nil
 	default:
-		return fmt.Errorf(`value "%s" is not one of "PERFORMANCE_OPTIMIZED", "STANDARD"`, v)
+		return fmt.Errorf(`value "%s" is not one of "COST_OPTIMIZED", "PERFORMANCE_OPTIMIZED", "STANDARD"`, v)
 	}
 }
 
@@ -4112,6 +4114,7 @@ func (f *PerformanceTarget) Set(v string) error {
 // There is no guarantee on the order of the values in the slice.
 func (f *PerformanceTarget) Values() []PerformanceTarget {
 	return []PerformanceTarget{
+		PerformanceTargetCostOptimized,
 		PerformanceTargetPerformanceOptimized,
 		PerformanceTargetStandard,
 	}
@@ -4646,7 +4649,8 @@ type RepairRun struct {
 	RerunDependentTasks bool `json:"rerun_dependent_tasks,omitempty"`
 	// The task keys of the task runs to repair.
 	RerunTasks []string `json:"rerun_tasks,omitempty"`
-	// The job run ID of the run to repair. The run must not be in progress.
+	// The job run ID of the run to repair. The run must be running or
+	// terminated; on a running run, only finished tasks can be repaired.
 	RunId int64 `json:"run_id"`
 	// A list of parameters for jobs with spark submit task, for example
 	// `"spark_submit_params": ["--class",
