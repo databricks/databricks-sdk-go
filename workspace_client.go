@@ -16,6 +16,7 @@ import (
 	"github.com/databricks/databricks-sdk-go/service/catalog"
 	"github.com/databricks/databricks-sdk-go/service/cleanrooms"
 	"github.com/databricks/databricks-sdk-go/service/compute"
+	"github.com/databricks/databricks-sdk-go/service/computemigrations"
 	"github.com/databricks/databricks-sdk-go/service/dashboards"
 	"github.com/databricks/databricks-sdk-go/service/database"
 	"github.com/databricks/databricks-sdk-go/service/dataclassification"
@@ -23,10 +24,14 @@ import (
 	"github.com/databricks/databricks-sdk-go/service/domains"
 	"github.com/databricks/databricks-sdk-go/service/environments"
 	"github.com/databricks/databricks-sdk-go/service/files"
+	"github.com/databricks/databricks-sdk-go/service/genieagents"
+	"github.com/databricks/databricks-sdk-go/service/geniemigrate"
 	"github.com/databricks/databricks-sdk-go/service/iam"
 	"github.com/databricks/databricks-sdk-go/service/iamv2"
 	"github.com/databricks/databricks-sdk-go/service/jobs"
+	"github.com/databricks/databricks-sdk-go/service/knowledge"
 	"github.com/databricks/databricks-sdk-go/service/knowledgeassistants"
+	"github.com/databricks/databricks-sdk-go/service/lakewatch"
 	"github.com/databricks/databricks-sdk-go/service/marketplace"
 	"github.com/databricks/databricks-sdk-go/service/ml"
 	"github.com/databricks/databricks-sdk-go/service/oauth2"
@@ -38,11 +43,15 @@ import (
 	"github.com/databricks/databricks-sdk-go/service/settings"
 	"github.com/databricks/databricks-sdk-go/service/settingsv2"
 	"github.com/databricks/databricks-sdk-go/service/sharing"
+	"github.com/databricks/databricks-sdk-go/service/softwareartifacts"
 	"github.com/databricks/databricks-sdk-go/service/sql"
+	"github.com/databricks/databricks-sdk-go/service/statementexecutionv2"
 	"github.com/databricks/databricks-sdk-go/service/supervisoragents"
 	"github.com/databricks/databricks-sdk-go/service/tags"
 	"github.com/databricks/databricks-sdk-go/service/vectorsearch"
 	"github.com/databricks/databricks-sdk-go/service/workspace"
+	"github.com/databricks/databricks-sdk-go/service/workspacefilesv2"
+	"github.com/databricks/databricks-sdk-go/service/zeroops"
 )
 
 type WorkspaceClient struct {
@@ -66,7 +75,7 @@ type WorkspaceClient struct {
 	// is under active development and may change.
 	AgentKit agentkit.AgentKitInterface
 
-	// Transform and enrich data with AI on Databricks.
+	// Transform and enrich data with AI.
 	AiFunctions aifunctions.AiFunctionsInterface
 
 	// Govern AI workloads in Unity Catalog. This API manages the Unity Catalog
@@ -119,6 +128,9 @@ type WorkspaceClient struct {
 	// scripts to the `allowlist` in UC so that users can use these artifacts on
 	// compute configured with shared access mode.
 	ArtifactAllowlists catalog.ArtifactAllowlistsInterface
+
+	// Manage the workspace's restricted sharing groups.
+	AssumeGroup iam.AssumeGroupInterface
 
 	// Service for managing bundle deployment metadata.
 	BundleDeployments bundledeployments.BundleDeploymentsInterface
@@ -214,6 +226,9 @@ type WorkspaceClient struct {
 	// Databricks Clusters. This API only supports (classic) all-purpose
 	// clusters. Serverless compute is not supported.
 	CommandExecution compute.CommandExecutionInterface
+
+	// Manage migrations of Classic compute workloads to Serverless.
+	ComputeMigrations computemigrations.ComputeMigrationsInterface
 
 	// A connection represents an external data source for use within
 	// Databricks.
@@ -313,6 +328,11 @@ type WorkspaceClient struct {
 
 	// Database Instances provide access to a database via REST API or direct
 	// SQL.
+	//
+	// For new workloads, Databricks recommends the [Postgres API], which
+	// supports the latest Lakebase features.
+	//
+	// [Postgres API]: https://docs.databricks.com/api/postgres/v1/postgres
 	Database database.DatabaseInterface
 
 	// DBFS API makes it simple to interact with various data sources without
@@ -455,6 +475,17 @@ type WorkspaceClient struct {
 	// warehouse. Also, Databricks Assistant must be enabled.
 	Genie dashboards.GenieInterface
 
+	// Genie provides a no-code experience for business users, powered by AI/BI.
+	// Analysts set up Genie Agents that business users can use to ask questions
+	// using natural language. Genie uses data registered to Unity Catalog and
+	// requires at least CAN USE permission on a Pro or Serverless SQL
+	// warehouse. Also, Databricks Assistant must be enabled.
+	GenieAgents genieagents.GenieAgentsInterface
+
+	// Use the Genie Migrate API to create and manage migration projects and the
+	// source files to convert.
+	GenieMigrate geniemigrate.GenieMigrateInterface
+
 	// Registers personal access token for Databricks to do operations on behalf
 	// of the user.
 	//
@@ -568,6 +599,11 @@ type WorkspaceClient struct {
 	// [Secrets utility]: https://docs.databricks.com/dev-tools/databricks-utils.html#dbutils-secrets
 	Jobs jobs.JobsInterface
 
+	// Create and manage knowledge pages — business terms and concepts
+	// organized by domain and linked to tables, dashboards, notebooks, and
+	// other assets so users can discover trusted, governed definitions.
+	Knowledge knowledge.KnowledgeInterface
+
 	// Manage legacy Knowledge Assistants and related resources.
 	KnowledgeAssistants knowledgeassistants.KnowledgeAssistantsInterface
 
@@ -579,6 +615,10 @@ type WorkspaceClient struct {
 	// Token-based Lakeview APIs for embedding dashboards in external
 	// applications.
 	LakeviewEmbedded dashboards.LakeviewEmbeddedInterface
+
+	// Manage Lakewatch: security-analytics data sources, detection rules, and
+	// per-catalog configuration.
+	Lakewatch lakewatch.LakewatchInterface
 
 	// The Libraries API allows you to install and uninstall libraries and get
 	// the status of libraries on a cluster.
@@ -975,7 +1015,7 @@ type WorkspaceClient struct {
 	// monitor your current usage and limits. For more information on resource
 	// quotas see the [Unity Catalog documentation].
 	//
-	// [Unity Catalog documentation]: https://docs.databricks.com/en/data-governance/unity-catalog/index.html#resource-quotas
+	// [Unity Catalog documentation]: https://docs.databricks.com/aws/en/resources/manage-resource-quotas
 	ResourceQuotas catalog.ResourceQuotasInterface
 
 	// Request for Access enables users to request access for Unity Catalog
@@ -1018,6 +1058,9 @@ type WorkspaceClient struct {
 	// Secrets can be managed using standard Unity Catalog permissions and are
 	// scoped to a schema within a catalog.
 	SecretsUc catalog.SecretsUcInterface
+
+	// ServerlessCompute Service API.
+	ServerlessComputeService compute.ServerlessComputeServiceInterface
 
 	// These APIs enable administrators to manage service principal secrets at
 	// the workspace level. To use these APIs, the service principal must be
@@ -1076,6 +1119,9 @@ type WorkspaceClient struct {
 	// original schema, or provide alternate exposed names.
 	Shares sharing.SharesInterface
 
+	// Manage software artifacts and their versions in Unity Catalog.
+	SoftwareArtifacts softwareartifacts.SoftwareArtifactsInterface
+
 	// The Databricks SQL Statement Execution API can be used to execute SQL
 	// statements on a SQL warehouse and fetch the result.
 	//
@@ -1083,6 +1129,13 @@ type WorkspaceClient struct {
 	//
 	// We suggest beginning with the [Databricks SQL Statement Execution API
 	// tutorial].
+	//
+	// **Lakehouse//RT warehouses**
+	//
+	// You can run statements on [Lakehouse//RT] warehouses with this API. For
+	// lower latency and higher concurrency, use version 2 of this API,
+	// Statement Execution (Lakehouse//RT), instead. It works the same way,
+	// except that `warehouse_id` is a path parameter.
 	//
 	// **Overview of statement execution and result fetching**
 	//
@@ -1191,7 +1244,22 @@ type WorkspaceClient struct {
 	//
 	// [Apache Arrow Columnar]: https://arrow.apache.org/overview/
 	// [Databricks SQL Statement Execution API tutorial]: https://docs.databricks.com/sql/api/sql-execution-tutorial.html
+	// [Lakehouse//RT]: https://docs.databricks.com/compute/sql-warehouse/real-time.html
 	StatementExecution sql.StatementExecutionInterface
+
+	// The Statement Execution API v2 can be used to execute SQL statements on a
+	// SQL warehouse and fetch the result. It works the same as the Statement
+	// Execution API (v1), except that `warehouse_id` is a path parameter on
+	// every call, including polling, fetching result chunks, and canceling.
+	// Routing on the warehouse ID gives lower latency and higher concurrency.
+	//
+	// Version 2 currently supports [Lakehouse//RT] warehouses only. For other
+	// warehouse types, use the Statement Execution API (v1). You can also run
+	// statements on Lakehouse//RT warehouses with version 1, but version 2 is
+	// optimized for them.
+	//
+	// [Lakehouse//RT]: https://docs.databricks.com/compute/sql-warehouse/real-time.html
+	StatementExecutionV2 statementexecutionv2.StatementExecutionV2Interface
 
 	// A storage credential represents an authentication and authorization
 	// mechanism for accessing data stored on your cloud tenant. Each storage
@@ -1346,9 +1414,9 @@ type WorkspaceClient struct {
 	// **Endpoint**: Represents the compute resources to host AI Search indexes.
 	VectorSearchEndpoints vectorsearch.VectorSearchEndpointsInterface
 
-	// **Index**: An efficient representation of your embedding vectors that
-	// supports real-time and efficient approximate nearest neighbor (ANN)
-	// search queries.
+	// **Index**: An efficient representation of your data that supports
+	// real-time vector (approximate nearest neighbor, ANN), full-text keyword,
+	// and hybrid search queries.
 	//
 	// There are 2 types of AI Search indexes: - **Delta Sync Index**: An index
 	// that automatically syncs with a source Delta Table, automatically and
@@ -1413,12 +1481,20 @@ type WorkspaceClient struct {
 	// Manage tag assignments on workspace-scoped objects.
 	WorkspaceEntityTagAssignments tags.WorkspaceEntityTagAssignmentsInterface
 
+	// Lists the objects in a workspace directory, one page at a time.
+	WorkspaceFilesV2 workspacefilesv2.WorkspaceFilesV2Interface
+
 	// These APIs are used to manage identities and the workspace access of
 	// these identities in Databricks.
 	WorkspaceIamV2 iamv2.WorkspaceIamV2Interface
 
 	// APIs to manage workspace level settings
 	WorkspaceSettingsV2 settingsv2.WorkspaceSettingsV2Interface
+
+	// Manage Genie ZeroOps Agents. ZeroOps Agents run in the background to
+	// discover issues, investigate root causes, and propose fixes to keep data
+	// and AI assets healthy.
+	ZeroOps zeroops.ZeroOpsInterface
 
 	// Groups simplify identity management, making it easier to assign access to
 	// Databricks workspace, data, and other securable objects.
@@ -1501,6 +1577,7 @@ func NewWorkspaceClient(c ...*Config) (*WorkspaceClient, error) {
 		Apps:                                apps.NewApps(databricksClient),
 		AppsSettings:                        apps.NewAppsSettings(databricksClient),
 		ArtifactAllowlists:                  catalog.NewArtifactAllowlists(databricksClient),
+		AssumeGroup:                         iam.NewAssumeGroup(databricksClient),
 		BundleDeployments:                   bundledeployments.NewBundleDeployments(databricksClient),
 		Catalogs:                            catalog.NewCatalogs(databricksClient),
 		CleanRoomAssetRevisions:             cleanrooms.NewCleanRoomAssetRevisions(databricksClient),
@@ -1511,6 +1588,7 @@ func NewWorkspaceClient(c ...*Config) (*WorkspaceClient, error) {
 		ClusterPolicies:                     compute.NewClusterPolicies(databricksClient),
 		Clusters:                            compute.NewClusters(databricksClient),
 		CommandExecution:                    compute.NewCommandExecution(databricksClient),
+		ComputeMigrations:                   computemigrations.NewComputeMigrations(databricksClient),
 		Connections:                         catalog.NewConnections(databricksClient),
 		ConsumerFulfillments:                marketplace.NewConsumerFulfillments(databricksClient),
 		ConsumerInstallations:               marketplace.NewConsumerInstallations(databricksClient),
@@ -1541,6 +1619,8 @@ func NewWorkspaceClient(c ...*Config) (*WorkspaceClient, error) {
 		Forecasting:                         ml.NewForecasting(databricksClient),
 		Functions:                           catalog.NewFunctions(databricksClient),
 		Genie:                               dashboards.NewGenie(databricksClient),
+		GenieAgents:                         genieagents.NewGenieAgents(databricksClient),
+		GenieMigrate:                        geniemigrate.NewGenieMigrate(databricksClient),
 		GitCredentials:                      workspace.NewGitCredentials(databricksClient),
 		GlobalInitScripts:                   compute.NewGlobalInitScripts(databricksClient),
 		Grants:                              catalog.NewGrants(databricksClient),
@@ -1549,9 +1629,11 @@ func NewWorkspaceClient(c ...*Config) (*WorkspaceClient, error) {
 		InstanceProfiles:                    compute.NewInstanceProfiles(databricksClient),
 		IpAccessLists:                       settings.NewIpAccessLists(databricksClient),
 		Jobs:                                jobs.NewJobs(databricksClient),
+		Knowledge:                           knowledge.NewKnowledge(databricksClient),
 		KnowledgeAssistants:                 knowledgeassistants.NewKnowledgeAssistants(databricksClient),
 		Lakeview:                            dashboards.NewLakeview(databricksClient),
 		LakeviewEmbedded:                    dashboards.NewLakeviewEmbedded(databricksClient),
+		Lakewatch:                           lakewatch.NewLakewatch(databricksClient),
 		Libraries:                           compute.NewLibraries(databricksClient),
 		MaterializedFeatures:                ml.NewMaterializedFeatures(databricksClient),
 		Metastores:                          catalog.NewMetastores(databricksClient),
@@ -1594,13 +1676,16 @@ func NewWorkspaceClient(c ...*Config) (*WorkspaceClient, error) {
 		Schemas:                             catalog.NewSchemas(databricksClient),
 		Secrets:                             workspace.NewSecrets(databricksClient),
 		SecretsUc:                           catalog.NewSecretsUc(databricksClient),
+		ServerlessComputeService:            compute.NewServerlessComputeService(databricksClient),
 		ServicePrincipalSecretsProxy:        oauth2.NewServicePrincipalSecretsProxy(databricksClient),
 		ServicePrincipalsV2:                 iam.NewServicePrincipalsV2(databricksClient),
 		ServingEndpoints:                    servingEndpoints,
 		ServingEndpointsDataPlane:           serving.NewServingEndpointsDataPlane(databricksClient, servingEndpoints),
 		Settings:                            settings.NewSettings(databricksClient),
 		Shares:                              sharing.NewShares(databricksClient),
+		SoftwareArtifacts:                   softwareartifacts.NewSoftwareArtifacts(databricksClient),
 		StatementExecution:                  sql.NewStatementExecution(databricksClient),
+		StatementExecutionV2:                statementexecutionv2.NewStatementExecutionV2(databricksClient),
 		StorageCredentials:                  catalog.NewStorageCredentials(databricksClient),
 		SupervisorAgents:                    supervisoragents.NewSupervisorAgents(databricksClient),
 		SystemSchemas:                       catalog.NewSystemSchemas(databricksClient),
@@ -1621,8 +1706,10 @@ func NewWorkspaceClient(c ...*Config) (*WorkspaceClient, error) {
 		WorkspaceBindings:                   catalog.NewWorkspaceBindings(databricksClient),
 		WorkspaceConf:                       settings.NewWorkspaceConf(databricksClient),
 		WorkspaceEntityTagAssignments:       tags.NewWorkspaceEntityTagAssignments(databricksClient),
+		WorkspaceFilesV2:                    workspacefilesv2.NewWorkspaceFilesV2(databricksClient),
 		WorkspaceIamV2:                      iamv2.NewWorkspaceIamV2(databricksClient),
 		WorkspaceSettingsV2:                 settingsv2.NewWorkspaceSettingsV2(databricksClient),
+		ZeroOps:                             zeroops.NewZeroOps(databricksClient),
 		Groups:                              iam.NewGroups(databricksClient),
 		ServicePrincipals:                   iam.NewServicePrincipals(databricksClient),
 		Users:                               iam.NewUsers(databricksClient),

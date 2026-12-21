@@ -16,6 +16,7 @@ import (
 	"github.com/databricks/databricks-sdk-go/experimental/mocks/service/catalog"
 	"github.com/databricks/databricks-sdk-go/experimental/mocks/service/cleanrooms"
 	"github.com/databricks/databricks-sdk-go/experimental/mocks/service/compute"
+	"github.com/databricks/databricks-sdk-go/experimental/mocks/service/computemigrations"
 	"github.com/databricks/databricks-sdk-go/experimental/mocks/service/dashboards"
 	"github.com/databricks/databricks-sdk-go/experimental/mocks/service/database"
 	"github.com/databricks/databricks-sdk-go/experimental/mocks/service/dataclassification"
@@ -23,10 +24,14 @@ import (
 	"github.com/databricks/databricks-sdk-go/experimental/mocks/service/domains"
 	"github.com/databricks/databricks-sdk-go/experimental/mocks/service/environments"
 	"github.com/databricks/databricks-sdk-go/experimental/mocks/service/files"
+	"github.com/databricks/databricks-sdk-go/experimental/mocks/service/genieagents"
+	"github.com/databricks/databricks-sdk-go/experimental/mocks/service/geniemigrate"
 	"github.com/databricks/databricks-sdk-go/experimental/mocks/service/iam"
 	"github.com/databricks/databricks-sdk-go/experimental/mocks/service/iamv2"
 	"github.com/databricks/databricks-sdk-go/experimental/mocks/service/jobs"
+	"github.com/databricks/databricks-sdk-go/experimental/mocks/service/knowledge"
 	"github.com/databricks/databricks-sdk-go/experimental/mocks/service/knowledgeassistants"
+	"github.com/databricks/databricks-sdk-go/experimental/mocks/service/lakewatch"
 	"github.com/databricks/databricks-sdk-go/experimental/mocks/service/marketplace"
 	"github.com/databricks/databricks-sdk-go/experimental/mocks/service/ml"
 	"github.com/databricks/databricks-sdk-go/experimental/mocks/service/oauth2"
@@ -38,11 +43,15 @@ import (
 	"github.com/databricks/databricks-sdk-go/experimental/mocks/service/settings"
 	"github.com/databricks/databricks-sdk-go/experimental/mocks/service/settingsv2"
 	"github.com/databricks/databricks-sdk-go/experimental/mocks/service/sharing"
+	"github.com/databricks/databricks-sdk-go/experimental/mocks/service/softwareartifacts"
 	"github.com/databricks/databricks-sdk-go/experimental/mocks/service/sql"
+	"github.com/databricks/databricks-sdk-go/experimental/mocks/service/statementexecutionv2"
 	"github.com/databricks/databricks-sdk-go/experimental/mocks/service/supervisoragents"
 	"github.com/databricks/databricks-sdk-go/experimental/mocks/service/tags"
 	"github.com/databricks/databricks-sdk-go/experimental/mocks/service/vectorsearch"
 	"github.com/databricks/databricks-sdk-go/experimental/mocks/service/workspace"
+	"github.com/databricks/databricks-sdk-go/experimental/mocks/service/workspacefilesv2"
+	"github.com/databricks/databricks-sdk-go/experimental/mocks/service/zeroops"
 	"github.com/stretchr/testify/mock"
 )
 
@@ -73,6 +82,7 @@ func NewMockWorkspaceClient(t interface {
 			Apps:                                apps.NewMockAppsInterface(t),
 			AppsSettings:                        apps.NewMockAppsSettingsInterface(t),
 			ArtifactAllowlists:                  catalog.NewMockArtifactAllowlistsInterface(t),
+			AssumeGroup:                         iam.NewMockAssumeGroupInterface(t),
 			BundleDeployments:                   bundledeployments.NewMockBundleDeploymentsInterface(t),
 			Catalogs:                            catalog.NewMockCatalogsInterface(t),
 			CleanRoomAssetRevisions:             cleanrooms.NewMockCleanRoomAssetRevisionsInterface(t),
@@ -83,6 +93,7 @@ func NewMockWorkspaceClient(t interface {
 			ClusterPolicies:                     compute.NewMockClusterPoliciesInterface(t),
 			Clusters:                            compute.NewMockClustersInterface(t),
 			CommandExecution:                    compute.NewMockCommandExecutionInterface(t),
+			ComputeMigrations:                   computemigrations.NewMockComputeMigrationsInterface(t),
 			Connections:                         catalog.NewMockConnectionsInterface(t),
 			ConsumerFulfillments:                marketplace.NewMockConsumerFulfillmentsInterface(t),
 			ConsumerInstallations:               marketplace.NewMockConsumerInstallationsInterface(t),
@@ -113,6 +124,8 @@ func NewMockWorkspaceClient(t interface {
 			Forecasting:                         ml.NewMockForecastingInterface(t),
 			Functions:                           catalog.NewMockFunctionsInterface(t),
 			Genie:                               dashboards.NewMockGenieInterface(t),
+			GenieAgents:                         genieagents.NewMockGenieAgentsInterface(t),
+			GenieMigrate:                        geniemigrate.NewMockGenieMigrateInterface(t),
 			GitCredentials:                      workspace.NewMockGitCredentialsInterface(t),
 			GlobalInitScripts:                   compute.NewMockGlobalInitScriptsInterface(t),
 			Grants:                              catalog.NewMockGrantsInterface(t),
@@ -121,9 +134,11 @@ func NewMockWorkspaceClient(t interface {
 			InstanceProfiles:                    compute.NewMockInstanceProfilesInterface(t),
 			IpAccessLists:                       settings.NewMockIpAccessListsInterface(t),
 			Jobs:                                jobs.NewMockJobsInterface(t),
+			Knowledge:                           knowledge.NewMockKnowledgeInterface(t),
 			KnowledgeAssistants:                 knowledgeassistants.NewMockKnowledgeAssistantsInterface(t),
 			Lakeview:                            dashboards.NewMockLakeviewInterface(t),
 			LakeviewEmbedded:                    dashboards.NewMockLakeviewEmbeddedInterface(t),
+			Lakewatch:                           lakewatch.NewMockLakewatchInterface(t),
 			Libraries:                           compute.NewMockLibrariesInterface(t),
 			MaterializedFeatures:                ml.NewMockMaterializedFeaturesInterface(t),
 			Metastores:                          catalog.NewMockMetastoresInterface(t),
@@ -166,13 +181,16 @@ func NewMockWorkspaceClient(t interface {
 			Schemas:                             catalog.NewMockSchemasInterface(t),
 			Secrets:                             workspace.NewMockSecretsInterface(t),
 			SecretsUc:                           catalog.NewMockSecretsUcInterface(t),
+			ServerlessComputeService:            compute.NewMockServerlessComputeServiceInterface(t),
 			ServicePrincipalSecretsProxy:        oauth2.NewMockServicePrincipalSecretsProxyInterface(t),
 			ServicePrincipalsV2:                 iam.NewMockServicePrincipalsV2Interface(t),
 			ServingEndpoints:                    serving.NewMockServingEndpointsInterface(t),
 			ServingEndpointsDataPlane:           serving.NewMockServingEndpointsDataPlaneInterface(t),
 			Settings:                            settings.NewMockSettingsInterface(t),
 			Shares:                              sharing.NewMockSharesInterface(t),
+			SoftwareArtifacts:                   softwareartifacts.NewMockSoftwareArtifactsInterface(t),
 			StatementExecution:                  sql.NewMockStatementExecutionInterface(t),
+			StatementExecutionV2:                statementexecutionv2.NewMockStatementExecutionV2Interface(t),
 			StorageCredentials:                  catalog.NewMockStorageCredentialsInterface(t),
 			SupervisorAgents:                    supervisoragents.NewMockSupervisorAgentsInterface(t),
 			SystemSchemas:                       catalog.NewMockSystemSchemasInterface(t),
@@ -193,8 +211,10 @@ func NewMockWorkspaceClient(t interface {
 			WorkspaceBindings:                   catalog.NewMockWorkspaceBindingsInterface(t),
 			WorkspaceConf:                       settings.NewMockWorkspaceConfInterface(t),
 			WorkspaceEntityTagAssignments:       tags.NewMockWorkspaceEntityTagAssignmentsInterface(t),
+			WorkspaceFilesV2:                    workspacefilesv2.NewMockWorkspaceFilesV2Interface(t),
 			WorkspaceIamV2:                      iamv2.NewMockWorkspaceIamV2Interface(t),
 			WorkspaceSettingsV2:                 settingsv2.NewMockWorkspaceSettingsV2Interface(t),
+			ZeroOps:                             zeroops.NewMockZeroOpsInterface(t),
 			Groups:                              iam.NewMockGroupsInterface(t),
 			ServicePrincipals:                   iam.NewMockServicePrincipalsInterface(t),
 			Users:                               iam.NewMockUsersInterface(t),
@@ -486,6 +506,14 @@ func (m *MockWorkspaceClient) GetMockArtifactAllowlistsAPI() *catalog.MockArtifa
 	return api
 }
 
+func (m *MockWorkspaceClient) GetMockAssumeGroupAPI() *iam.MockAssumeGroupInterface {
+	api, ok := m.WorkspaceClient.AssumeGroup.(*iam.MockAssumeGroupInterface)
+	if !ok {
+		panic(fmt.Sprintf("expected AssumeGroup to be *iam.MockAssumeGroupInterface, actual was %T", m.WorkspaceClient.AssumeGroup))
+	}
+	return api
+}
+
 func (m *MockWorkspaceClient) GetMockBundleDeploymentsAPI() *bundledeployments.MockBundleDeploymentsInterface {
 	api, ok := m.WorkspaceClient.BundleDeployments.(*bundledeployments.MockBundleDeploymentsInterface)
 	if !ok {
@@ -562,6 +590,14 @@ func (m *MockWorkspaceClient) GetMockCommandExecutionAPI() *compute.MockCommandE
 	api, ok := m.WorkspaceClient.CommandExecution.(*compute.MockCommandExecutionInterface)
 	if !ok {
 		panic(fmt.Sprintf("expected CommandExecution to be *compute.MockCommandExecutionInterface, actual was %T", m.WorkspaceClient.CommandExecution))
+	}
+	return api
+}
+
+func (m *MockWorkspaceClient) GetMockComputeMigrationsAPI() *computemigrations.MockComputeMigrationsInterface {
+	api, ok := m.WorkspaceClient.ComputeMigrations.(*computemigrations.MockComputeMigrationsInterface)
+	if !ok {
+		panic(fmt.Sprintf("expected ComputeMigrations to be *computemigrations.MockComputeMigrationsInterface, actual was %T", m.WorkspaceClient.ComputeMigrations))
 	}
 	return api
 }
@@ -806,6 +842,22 @@ func (m *MockWorkspaceClient) GetMockGenieAPI() *dashboards.MockGenieInterface {
 	return api
 }
 
+func (m *MockWorkspaceClient) GetMockGenieAgentsAPI() *genieagents.MockGenieAgentsInterface {
+	api, ok := m.WorkspaceClient.GenieAgents.(*genieagents.MockGenieAgentsInterface)
+	if !ok {
+		panic(fmt.Sprintf("expected GenieAgents to be *genieagents.MockGenieAgentsInterface, actual was %T", m.WorkspaceClient.GenieAgents))
+	}
+	return api
+}
+
+func (m *MockWorkspaceClient) GetMockGenieMigrateAPI() *geniemigrate.MockGenieMigrateInterface {
+	api, ok := m.WorkspaceClient.GenieMigrate.(*geniemigrate.MockGenieMigrateInterface)
+	if !ok {
+		panic(fmt.Sprintf("expected GenieMigrate to be *geniemigrate.MockGenieMigrateInterface, actual was %T", m.WorkspaceClient.GenieMigrate))
+	}
+	return api
+}
+
 func (m *MockWorkspaceClient) GetMockGitCredentialsAPI() *workspace.MockGitCredentialsInterface {
 	api, ok := m.WorkspaceClient.GitCredentials.(*workspace.MockGitCredentialsInterface)
 	if !ok {
@@ -870,6 +922,14 @@ func (m *MockWorkspaceClient) GetMockJobsAPI() *jobs.MockJobsInterface {
 	return api
 }
 
+func (m *MockWorkspaceClient) GetMockKnowledgeAPI() *knowledge.MockKnowledgeInterface {
+	api, ok := m.WorkspaceClient.Knowledge.(*knowledge.MockKnowledgeInterface)
+	if !ok {
+		panic(fmt.Sprintf("expected Knowledge to be *knowledge.MockKnowledgeInterface, actual was %T", m.WorkspaceClient.Knowledge))
+	}
+	return api
+}
+
 func (m *MockWorkspaceClient) GetMockKnowledgeAssistantsAPI() *knowledgeassistants.MockKnowledgeAssistantsInterface {
 	api, ok := m.WorkspaceClient.KnowledgeAssistants.(*knowledgeassistants.MockKnowledgeAssistantsInterface)
 	if !ok {
@@ -890,6 +950,14 @@ func (m *MockWorkspaceClient) GetMockLakeviewEmbeddedAPI() *dashboards.MockLakev
 	api, ok := m.WorkspaceClient.LakeviewEmbedded.(*dashboards.MockLakeviewEmbeddedInterface)
 	if !ok {
 		panic(fmt.Sprintf("expected LakeviewEmbedded to be *dashboards.MockLakeviewEmbeddedInterface, actual was %T", m.WorkspaceClient.LakeviewEmbedded))
+	}
+	return api
+}
+
+func (m *MockWorkspaceClient) GetMockLakewatchAPI() *lakewatch.MockLakewatchInterface {
+	api, ok := m.WorkspaceClient.Lakewatch.(*lakewatch.MockLakewatchInterface)
+	if !ok {
+		panic(fmt.Sprintf("expected Lakewatch to be *lakewatch.MockLakewatchInterface, actual was %T", m.WorkspaceClient.Lakewatch))
 	}
 	return api
 }
@@ -1230,6 +1298,14 @@ func (m *MockWorkspaceClient) GetMockSecretsUcAPI() *catalog.MockSecretsUcInterf
 	return api
 }
 
+func (m *MockWorkspaceClient) GetMockServerlessComputeServiceAPI() *compute.MockServerlessComputeServiceInterface {
+	api, ok := m.WorkspaceClient.ServerlessComputeService.(*compute.MockServerlessComputeServiceInterface)
+	if !ok {
+		panic(fmt.Sprintf("expected ServerlessComputeService to be *compute.MockServerlessComputeServiceInterface, actual was %T", m.WorkspaceClient.ServerlessComputeService))
+	}
+	return api
+}
+
 func (m *MockWorkspaceClient) GetMockServicePrincipalSecretsProxyAPI() *oauth2.MockServicePrincipalSecretsProxyInterface {
 	api, ok := m.WorkspaceClient.ServicePrincipalSecretsProxy.(*oauth2.MockServicePrincipalSecretsProxyInterface)
 	if !ok {
@@ -1278,10 +1354,26 @@ func (m *MockWorkspaceClient) GetMockSharesAPI() *sharing.MockSharesInterface {
 	return api
 }
 
+func (m *MockWorkspaceClient) GetMockSoftwareArtifactsAPI() *softwareartifacts.MockSoftwareArtifactsInterface {
+	api, ok := m.WorkspaceClient.SoftwareArtifacts.(*softwareartifacts.MockSoftwareArtifactsInterface)
+	if !ok {
+		panic(fmt.Sprintf("expected SoftwareArtifacts to be *softwareartifacts.MockSoftwareArtifactsInterface, actual was %T", m.WorkspaceClient.SoftwareArtifacts))
+	}
+	return api
+}
+
 func (m *MockWorkspaceClient) GetMockStatementExecutionAPI() *sql.MockStatementExecutionInterface {
 	api, ok := m.WorkspaceClient.StatementExecution.(*sql.MockStatementExecutionInterface)
 	if !ok {
 		panic(fmt.Sprintf("expected StatementExecution to be *sql.MockStatementExecutionInterface, actual was %T", m.WorkspaceClient.StatementExecution))
+	}
+	return api
+}
+
+func (m *MockWorkspaceClient) GetMockStatementExecutionV2API() *statementexecutionv2.MockStatementExecutionV2Interface {
+	api, ok := m.WorkspaceClient.StatementExecutionV2.(*statementexecutionv2.MockStatementExecutionV2Interface)
+	if !ok {
+		panic(fmt.Sprintf("expected StatementExecutionV2 to be *statementexecutionv2.MockStatementExecutionV2Interface, actual was %T", m.WorkspaceClient.StatementExecutionV2))
 	}
 	return api
 }
@@ -1446,6 +1538,14 @@ func (m *MockWorkspaceClient) GetMockWorkspaceEntityTagAssignmentsAPI() *tags.Mo
 	return api
 }
 
+func (m *MockWorkspaceClient) GetMockWorkspaceFilesV2API() *workspacefilesv2.MockWorkspaceFilesV2Interface {
+	api, ok := m.WorkspaceClient.WorkspaceFilesV2.(*workspacefilesv2.MockWorkspaceFilesV2Interface)
+	if !ok {
+		panic(fmt.Sprintf("expected WorkspaceFilesV2 to be *workspacefilesv2.MockWorkspaceFilesV2Interface, actual was %T", m.WorkspaceClient.WorkspaceFilesV2))
+	}
+	return api
+}
+
 func (m *MockWorkspaceClient) GetMockWorkspaceIamV2API() *iamv2.MockWorkspaceIamV2Interface {
 	api, ok := m.WorkspaceClient.WorkspaceIamV2.(*iamv2.MockWorkspaceIamV2Interface)
 	if !ok {
@@ -1458,6 +1558,14 @@ func (m *MockWorkspaceClient) GetMockWorkspaceSettingsV2API() *settingsv2.MockWo
 	api, ok := m.WorkspaceClient.WorkspaceSettingsV2.(*settingsv2.MockWorkspaceSettingsV2Interface)
 	if !ok {
 		panic(fmt.Sprintf("expected WorkspaceSettingsV2 to be *settingsv2.MockWorkspaceSettingsV2Interface, actual was %T", m.WorkspaceClient.WorkspaceSettingsV2))
+	}
+	return api
+}
+
+func (m *MockWorkspaceClient) GetMockZeroOpsAPI() *zeroops.MockZeroOpsInterface {
+	api, ok := m.WorkspaceClient.ZeroOps.(*zeroops.MockZeroOpsInterface)
+	if !ok {
+		panic(fmt.Sprintf("expected ZeroOps to be *zeroops.MockZeroOpsInterface, actual was %T", m.WorkspaceClient.ZeroOps))
 	}
 	return api
 }

@@ -150,8 +150,8 @@ type ClustersService interface {
 	Events(ctx context.Context, request GetEvents) (*GetEventsResponse, error)
 
 	// Retrieves the information for a cluster given its identifier. Clusters
-	// can be described while they are running, or up to 60 days after they are
-	// terminated.
+	// can be described while they are running, or up to 30 days after they are
+	// terminated. Pinned clusters can be described indefinitely.
 	Get(ctx context.Context, request GetClusterRequest) (*ClusterDetails, error)
 
 	// Gets the permission levels that a user can have on an object.
@@ -246,30 +246,52 @@ type CommandExecutionService interface {
 	// Cancels a currently running command within an execution context.
 	//
 	// The command ID is obtained from a prior successful call to __execute__.
+	// Cancellation is asynchronous: this method returns once the request is
+	// accepted, and the command moves through the `Cancelling` status before
+	// reaching a terminal one. Poll __commandStatus__ to observe the outcome; a
+	// cancelled command ends in the `Finished` status with an `error` result
+	// that describes the cancellation.
 	Cancel(ctx context.Context, request CancelCommand) error
 
 	// Gets the status of and, if available, the results from a currently
 	// executing command.
 	//
 	// The command ID is obtained from a prior successful call to __execute__.
+	// Poll this method until the status is one of the terminal values
+	// `Finished`, `Error` or `Cancelled`; the `results` field is populated only
+	// once the command has reached a terminal status.
 	CommandStatus(ctx context.Context, request CommandStatusRequest) (*CommandStatusResponse, error)
 
 	// Gets the status for an execution context.
+	//
+	// After __Create__, poll this method until the status is `Running` or
+	// `Error`. Requests for a context that has been deleted fail with an error
+	// instead of returning a status.
 	ContextStatus(ctx context.Context, request ContextStatusRequest) (*ContextStatusResponse, error)
 
 	// Creates an execution context for running cluster commands.
 	//
 	// If successful, this method returns the ID of the new execution context.
+	// The context may still be initializing when this method returns, so poll
+	// __contextStatus__ until the status is `Running` before running commands
+	// in it. This method and the other methods of this API require the CAN
+	// ATTACH TO permission on the cluster.
 	Create(ctx context.Context, request CreateContext) (*Created, error)
 
 	// Deletes an execution context.
+	//
+	// Delete contexts you no longer need, because a cluster can host only a
+	// limited number of execution contexts at a time. Deleting a context that
+	// no longer exists succeeds, so the call is safe to retry.
 	Destroy(ctx context.Context, request DestroyContext) error
 
 	// Runs a cluster command in the given execution context, using the provided
 	// language.
 	//
 	// If successful, it returns an ID for tracking the status of the command's
-	// execution.
+	// execution. This method returns as soon as the command is accepted, so
+	// poll __commandStatus__ with the returned ID to wait for the command to
+	// finish and to read its results.
 	Execute(ctx context.Context, request Command) (*Created, error)
 }
 
@@ -287,7 +309,8 @@ type CommandExecutionService interface {
 // Deprecated: Do not use this interface, it will be removed in a future version of the SDK.
 type GlobalInitScriptsService interface {
 
-	// Creates a new global init script in this workspace.
+	// Creates a new global init script in this workspace. The number of global
+	// init scripts per workspace is limited.
 	Create(ctx context.Context, request GlobalInitScriptCreateRequest) (*CreateResponse, error)
 
 	// Deletes a global init script.
@@ -336,7 +359,12 @@ type InstancePoolsService interface {
 	// terminated asynchronously.
 	Delete(ctx context.Context, request DeleteInstancePool) error
 
-	// Modifies the configuration of an existing instance pool.
+	// Modifies the configuration of an existing instance pool. Settings that
+	// are fixed at creation, such as the node type, cannot be changed and the
+	// request fails if it attempts to change one. Omitted `min_idle_instances`,
+	// `max_capacity` and `idle_instance_autotermination_minutes` are reset to
+	// their defaults; omitted `custom_tags` keep their current value. On Azure,
+	// an omitted `azure_attributes.capacity_reservation_group` is removed.
 	Edit(ctx context.Context, request EditInstancePool) error
 
 	// Retrieve the information for an instance pool based on its identifier.
@@ -429,8 +457,11 @@ type InstanceProfilesService interface {
 // Deprecated: Do not use this interface, it will be removed in a future version of the SDK.
 type LibrariesService interface {
 
-	// Get the status of all libraries on all clusters. A status is returned for
-	// all libraries installed on this cluster via the API or the libraries UI.
+	// Get the status of all libraries on all clusters in the workspace. A
+	// status is returned for all libraries installed on each cluster via the
+	// API or the libraries UI. If the workspace has more library statuses than
+	// the response limit allows, the request fails; call the per-cluster status
+	// method for each cluster instead.
 	AllClusterStatuses(ctx context.Context) (*ListAllClusterLibraryStatusesResponse, error)
 
 	// Get the status of libraries on a cluster. A status is returned for all
@@ -438,8 +469,8 @@ type LibrariesService interface {
 	// order of returned libraries is as follows: 1. Libraries set to be
 	// installed on this cluster, in the order that the libraries were added to
 	// the cluster, are returned first. 2. Libraries that were previously
-	// requested to be installed on this cluster or, but are now marked for
-	// removal, in no particular order, are returned last.
+	// requested to be installed on this cluster but are now marked for removal,
+	// in no particular order, are returned last.
 	ClusterStatus(ctx context.Context, request ClusterStatus) (*ClusterLibraryStatuses, error)
 
 	// Add libraries to install on a cluster. The installation is asynchronous;
@@ -518,4 +549,34 @@ type PolicyFamiliesService interface {
 	// Returns the list of policy definition types available to use at their
 	// latest version. This API is paginated.
 	List(ctx context.Context, request ListPolicyFamiliesRequest) (*ListPolicyFamiliesResponse, error)
+}
+
+// ServerlessCompute Service API.
+//
+// Deprecated: Do not use this interface, it will be removed in a future version of the SDK.
+type ServerlessComputeServiceService interface {
+
+	// Creates a custom compute policy in the workspace.
+	CreateComputePolicy(ctx context.Context, request CreateComputePolicyRequest) (*ComputePolicy, error)
+
+	// Deletes a custom compute policy in the workspace. Default
+	// (system-provisioned) policies cannot be deleted.
+	DeleteComputePolicy(ctx context.Context, request DeleteComputePolicyRequest) error
+
+	// Retrieves a compute policy by its ID.
+	GetComputePolicy(ctx context.Context, request GetComputePolicyRequest) (*ComputePolicy, error)
+
+	// Lists Interactive serverless computes that the caller can use or manage.
+	// Results are returned in an unspecified order.
+	List(ctx context.Context, request ListServerlessComputesRequest) (*ListServerlessComputesResponse, error)
+
+	// Lists compute policies in the workspace. Results are returned in an
+	// unspecified order; callers should sort client-side if a specific order is
+	// needed.
+	ListComputePolicies(ctx context.Context, request ListComputePoliciesRequest) (*ListComputePoliciesResponse, error)
+
+	// Updates a custom compute policy in the workspace. The display_name and
+	// allowed_compute_products are mutable; use update_mask to control which
+	// fields change. Default (system-provisioned) policies cannot be updated.
+	UpdateComputePolicy(ctx context.Context, request UpdateComputePolicyRequest) (*ComputePolicy, error)
 }

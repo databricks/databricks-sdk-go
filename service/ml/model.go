@@ -294,8 +294,18 @@ type ApproxCountDistinctFunction struct {
 	// The input column from which the approximate count of distinct values is
 	// computed.
 	Input string `json:"input"`
+	// The error the user accepts, as a fraction of the count, between 0.02 (by
+	// default) and 0.3. This is one standard error of the estimate, the same
+	// meaning as Spark's relativeSD: 0.02 means the result is within ±2% of
+	// the true count about 68% of the time (one standard deviation covers 68%
+	// of the region). Feature Store picks the sketch size that gives this
+	// relative error. If neither relative_error nor relative_sd is set, 0.02 is
+	// default chosen at feature creation.
+	RelativeError float64 `json:"relative_error,omitempty"`
 	// The maximum relative standard deviation allowed (default defined by
-	// Spark).
+	// Spark). Deprecated: use relative_error. When relative_error is set, reads
+	// return the same value here for clients that don't have relative_error,
+	// and a request may only send that value.
 	RelativeSd float64 `json:"relative_sd,omitempty"`
 
 	ForceSendFields []string `json:"-" url:"-"`
@@ -311,12 +321,22 @@ func (s ApproxCountDistinctFunction) MarshalJSON() ([]byte, error) {
 
 // Computes the approximate percentile of values.
 type ApproxPercentileFunction struct {
-	// The accuracy parameter (higher is more accurate but slower).
+	// The accuracy parameter (higher is more accurate but slower). Deprecated:
+	// use relative_error. When relative_error is set, reads return ceil(1 /
+	// relative_error) here for clients that don't have relative_error, and a
+	// request may only send that value.
 	Accuracy int64 `json:"accuracy,omitempty"`
 	// The input column from which the approximate percentile is computed.
 	Input string `json:"input"`
 	// The percentile value to compute (between 0 and 1).
 	Percentile float64 `json:"percentile"`
+	// The error the user accepts, as a fraction of rank, between 0.01 (by
+	// default) and 0.3. The result is within this rank error with 99%
+	// confidence: at 0.01, the value returned for p95 is between the true p94
+	// and p96 at least 99% of the time. Feature Store picks the sketch size
+	// that gives this error. If neither relative_error nor accuracy is set,
+	// 0.01 is default chosen at feature creation.
+	RelativeError float64 `json:"relative_error,omitempty"`
 
 	ForceSendFields []string `json:"-" url:"-"`
 }
@@ -361,14 +381,36 @@ func (s *AvgFunction) UnmarshalJSON(b []byte) error {
 	return marshal.Unmarshal(b, s)
 }
 
+// Backfill state of a range of output dates.
+type BackfillDateRangeStatus struct {
+	// Output dates, not source data. Unlike in a request, an unset start or end
+	// means that side is unbounded.
+	DateRange *BackfillRange `json:"date_range,omitempty"`
+	// For PENDING, RUNNING and CANCELLED ranges, the earliest phase that still
+	// has pending work; for FAILED, the phase it failed in. Unset for
+	// SUCCEEDED.
+	Phase BackfillOperationMetadataPhase `json:"phase,omitempty"`
+	// Backfill state of these dates: PENDING (queued, not started yet), RUNNING
+	// (a chunk covering these dates has started, and their offline write isn't
+	// done yet), SUCCEEDED, FAILED or CANCELLED.
+	State BackfillOperationMetadataState `json:"state,omitempty"`
+}
+
+func (s *BackfillDateRangeStatus) UnmarshalJSON(b []byte) error {
+	return marshal.Unmarshal(b, s)
+}
+
 type BackfillFeaturesRequest struct {
-	// Output ranges to backfill.
+	// Time ranges of source data to backfill. Ranges must not overlap.
 	BackfillRanges []BackfillRange `json:"backfill_ranges"`
 	// The budget policy ID, in UUID format, used to attribute the serverless
 	// compute cost of this backfill. If not specified, a default budget policy
 	// may be applied.
 	BudgetPolicyId string `json:"budget_policy_id,omitempty"`
-	// Full names of the features to backfill.
+	// Full names of the features to backfill. All features must share the same
+	// interval between values and the same offset. The interval is the
+	// slide_duration of a sliding window or the window_duration of a tumbling
+	// window.
 	FeatureFullNames []string `json:"feature_full_names"`
 	// Idempotency token for the request.
 	RequestId string `json:"request_id,omitempty"`
@@ -403,16 +445,90 @@ func (s *BackfillFeaturesResponse) UnmarshalJSON(b []byte) error {
 
 // Progress and configuration for a backfill.
 type BackfillOperationMetadata struct {
-	// Output ranges targeted by the backfill.
+	// The requested time ranges, each aligned outward to the boundaries at
+	// which the features emit values. Ranges that overlap after alignment are
+	// combined into one. The backfill stops at the most recent materialized
+	// values, so a range may extend past the values that it recomputed.
 	BackfillRanges []BackfillRange `json:"backfill_ranges,omitempty"`
+	// Estimated completion time of offline feature computation. Unset before
+	// any progress is made, after offline computation finishes, once the
+	// backfill ends, or when feature_statuses is empty or the total amount of
+	// work is unknown.
+	EstimatedEndTime *time.Time `json:"estimated_end_time,omitempty"`
 	// Full names of the features targeted by the backfill.
 	FeatureFullNames []string `json:"feature_full_names,omitempty"`
+	// One entry per requested feature (feature_full_names). Empty when no
+	// requested feature has offline output (e.g. a column-selection-only
+	// backfill).
+	FeatureStatuses []FeatureBackfillStatus `json:"feature_statuses,omitempty"`
+	// When the backfill last recorded progress. Unset before the first progress
+	// report or when feature_statuses is empty.
+	LastProgressTime *time.Time `json:"last_progress_time,omitempty"`
+	// Rows written to offline tables so far, summed over all offline table
+	// writes. Unset until an offline write succeeds or when feature_statuses is
+	// empty.
+	OfflineRowsWritten int64 `json:"offline_rows_written,omitempty"`
+	// Overall completion percentage across all features, from 0 to 100: 0
+	// before it starts, 100 once SUCCEEDED, and the share finished once FAILED
+	// or CANCELLED. Unset when feature_statuses is empty or the total amount of
+	// work is unknown.
+	PercentComplete float64 `json:"percent_complete,omitempty"`
+	// The phase the backfill is in now. Unset when the backfill isn't running
+	// or when feature_statuses is empty.
+	Phase BackfillOperationMetadataPhase `json:"phase,omitempty"`
 	// Current state of the backfill.
 	State BackfillOperationMetadataState `json:"state,omitempty"`
+
+	ForceSendFields []string `json:"-" url:"-"`
 }
 
 func (s *BackfillOperationMetadata) UnmarshalJSON(b []byte) error {
 	return marshal.Unmarshal(b, s)
+}
+
+func (s BackfillOperationMetadata) MarshalJSON() ([]byte, error) {
+	return marshal.Marshal(s)
+}
+
+// Execution phase of a backfill.
+type BackfillOperationMetadataPhase string
+
+const BackfillOperationMetadataPhasePublishingOnline BackfillOperationMetadataPhase = `PUBLISHING_ONLINE`
+
+const BackfillOperationMetadataPhaseRefreshingUpstream BackfillOperationMetadataPhase = `REFRESHING_UPSTREAM`
+
+const BackfillOperationMetadataPhaseWritingOffline BackfillOperationMetadataPhase = `WRITING_OFFLINE`
+
+// String representation for [fmt.Print]
+func (f *BackfillOperationMetadataPhase) String() string {
+	return string(*f)
+}
+
+// Set raw string value and validate it against allowed values
+func (f *BackfillOperationMetadataPhase) Set(v string) error {
+	switch v {
+	case `PUBLISHING_ONLINE`, `REFRESHING_UPSTREAM`, `WRITING_OFFLINE`:
+		*f = BackfillOperationMetadataPhase(v)
+		return nil
+	default:
+		return fmt.Errorf(`value "%s" is not one of "PUBLISHING_ONLINE", "REFRESHING_UPSTREAM", "WRITING_OFFLINE"`, v)
+	}
+}
+
+// Values returns all possible values for BackfillOperationMetadataPhase.
+//
+// There is no guarantee on the order of the values in the slice.
+func (f *BackfillOperationMetadataPhase) Values() []BackfillOperationMetadataPhase {
+	return []BackfillOperationMetadataPhase{
+		BackfillOperationMetadataPhasePublishingOnline,
+		BackfillOperationMetadataPhaseRefreshingUpstream,
+		BackfillOperationMetadataPhaseWritingOffline,
+	}
+}
+
+// Type always returns BackfillOperationMetadataPhase to satisfy [pflag.Value] interface
+func (f *BackfillOperationMetadataPhase) Type() string {
+	return "BackfillOperationMetadataPhase"
 }
 
 // Lifecycle state of a backfill.
@@ -462,10 +578,15 @@ func (f *BackfillOperationMetadataState) Type() string {
 	return "BackfillOperationMetadataState"
 }
 
-// A time range for a backfill.
+// A time range of source data for a backfill. The range is aligned outward to
+// the boundaries at which the feature emits values: every slide_duration for a
+// sliding window or every window_duration for a tumbling window, shifted by
+// offset. Feature values up to one window_duration after the aligned end may
+// change. The backfill stops at the most recent materialized values and leaves
+// later values to materialization.
 type BackfillRange struct {
-	// End of the backfill range, exclusive. If unset, defaults to the current
-	// time.
+	// End of the backfill range, exclusive. If unset, defaults to the most
+	// recent materialized values.
 	EndTime *time.Time `json:"end_time,omitempty"`
 	// Start of the backfill range, inclusive. If unset, defaults to the
 	// earliest source timestamp of the feature.
@@ -518,6 +639,32 @@ type BatchCreateMaterializedFeaturesResponse struct {
 }
 
 func (s *BatchCreateMaterializedFeaturesResponse) UnmarshalJSON(b []byte) error {
+	return marshal.Unmarshal(b, s)
+}
+
+// A request to cancel one of an experiment's issue detection runs.
+type CancelIssueDetectionRunRequest struct {
+	// The run to cancel, as
+	// `experiments/{experiment}/issue-detection-runs/{job_run_id}`, where
+	// `{experiment}` is the experiment ID and `{job_run_id}` is the run's Jobs
+	// run ID. For example,
+	// `experiments/1234567890/issue-detection-runs/987654321`.
+	Name string `json:"-" url:"-"`
+}
+
+func (s *CancelIssueDetectionRunRequest) UnmarshalJSON(b []byte) error {
+	return marshal.Unmarshal(b, s)
+}
+
+// The issue detection run after the cancellation request. A run that had
+// already ended is returned unchanged.
+type CancelIssueDetectionRunResponse struct {
+	// The run, which reaches CANCELED once its agent's session ends, unless it
+	// had already ended.
+	IssueDetectionRun *IssueDetectionRun `json:"issue_detection_run,omitempty"`
+}
+
+func (s *CancelIssueDetectionRunResponse) UnmarshalJSON(b []byte) error {
 	return marshal.Unmarshal(b, s)
 }
 
@@ -700,16 +847,20 @@ func (s *CreateCommentResponse) UnmarshalJSON(b []byte) error {
 }
 
 type CreateExperiment struct {
-	// Location where all artifacts for the experiment are stored. If not
-	// provided, the remote server will select an appropriate default.
+	// URI of the location where the artifacts of the experiment's runs are
+	// stored, such as a Unity Catalog volume path of the form
+	// `dbfs:/Volumes/<catalog>/<schema>/<volume>/<path>`. The URI must have a
+	// scheme other than `file` and must not point under the MLflow-managed
+	// prefix `dbfs:/databricks/mlflow-tracking`. If omitted, artifacts are
+	// stored in MLflow-managed storage. See
+	// https://docs.databricks.com/aws/en/mlflow/experiments for the supported
+	// locations.
 	ArtifactLocation string `json:"artifact_location,omitempty"`
-	// Experiment name.
+	// Name of the experiment, as an absolute path in the workspace. Experiments
+	// cannot be created under `/Repos`.
 	Name string `json:"name"`
-	// A collection of tags to set on the experiment. Maximum tag size and
-	// number of tags per request depends on the storage backend. All storage
-	// backends are guaranteed to support tag keys up to 250 bytes in size and
-	// tag values up to 5000 bytes in size. All storage backends are also
-	// guaranteed to support up to 20 tags per request.
+	// Tags to set on the new experiment, as key-value pairs. A request can
+	// include at most 100 tags.
 	Tags []ExperimentTag `json:"tags,omitempty"`
 	// The location where the experiment's traces are stored. When set, the
 	// underlying storage is provisioned and the experiment's traces are routed
@@ -749,6 +900,15 @@ type CreateFeatureRequest struct {
 }
 
 func (s *CreateFeatureRequest) UnmarshalJSON(b []byte) error {
+	return marshal.Unmarshal(b, s)
+}
+
+type CreateFeatureSpecRequest struct {
+	// The feature spec to create.
+	FeatureSpec FeatureSpec `json:"feature_spec"`
+}
+
+func (s *CreateFeatureSpecRequest) UnmarshalJSON(b []byte) error {
 	return marshal.Unmarshal(b, s)
 }
 
@@ -859,7 +1019,9 @@ type CreateIssueRequest struct {
 	// retry with the same ID fails with ALREADY_EXISTS rather than making a
 	// duplicate. The server generates one if unset.
 	IssueId string `json:"-" url:"issue_id,omitempty"`
-	// experiments/{experiment}
+	// The experiment to create the Issue in, as `experiments/{experiment}`,
+	// where `{experiment}` is the experiment ID. For example,
+	// `experiments/1234567890`.
 	Parent string `json:"-" url:"-"`
 
 	ForceSendFields []string `json:"-" url:"-"`
@@ -915,6 +1077,33 @@ func (s *CreateLoggedModelResponse) UnmarshalJSON(b []byte) error {
 	return marshal.Unmarshal(b, s)
 }
 
+type CreateMaterializationSetRequest struct {
+	// The materialization set to create. Set `materialization_set_id` to choose
+	// the identifier, or omit it to have one assigned.
+	//
+	// Members with a cron schedule or table trigger must request the same
+	// `paused` value. An omitted `paused` defaults to `false`. A set can be
+	// created paused only if all members are batch materializations.
+	MaterializationSet MaterializationSet `json:"materialization_set"`
+	// Idempotency token for the request. A second request carrying a token that
+	// has already been used returns the operation the first one created,
+	// whatever state it reached, and creates no second set. The token is not
+	// checked against the rest of the request, so reusing one for a different
+	// set returns the original operation rather than an error. Omit it and each
+	// request creates its own set.
+	RequestId string `json:"-" url:"request_id,omitempty"`
+
+	ForceSendFields []string `json:"-" url:"-"`
+}
+
+func (s *CreateMaterializationSetRequest) UnmarshalJSON(b []byte) error {
+	return marshal.Unmarshal(b, s)
+}
+
+func (s CreateMaterializationSetRequest) MarshalJSON() ([]byte, error) {
+	return marshal.Marshal(s)
+}
+
 type CreateMaterializedFeatureRequest struct {
 	// The materialized feature to create.
 	MaterializedFeature MaterializedFeature `json:"materialized_feature"`
@@ -952,19 +1141,23 @@ func (s *CreateModelResponse) UnmarshalJSON(b []byte) error {
 }
 
 type CreateModelVersionRequest struct {
-	// Optional description for model version.
+	// Description of the model version.
 	Description string `json:"description,omitempty"`
-	// Register model under this name
+	// Name of the existing registered model to create the version under.
 	Name string `json:"name"`
-	// MLflow run ID for correlation, if `source` was generated by an experiment
-	// run in MLflow tracking server
+	// ID of the MLflow run that produced the model artifacts, if `source` comes
+	// from a run in the MLflow tracking server. The ID is at most 32 characters
+	// long.
 	RunId string `json:"run_id,omitempty"`
 	// MLflow run link - this is the exact link of the run that generated this
 	// model version, potentially hosted at another instance of MLflow.
 	RunLink string `json:"run_link,omitempty"`
-	// URI indicating the location of the model artifacts.
+	// URI of the model artifacts to register, such as the artifact path of an
+	// MLflow run or a `models:/<model_name>/<version>` URI of an existing
+	// `READY` model version. The registry copies the artifacts asynchronously,
+	// so the new version starts in `PENDING_REGISTRATION` status.
 	Source string `json:"source"`
-	// Additional metadata for model version.
+	// Tags to set on the new model version.
 	Tags []ModelVersionTag `json:"tags,omitempty"`
 
 	ForceSendFields []string `json:"-" url:"-"`
@@ -979,7 +1172,8 @@ func (s CreateModelVersionRequest) MarshalJSON() ([]byte, error) {
 }
 
 type CreateModelVersionResponse struct {
-	// Return new version number generated for this model in registry.
+	// The new model version, including the version number that the registry
+	// assigned.
 	ModelVersion *ModelVersion `json:"model_version,omitempty"`
 }
 
@@ -1153,7 +1347,7 @@ func (s *CreateWebhookResponse) UnmarshalJSON(b []byte) error {
 	return marshal.Unmarshal(b, s)
 }
 
-// A cron-based schedule trigger for the materialization pipeline.
+// A cron-based schedule trigger for batch materialization.
 type CronSchedule struct {
 	// The cron expression defining the schedule (e.g., "0 0 * * *" for daily at
 	// midnight). The schedule is interpreted in timezone_id (defaults to UTC).
@@ -1163,6 +1357,14 @@ type CronSchedule struct {
 	CronExpression string `json:"cron_expression,omitempty"`
 	// How the schedule is determined. Defaults to MANUAL when unset.
 	Mode CronScheduleMode `json:"mode,omitempty"`
+	// Whether automatic materialization is paused. Defaults to `false`.
+	// Supported only for materializations in a materialization set. Use the
+	// `UpdateMaterializationSet` API to pause or resume the set.
+	//
+	// Pausing does not cancel running or queued runs. Runs can still be
+	// triggered through the `TriggerMaterializationSet` API. Resuming does not
+	// submit a run. Creating a paused materialization skips its initial run.
+	Paused bool `json:"paused,omitempty"`
 	// A Java timezone ID. The schedule is resolved with respect to this
 	// timezone. Defaults to UTC when omitted. Can only be configured for MANUAL
 	// schedules; DERIVED schedules are always aligned to UTC.
@@ -1238,6 +1440,8 @@ type DataSource struct {
 	DeltaTableSource *DeltaTableSource `json:"delta_table_source,omitempty"`
 	// A data source composed from registered upstream Features.
 	FeatureViewSource *FeatureViewSource `json:"feature_view_source,omitempty"`
+	// A Unity Catalog managed or foreign Iceberg table source.
+	IcebergTableSource *IcebergTableSource `json:"iceberg_table_source,omitempty"`
 	// A Kafka stream data source.
 	KafkaSource *KafkaSource `json:"kafka_source,omitempty"`
 	// Completeness timing for this Feature's use of the source. This
@@ -1325,6 +1529,60 @@ func (s *DatasetInput) UnmarshalJSON(b []byte) error {
 	return marshal.Unmarshal(b, s)
 }
 
+// Optional pruning hint relating a source column to event time.
+type DatePartition struct {
+	// Name of a DATE, TIMESTAMP, TIMESTAMP_NTZ, or formatted STRING column
+	// exposed after the source transformation. Specify a date column that
+	// partitions the source to enable data pruning, making training set
+	// generation and feature materialization more efficient.
+	Column string `json:"column"`
+	// Spark datetime pattern. Required for STRING columns; omit for DATE,
+	// TIMESTAMP, and TIMESTAMP_NTZ columns. Pruning uses a single contiguous
+	// range of partition values. For formats with recurring values, such as
+	// MM-dd, this range may include additional partitions or retain all
+	// partitions. Exact event-time filters still apply.
+	SparkDatetimeFormat string `json:"spark_datetime_format,omitempty"`
+
+	ForceSendFields []string `json:"-" url:"-"`
+}
+
+func (s *DatePartition) UnmarshalJSON(b []byte) error {
+	return marshal.Unmarshal(b, s)
+}
+
+func (s DatePartition) MarshalJSON() ([]byte, error) {
+	return marshal.Marshal(s)
+}
+
+// A reference to a Feature.
+type DeclarativeFeature struct {
+	// Three-part Unity Catalog name (catalog.schema.feature) of the Feature.
+	Feature string `json:"feature"`
+}
+
+func (s *DeclarativeFeature) UnmarshalJSON(b []byte) error {
+	return marshal.Unmarshal(b, s)
+}
+
+// A default value for a looked-up feature.
+type DefaultValue struct {
+	// Default value for the feature.
+	DefaultValue string `json:"default_value,omitempty"`
+	// Name of the feature: its output name if it is renamed, otherwise its name
+	// in the feature table.
+	Feature string `json:"feature"`
+
+	ForceSendFields []string `json:"-" url:"-"`
+}
+
+func (s *DefaultValue) UnmarshalJSON(b []byte) error {
+	return marshal.Unmarshal(b, s)
+}
+
+func (s DefaultValue) MarshalJSON() ([]byte, error) {
+	return marshal.Marshal(s)
+}
+
 type DeleteCommentRequest struct {
 	// Unique identifier of an activity
 	Id string `json:"-" url:"id"`
@@ -1352,6 +1610,16 @@ func (s *DeleteFeatureRequest) UnmarshalJSON(b []byte) error {
 	return marshal.Unmarshal(b, s)
 }
 
+type DeleteFeatureSpecRequest struct {
+	// Three-part name (catalog.schema.feature_spec) of the feature spec to
+	// delete.
+	Name string `json:"-" url:"-"`
+}
+
+func (s *DeleteFeatureSpecRequest) UnmarshalJSON(b []byte) error {
+	return marshal.Unmarshal(b, s)
+}
+
 type DeleteFeatureTagRequest struct {
 	// The name of the feature within the feature table.
 	FeatureName string `json:"-" url:"-"`
@@ -1363,6 +1631,30 @@ type DeleteFeatureTagRequest struct {
 
 func (s *DeleteFeatureTagRequest) UnmarshalJSON(b []byte) error {
 	return marshal.Unmarshal(b, s)
+}
+
+type DeleteIssueRequest struct {
+	// Whether to also delete the assessments that reference the Issue on the
+	// experiment's Unity Catalog traces. Defaults to false.
+	Force bool `json:"-" url:"force,omitempty"`
+	// The Issue to delete, as `experiments/{experiment}/issues/{issue}`, where
+	// `{experiment}` is the experiment ID and `{issue}` is the Issue ID: `iss-`
+	// followed by 32 lowercase hex digits. For example,
+	// `experiments/1234567890/issues/iss-0123456789abcdef0123456789abcdef`.
+	Name string `json:"-" url:"-"`
+	// The SQL warehouse that searches and deletes the Issue's assessments.
+	// Required when the experiment's traces are stored in Unity Catalog.
+	SqlWarehouseId string `json:"-" url:"sql_warehouse_id,omitempty"`
+
+	ForceSendFields []string `json:"-" url:"-"`
+}
+
+func (s *DeleteIssueRequest) UnmarshalJSON(b []byte) error {
+	return marshal.Unmarshal(b, s)
+}
+
+func (s DeleteIssueRequest) MarshalJSON() ([]byte, error) {
+	return marshal.Marshal(s)
 }
 
 type DeleteKafkaConfigRequest struct {
@@ -1392,6 +1684,30 @@ type DeleteLoggedModelTagRequest struct {
 
 func (s *DeleteLoggedModelTagRequest) UnmarshalJSON(b []byte) error {
 	return marshal.Unmarshal(b, s)
+}
+
+type DeleteMaterializationSetRequest struct {
+	// Return success instead of NOT_FOUND when the set does not exist, so a
+	// repeated destroy is idempotent.
+	AllowMissing bool `json:"-" url:"allow_missing,omitempty"`
+	// The ID of the materialization set to delete.
+	MaterializationSetId string `json:"-" url:"-"`
+	// Idempotency token for the request. A second request carrying a token that
+	// has already been used returns the operation the first one created,
+	// whatever state it reached, and deletes nothing further. The token is not
+	// checked against the rest of the request. Omit it and each request deletes
+	// independently.
+	RequestId string `json:"-" url:"request_id,omitempty"`
+
+	ForceSendFields []string `json:"-" url:"-"`
+}
+
+func (s *DeleteMaterializationSetRequest) UnmarshalJSON(b []byte) error {
+	return marshal.Unmarshal(b, s)
+}
+
+func (s DeleteMaterializationSetRequest) MarshalJSON() ([]byte, error) {
+	return marshal.Marshal(s)
 }
 
 type DeleteMaterializedFeatureRequest struct {
@@ -1590,21 +1906,23 @@ type DeltaTableSource struct {
 	// transformation_sql is specified. Example:
 	// {"type":"struct","fields":[{"name":"col_a","type":"integer","nullable":true,"metadata":{}},{"name":"col_c","type":"integer","nullable":true,"metadata":{}}]}
 	DataframeSchema string `json:"dataframe_schema,omitempty"`
+	// Optional date or ingestion-time pruning configuration. Exact event-time
+	// filters still apply. Partition/event-time skew must be within the
+	// source's settling delay.
+	DatePartition *DatePartition `json:"date_partition,omitempty"`
 
 	EntityColumns []string `json:"entity_columns,omitempty"`
-	// Single WHERE clause to filter delta table before applying
-	// transformations. Will be row-wise evaluated, so should only include
-	// conditionals and projections.
+	// A single WHERE clause to filter the Delta table before applying
+	// transformations. The predicate is evaluated for each row.
 	FilterCondition string `json:"filter_condition,omitempty"`
 	// The full three-part (catalog, schema, table) name of the Delta table.
 	FullName string `json:"full_name"`
 
 	TimeseriesColumn string `json:"timeseries_column,omitempty"`
-	// A single SQL SELECT expression applied after filter_condition. Should
-	// contains all the columns needed (eg. "SELECT *, col_a + col_b AS col_c
-	// FROM x.y.z WHERE col_a > 0" would have `transformation_sql` "*, col_a +
-	// col_b AS col_c") If transformation_sql is not provided, all columns of
-	// the delta table are present in the DataSource dataframe.
+	// A single SQL SELECT expression applied after filter_condition. The
+	// expression must contain all required columns (e.g., "*, col_a + col_b AS
+	// col_c"). If transformation_sql is not provided, all columns of the delta
+	// table are present in the DataSource dataframe.
 	TransformationSql string `json:"transformation_sql,omitempty"`
 
 	ForceSendFields []string `json:"-" url:"-"`
@@ -1616,6 +1934,71 @@ func (s *DeltaTableSource) UnmarshalJSON(b []byte) error {
 
 func (s DeltaTableSource) MarshalJSON() ([]byte, error) {
 	return marshal.Marshal(s)
+}
+
+// A request to start an issue detection run over an experiment's traces.
+type DetectIssuesRequest struct {
+	// Restricts the run to traces that match this filter, written in MLflow's
+	// trace search syntax: conditions joined with AND, on fields such as
+	// trace.status, trace.name, trace.timestamp_ms, trace.execution_time_ms,
+	// tags.<key> and metadata.<key>. For example: `trace.timestamp_ms >
+	// 1711089570679 AND tags.env = 'prod'`. DetectIssues doesn't parse the
+	// filter, so a filter that MLflow rejects fails the run. The filter can be
+	// at most 2048 UTF-8 bytes, with no control characters.
+	//
+	// The run has no default time window. When the filter has no bounds on
+	// trace.timestamp_ms, or is unset, the run's agent chooses which matching
+	// traces to analyze. It starts with a broad search of the most recent
+	// traces, and adds targeted searches, such as for traces with errors, slow
+	// traces and particular trace names. Each search returns at most 100
+	// traces. That limit applies to each search rather than to the run, and the
+	// run doesn't promise to cover every matching trace: it analyzes the traces
+	// its searches return, without sampling them at random.
+	FilterString string `json:"filter_string,omitempty"`
+	// A token the caller generates to make the request safe to retry. Generate
+	// a new token, such as a random UUID, for each run to start, and send the
+	// same token when retrying that request. A request with the same token as
+	// the caller's earlier request in the experiment returns the run that
+	// request started, instead of starting another. Requests with different
+	// tokens, or without one, each start a run. The token can be any string of
+	// at most 64 characters, with no control characters. For example,
+	// `6b2d1c7e-4f3a-4e8b-9a1d-2c5e7f9b0a13`.
+	IdempotencyToken string `json:"idempotency_token,omitempty"`
+	// The experiment whose traces the run analyzes, as
+	// `experiments/{experiment}`, where `{experiment}` is the experiment ID.
+	// For example, `experiments/1234567890`.
+	Parent string `json:"-" url:"-"`
+	// The SQL warehouse the run reads the experiment's traces through. If set,
+	// every trace read uses this warehouse; when unset, the run uses the
+	// compute the experiment's traces page would choose for the caller.
+	SqlWarehouseId string `json:"sql_warehouse_id,omitempty"`
+	// Restricts the run to exactly these traces, such as the traces a user
+	// selected. When set, the run's agent reads only these traces, and the
+	// request can't also set `filter_string`. Each ID is a Unity Catalog trace
+	// ID: 32 lowercase hex digits, with no `tr-` prefix. The list can hold at
+	// most 100 distinct IDs. For example, `5b8aedc3e2a4f1b09c7d6e5f4a3b2c1d`.
+	TraceIds []string `json:"trace_ids,omitempty"`
+
+	ForceSendFields []string `json:"-" url:"-"`
+}
+
+func (s *DetectIssuesRequest) UnmarshalJSON(b []byte) error {
+	return marshal.Unmarshal(b, s)
+}
+
+func (s DetectIssuesRequest) MarshalJSON() ([]byte, error) {
+	return marshal.Marshal(s)
+}
+
+// The issue detection run that the request started, or that an earlier request
+// with the same `idempotency_token` started.
+type DetectIssuesResponse struct {
+	// The run DetectIssues started.
+	IssueDetectionRun *IssueDetectionRun `json:"issue_detection_run,omitempty"`
+}
+
+func (s *DetectIssuesResponse) UnmarshalJSON(b []byte) error {
+	return marshal.Unmarshal(b, s)
 }
 
 // Direct connection configs for mTLS, as Kafka Connections do not support mTLS
@@ -1646,6 +2029,19 @@ type DirectSchemas struct {
 }
 
 func (s *DirectSchemas) UnmarshalJSON(b []byte) error {
+	return marshal.Unmarshal(b, s)
+}
+
+// Binds one entity column of a Lookup's upstream Feature to the input that
+// supplies its values.
+type EntityBinding struct {
+	// Specifies the entity column of the upstream Feature.
+	Entity string `json:"entity"`
+	// Specifies where the column's values come from.
+	Input InputReference `json:"input"`
+}
+
+func (s *EntityBinding) UnmarshalJSON(b []byte) error {
 	return marshal.Unmarshal(b, s)
 }
 
@@ -1942,20 +2338,30 @@ func (f *ErrorCode) Type() string {
 
 // An experiment and its metadata.
 type Experiment struct {
-	// Location where artifacts for the experiment are stored.
+	// URI of the location where the artifacts of the experiment's runs are
+	// stored. Experiments created without an explicit location use
+	// MLflow-managed storage under
+	// `dbfs:/databricks/mlflow-tracking/<experiment_id>`.
 	ArtifactLocation string `json:"artifact_location,omitempty"`
-	// Creation time
+	// Time when the experiment was created, as a Unix timestamp in
+	// milliseconds.
 	CreationTime int64 `json:"creation_time,omitempty"`
 	// Unique identifier for the experiment.
 	ExperimentId string `json:"experiment_id,omitempty"`
-	// Last update time
+	// Time when the experiment metadata was last updated, as a Unix timestamp
+	// in milliseconds.
 	LastUpdateTime int64 `json:"last_update_time,omitempty"`
-	// Current life cycle stage of the experiment: "active" or "deleted".
-	// Deleted experiments are not returned by APIs.
+	// Current life cycle stage of the experiment: `active` or `deleted`.
+	// Deleted experiments are excluded from list and search results unless
+	// `view_type` requests them, and can be restored until they are permanently
+	// deleted.
 	LifecycleStage string `json:"lifecycle_stage,omitempty"`
-	// Human readable name that identifies the experiment.
+	// Name of the experiment. A workspace experiment is named by its absolute
+	// path in the workspace; a notebook experiment has the path of its
+	// notebook.
 	Name string `json:"name,omitempty"`
-	// Tags: Additional metadata key-value pairs.
+	// Tags set on the experiment, as key-value pairs, including system tags
+	// such as `mlflow.ownerId` that MLflow maintains.
 	Tags []ExperimentTag `json:"tags,omitempty"`
 	// The location where the experiment's traces are stored. Unset when traces
 	// are stored in the default MLflow backend. This field cannot be updated
@@ -2122,9 +2528,9 @@ func (s *ExperimentPermissionsRequest) UnmarshalJSON(b []byte) error {
 
 // A tag for an experiment.
 type ExperimentTag struct {
-	// The tag key.
+	// The tag key. Keys are at most 255 characters long.
 	Key string `json:"key,omitempty"`
-	// The tag value.
+	// The tag value. Values are at most 65535 characters long.
 	Value string `json:"value,omitempty"`
 
 	ForceSendFields []string `json:"-" url:"-"`
@@ -2146,6 +2552,17 @@ type ExperimentTraceLocation struct {
 }
 
 func (s *ExperimentTraceLocation) UnmarshalJSON(b []byte) error {
+	return marshal.Unmarshal(b, s)
+}
+
+// A trigger that disables automatic materialization, including the initial run
+// at creation. Runs are instead triggered through the
+// `TriggerMaterializationSet` API. Supported only for batch materializations in
+// a materialization set.
+type ExternalTrigger struct {
+}
+
+func (s *ExternalTrigger) UnmarshalJSON(b []byte) error {
 	return marshal.Unmarshal(b, s)
 }
 
@@ -2181,6 +2598,9 @@ type Feature struct {
 	// Name of the feature, extracted from the full three-part name
 	// (catalog.schema.name).
 	Name string `json:"name,omitempty"`
+	// Output type in Databricks SQL DDL (e.g., "BIGINT", "DECIMAL(10,2)",
+	// "ARRAY<STRING>", "STRUCT<name:STRING>").
+	OutputTypeText string `json:"output_type_text,omitempty"`
 	// Name of parent schema relative to its parent catalog.
 	SchemaName string `json:"schema_name,omitempty"`
 	// The data source of the feature.
@@ -2201,6 +2621,60 @@ func (s *Feature) UnmarshalJSON(b []byte) error {
 
 func (s Feature) MarshalJSON() ([]byte, error) {
 	return marshal.Marshal(s)
+}
+
+// Backfill status of one requested feature.
+type FeatureBackfillStatus struct {
+	// Status of each output date range, covering each requested range plus one
+	// window after its end; adjacent ranges with the same state and phase are
+	// merged. Failed ranges appear while the backfill is still running and turn
+	// SUCCEEDED if a retry succeeds; empty for column-selection features.
+	DateStatuses []BackfillDateRangeStatus `json:"date_statuses,omitempty"`
+	// Full name of the feature.
+	FeatureFullName string `json:"feature_full_name,omitempty"`
+
+	ForceSendFields []string `json:"-" url:"-"`
+}
+
+func (s *FeatureBackfillStatus) UnmarshalJSON(b []byte) error {
+	return marshal.Unmarshal(b, s)
+}
+
+func (s FeatureBackfillStatus) MarshalJSON() ([]byte, error) {
+	return marshal.Marshal(s)
+}
+
+// A Python UDF that computes a feature.
+type FeatureFunction struct {
+	// Bindings of the UDF's parameters to features. Order is not significant,
+	// and GetFeatureSpec can return them in a different order.
+	InputBindings []FeatureFunctionInputBinding `json:"input_bindings,omitempty"`
+	// Output name of the feature that the UDF computes.
+	Output string `json:"output,omitempty"`
+	// Three-part name of the Python UDF.
+	Udf string `json:"udf"`
+
+	ForceSendFields []string `json:"-" url:"-"`
+}
+
+func (s *FeatureFunction) UnmarshalJSON(b []byte) error {
+	return marshal.Unmarshal(b, s)
+}
+
+func (s FeatureFunction) MarshalJSON() ([]byte, error) {
+	return marshal.Marshal(s)
+}
+
+// Binds one parameter of the UDF to a feature.
+type FeatureFunctionInputBinding struct {
+	// Name of the feature bound to the parameter.
+	BoundFeature string `json:"bound_feature"`
+	// Name of the UDF parameter.
+	Parameter string `json:"parameter"`
+}
+
+func (s *FeatureFunctionInputBinding) UnmarshalJSON(b []byte) error {
+	return marshal.Unmarshal(b, s)
 }
 
 type FeatureLineage struct {
@@ -2274,6 +2748,38 @@ func (s *FeatureList) UnmarshalJSON(b []byte) error {
 	return marshal.Unmarshal(b, s)
 }
 
+// Features to look up from a feature table.
+type FeatureLookup struct {
+	// Default values for features. Order is not significant, and GetFeatureSpec
+	// can return them in a different order.
+	DefaultValues []DefaultValue `json:"default_values,omitempty"`
+	// Names of the features to look up, or empty to look up every feature in
+	// the table.
+	FeatureNames []string `json:"feature_names,omitempty"`
+	// Lookback window to use when performing point-in-time lookup.
+	LookbackWindow *duration.Duration `json:"lookback_window,omitempty"`
+	// Keys to use when joining with the feature table.
+	LookupKeys []string `json:"lookup_keys"`
+	// Output names for features, in place of their names in the feature table.
+	// Order is not significant, and GetFeatureSpec can return them in a
+	// different order.
+	RenameOutputs []RenameOutput `json:"rename_outputs,omitempty"`
+	// Three-part name of the feature table.
+	Table string `json:"table"`
+	// Keys to use when performing point-in-time lookup.
+	TimestampLookupKeys []string `json:"timestamp_lookup_keys,omitempty"`
+
+	ForceSendFields []string `json:"-" url:"-"`
+}
+
+func (s *FeatureLookup) UnmarshalJSON(b []byte) error {
+	return marshal.Unmarshal(b, s)
+}
+
+func (s FeatureLookup) MarshalJSON() ([]byte, error) {
+	return marshal.Marshal(s)
+}
+
 // A reference to one registered upstream Feature. A message rather than a bare
 // name so an upstream can later be pinned more precisely (e.g. by version)
 // without a breaking type change.
@@ -2283,6 +2789,27 @@ type FeatureReference struct {
 }
 
 func (s *FeatureReference) UnmarshalJSON(b []byte) error {
+	return marshal.Unmarshal(b, s)
+}
+
+// A named set of features to serve, stored as a Unity Catalog function.
+type FeatureSpec struct {
+	// Output names of columns to leave out of the feature spec. Order is not
+	// significant, and GetFeatureSpec can return them in a different order.
+	ExcludeColumns []string `json:"exclude_columns,omitempty"`
+	// Extra pip requirements to install in the serving container, in addition
+	// to the defaults and those resolved from the features.
+	ExtraPipRequirements *PipRequirements `json:"extra_pip_requirements,omitempty"`
+	// The Features (either a declarative one, or a lookup from a feature table,
+	// or a feature function) to serve. A declarative feature
+	// (`DeclarativeFeature`) cannot be combined with lookups (`FeatureLookup`)
+	// and functions (`FeatureFunction`) in one feature spec.
+	Features []Features `json:"features,omitempty"`
+	// Three-part name (catalog.schema.feature_spec) of the feature spec.
+	Name string `json:"name"`
+}
+
+func (s *FeatureSpec) UnmarshalJSON(b []byte) error {
 	return marshal.Unmarshal(b, s)
 }
 
@@ -2311,6 +2838,21 @@ type FeatureViewSource struct {
 }
 
 func (s *FeatureViewSource) UnmarshalJSON(b []byte) error {
+	return marshal.Unmarshal(b, s)
+}
+
+// One entry of a feature spec: a Feature, a feature table lookup, or a feature
+// function.
+type Features struct {
+	// A Feature, referenced by its three-part Unity Catalog name.
+	DeclarativeFeature *DeclarativeFeature `json:"declarative_feature,omitempty"`
+	// A feature function.
+	FeatureFunction *FeatureFunction `json:"feature_function,omitempty"`
+	// A feature table lookup.
+	FeatureLookup *FeatureLookup `json:"feature_lookup,omitempty"`
+}
+
+func (s *Features) UnmarshalJSON(b []byte) error {
 	return marshal.Unmarshal(b, s)
 }
 
@@ -2373,36 +2915,60 @@ func (s *FinalizeLoggedModelResponse) UnmarshalJSON(b []byte) error {
 // Returns the first N distinct values, ordered by the feature's timeseries
 // column.
 type FirstDistinctFunction struct {
+	// When true, rows whose input is NULL are skipped.
+	IgnoreNulls bool `json:"ignore_nulls,omitempty"`
 	// The input column from which the first N distinct values are returned.
 	Input string `json:"input"`
 	// The number of distinct values to return.
 	N int64 `json:"n"`
+
+	ForceSendFields []string `json:"-" url:"-"`
 }
 
 func (s *FirstDistinctFunction) UnmarshalJSON(b []byte) error {
 	return marshal.Unmarshal(b, s)
 }
 
+func (s FirstDistinctFunction) MarshalJSON() ([]byte, error) {
+	return marshal.Marshal(s)
+}
+
 // Returns the first value.
 type FirstFunction struct {
+	// When true, rows whose input is NULL are skipped.
+	IgnoreNulls bool `json:"ignore_nulls,omitempty"`
 	// The input column from which the first value is returned.
 	Input string `json:"input"`
+
+	ForceSendFields []string `json:"-" url:"-"`
 }
 
 func (s *FirstFunction) UnmarshalJSON(b []byte) error {
 	return marshal.Unmarshal(b, s)
 }
 
+func (s FirstFunction) MarshalJSON() ([]byte, error) {
+	return marshal.Marshal(s)
+}
+
 // Returns the first N values, ordered by the feature's timeseries column.
 type FirstNFunction struct {
+	// When true, rows whose input is NULL are skipped.
+	IgnoreNulls bool `json:"ignore_nulls,omitempty"`
 	// The input column from which the first N values are returned.
 	Input string `json:"input"`
 	// The number of values to return.
 	N int64 `json:"n"`
+
+	ForceSendFields []string `json:"-" url:"-"`
 }
 
 func (s *FirstNFunction) UnmarshalJSON(b []byte) error {
 	return marshal.Unmarshal(b, s)
+}
+
+func (s FirstNFunction) MarshalJSON() ([]byte, error) {
+	return marshal.Marshal(s)
 }
 
 // A flat (non-nested) schema for request-time fields, defined as an ordered
@@ -2494,6 +3060,12 @@ type Function struct {
 	ExtraParameters []FunctionExtraParameter `json:"extra_parameters,omitempty"`
 
 	FunctionType FunctionFunctionType `json:"function_type,omitempty"`
+	// Looks up an upstream Feature using entity values from other Features or
+	// the request.
+	Lookup *Lookup `json:"lookup,omitempty"`
+	// Selects the secondary key values an upstream Feature has stored for the
+	// request's entity.
+	SecondaryKeys *SecondaryKeys `json:"secondary_keys,omitempty"`
 }
 
 func (s *Function) UnmarshalJSON(b []byte) error {
@@ -2667,6 +3239,15 @@ func (s *GetFeatureRequest) UnmarshalJSON(b []byte) error {
 	return marshal.Unmarshal(b, s)
 }
 
+type GetFeatureSpecRequest struct {
+	// Three-part name (catalog.schema.feature_spec) of the feature spec to get.
+	Name string `json:"-" url:"-"`
+}
+
+func (s *GetFeatureSpecRequest) UnmarshalJSON(b []byte) error {
+	return marshal.Unmarshal(b, s)
+}
+
 type GetFeatureTagRequest struct {
 	FeatureName string `json:"-" url:"-"`
 
@@ -2714,8 +3295,24 @@ func (s GetHistoryRequest) MarshalJSON() ([]byte, error) {
 	return marshal.Marshal(s)
 }
 
+type GetIssueDetectionRunRequest struct {
+	// The run to get, as
+	// `experiments/{experiment}/issue-detection-runs/{job_run_id}`, where
+	// `{experiment}` is the experiment ID and `{job_run_id}` is the run's Jobs
+	// run ID. For example,
+	// `experiments/1234567890/issue-detection-runs/987654321`.
+	Name string `json:"-" url:"-"`
+}
+
+func (s *GetIssueDetectionRunRequest) UnmarshalJSON(b []byte) error {
+	return marshal.Unmarshal(b, s)
+}
+
 type GetIssueRequest struct {
-	// experiments/{experiment}/issues/{issue}
+	// The Issue to get, as `experiments/{experiment}/issues/{issue}`, where
+	// `{experiment}` is the experiment ID and `{issue}` is the Issue ID: `iss-`
+	// followed by 32 lowercase hex digits. For example,
+	// `experiments/1234567890/issues/iss-0123456789abcdef0123456789abcdef`.
 	Name string `json:"-" url:"-"`
 }
 
@@ -2769,6 +3366,15 @@ type GetLoggedModelResponse struct {
 }
 
 func (s *GetLoggedModelResponse) UnmarshalJSON(b []byte) error {
+	return marshal.Unmarshal(b, s)
+}
+
+type GetMaterializationSetRequest struct {
+	// The ID of the materialization set.
+	MaterializationSetId string `json:"-" url:"-"`
+}
+
+func (s *GetMaterializationSetRequest) UnmarshalJSON(b []byte) error {
 	return marshal.Unmarshal(b, s)
 }
 
@@ -3002,6 +3608,42 @@ func (s HttpUrlSpecWithoutSecret) MarshalJSON() ([]byte, error) {
 	return marshal.Marshal(s)
 }
 
+// A Unity Catalog managed or foreign Iceberg table, in Iceberg v2 or v3 format.
+// Table identity, format, schema, and permissions are resolved through Unity
+// Catalog.
+type IcebergTableSource struct {
+	// Schema of the resulting dataframe after transformations, in Spark
+	// StructType JSON format (from df.schema.json()). Required if
+	// transformation_sql is specified. Example:
+	// {"type":"struct","fields":[{"name":"col_a","type":"integer","nullable":true,"metadata":{}},{"name":"col_c","type":"integer","nullable":true,"metadata":{}}]}
+	DataframeSchema string `json:"dataframe_schema,omitempty"`
+	// Optional date or ingestion-time pruning configuration. Exact event-time
+	// filters still apply. Partition/event-time skew must be within the
+	// source's settling delay.
+	DatePartition *DatePartition `json:"date_partition,omitempty"`
+	// A single WHERE clause to filter the Iceberg table before applying
+	// transformations. The predicate is evaluated for each row.
+	FilterCondition string `json:"filter_condition,omitempty"`
+	// Full three-part name of the source table. May be omitted on reads when
+	// inaccessible.
+	FullName string `json:"full_name"`
+	// A single SQL SELECT expression applied after filter_condition. The
+	// expression must contain all required columns (e.g., "*, col_a + col_b AS
+	// col_c"). If transformation_sql is not provided, all columns of the
+	// Iceberg table are present in the DataSource dataframe.
+	TransformationSql string `json:"transformation_sql,omitempty"`
+
+	ForceSendFields []string `json:"-" url:"-"`
+}
+
+func (s *IcebergTableSource) UnmarshalJSON(b []byte) error {
+	return marshal.Unmarshal(b, s)
+}
+
+func (s IcebergTableSource) MarshalJSON() ([]byte, error) {
+	return marshal.Marshal(s)
+}
+
 // Configuration for the Databricks-managed ingestion pipeline. Groups the
 // ingestion destination (required) and optional backfill source.
 type IngestionConfig struct {
@@ -3063,6 +3705,10 @@ type IngestionDestination struct {
 	// The full three-part name (catalog, schema, name) of the Delta table to be
 	// created for ingestion.
 	DeltaTableName string `json:"delta_table_name,omitempty"`
+	// The full three-part name (catalog, schema, name) of an existing view to
+	// use instead of creating a Delta table. The view is dropped when the
+	// Stream is deleted.
+	ViewName string `json:"view_name,omitempty"`
 
 	ForceSendFields []string `json:"-" url:"-"`
 }
@@ -3084,6 +3730,17 @@ type InputBinding struct {
 }
 
 func (s *InputBinding) UnmarshalJSON(b []byte) error {
+	return marshal.Unmarshal(b, s)
+}
+
+// The input that supplies a value. A value from the request comes from a
+// Feature whose source is a RequestSource.
+type InputReference struct {
+	// Specifies another Feature whose output supplies the value.
+	Feature *FeatureReference `json:"feature,omitempty"`
+}
+
+func (s *InputReference) UnmarshalJSON(b []byte) error {
 	return marshal.Unmarshal(b, s)
 }
 
@@ -3123,9 +3780,13 @@ type Issue struct {
 	// Additional details about the Issue, such as how issue detection observed
 	// it. Not a stable contract: keys and values can change without notice, so
 	// clients must tolerate unknown and missing keys. At most 20 entries, with
-	// keys of at most 64 UTF-8 bytes.
+	// keys of at most 64 UTF-8 bytes. Values are at most 256 UTF-8 bytes,
+	// except recent_affected_trace_ids (4 KiB) and suggested_fix (16 KiB).
 	Metadata map[string]string `json:"metadata,omitempty"`
-	// experiments/{experiment}/issues/{issue}
+	// The Issue's resource name, as `experiments/{experiment}/issues/{issue}`,
+	// where `{experiment}` is the experiment ID and `{issue}` is the Issue ID:
+	// `iss-` followed by 32 lowercase hex digits. For example,
+	// `experiments/1234567890/issues/iss-0123456789abcdef0123456789abcdef`.
 	Name string `json:"name,omitempty"`
 	// Cannot be cleared: an Issue without a severity would match no severity
 	// filter.
@@ -3156,6 +3817,83 @@ func (s *Issue) UnmarshalJSON(b []byte) error {
 
 func (s Issue) MarshalJSON() ([]byte, error) {
 	return marshal.Marshal(s)
+}
+
+// An issue detection run, which a Genie Code agent carries out as a Jobs run.
+type IssueDetectionRun struct {
+	// The time the run ended. It is set once the run is SUCCEEDED, FAILED or
+	// CANCELED.
+	EndTime *time.Time `json:"end_time,omitempty"`
+	// The reason the run FAILED. It is unset otherwise.
+	ErrorMessage string `json:"error_message,omitempty"`
+	// The run's Jobs run ID. The Issues the run files have source_type
+	// ADHOC_RUN and source_id `jobs:<job_run_id>`.
+	JobRunId string `json:"job_run_id,omitempty"`
+	// The run's resource name, as
+	// `experiments/{experiment}/issue-detection-runs/{job_run_id}`, where
+	// `{experiment}` is the experiment ID and `{job_run_id}` is the run's Jobs
+	// run ID. For example,
+	// `experiments/1234567890/issue-detection-runs/987654321`.
+	Name string `json:"name,omitempty"`
+	// The time the run started, which can be before its agent begins analyzing
+	// traces.
+	StartTime *time.Time `json:"start_time,omitempty"`
+	// The run's current state.
+	State IssueDetectionRunState `json:"state,omitempty"`
+
+	ForceSendFields []string `json:"-" url:"-"`
+}
+
+func (s *IssueDetectionRun) UnmarshalJSON(b []byte) error {
+	return marshal.Unmarshal(b, s)
+}
+
+func (s IssueDetectionRun) MarshalJSON() ([]byte, error) {
+	return marshal.Marshal(s)
+}
+
+// The state of an issue detection run. The names follow MLflow's job statuses.
+type IssueDetectionRunState string
+
+const IssueDetectionRunStateIssueDetectionRunStateCanceled IssueDetectionRunState = `ISSUE_DETECTION_RUN_STATE_CANCELED`
+
+const IssueDetectionRunStateIssueDetectionRunStateFailed IssueDetectionRunState = `ISSUE_DETECTION_RUN_STATE_FAILED`
+
+const IssueDetectionRunStateIssueDetectionRunStateRunning IssueDetectionRunState = `ISSUE_DETECTION_RUN_STATE_RUNNING`
+
+const IssueDetectionRunStateIssueDetectionRunStateSucceeded IssueDetectionRunState = `ISSUE_DETECTION_RUN_STATE_SUCCEEDED`
+
+// String representation for [fmt.Print]
+func (f *IssueDetectionRunState) String() string {
+	return string(*f)
+}
+
+// Set raw string value and validate it against allowed values
+func (f *IssueDetectionRunState) Set(v string) error {
+	switch v {
+	case `ISSUE_DETECTION_RUN_STATE_CANCELED`, `ISSUE_DETECTION_RUN_STATE_FAILED`, `ISSUE_DETECTION_RUN_STATE_RUNNING`, `ISSUE_DETECTION_RUN_STATE_SUCCEEDED`:
+		*f = IssueDetectionRunState(v)
+		return nil
+	default:
+		return fmt.Errorf(`value "%s" is not one of "ISSUE_DETECTION_RUN_STATE_CANCELED", "ISSUE_DETECTION_RUN_STATE_FAILED", "ISSUE_DETECTION_RUN_STATE_RUNNING", "ISSUE_DETECTION_RUN_STATE_SUCCEEDED"`, v)
+	}
+}
+
+// Values returns all possible values for IssueDetectionRunState.
+//
+// There is no guarantee on the order of the values in the slice.
+func (f *IssueDetectionRunState) Values() []IssueDetectionRunState {
+	return []IssueDetectionRunState{
+		IssueDetectionRunStateIssueDetectionRunStateCanceled,
+		IssueDetectionRunStateIssueDetectionRunStateFailed,
+		IssueDetectionRunStateIssueDetectionRunStateRunning,
+		IssueDetectionRunStateIssueDetectionRunStateSucceeded,
+	}
+}
+
+// Type always returns IssueDetectionRunState to satisfy [pflag.Value] interface
+func (f *IssueDetectionRunState) Type() string {
+	return "IssueDetectionRunState"
 }
 
 // How serious an Issue is, ordered LOW < MEDIUM < HIGH.
@@ -3572,36 +4310,60 @@ func (s *KinesisStreamConfig) UnmarshalJSON(b []byte) error {
 // Returns the last N distinct values, ordered by the feature's timeseries
 // column.
 type LastDistinctFunction struct {
+	// When true, rows whose input is NULL are skipped.
+	IgnoreNulls bool `json:"ignore_nulls,omitempty"`
 	// The input column from which the last N distinct values are returned.
 	Input string `json:"input"`
 	// The number of distinct values to return.
 	N int64 `json:"n"`
+
+	ForceSendFields []string `json:"-" url:"-"`
 }
 
 func (s *LastDistinctFunction) UnmarshalJSON(b []byte) error {
 	return marshal.Unmarshal(b, s)
 }
 
+func (s LastDistinctFunction) MarshalJSON() ([]byte, error) {
+	return marshal.Marshal(s)
+}
+
 // Returns the last value.
 type LastFunction struct {
+	// When true, rows whose input is NULL are skipped.
+	IgnoreNulls bool `json:"ignore_nulls,omitempty"`
 	// The input column from which the last value is returned.
 	Input string `json:"input"`
+
+	ForceSendFields []string `json:"-" url:"-"`
 }
 
 func (s *LastFunction) UnmarshalJSON(b []byte) error {
 	return marshal.Unmarshal(b, s)
 }
 
+func (s LastFunction) MarshalJSON() ([]byte, error) {
+	return marshal.Marshal(s)
+}
+
 // Returns the last N values, ordered by the feature's timeseries column.
 type LastNFunction struct {
+	// When true, rows whose input is NULL are skipped.
+	IgnoreNulls bool `json:"ignore_nulls,omitempty"`
 	// The input column from which the last N values are returned.
 	Input string `json:"input"`
 	// The number of values to return.
 	N int64 `json:"n"`
+
+	ForceSendFields []string `json:"-" url:"-"`
 }
 
 func (s *LastNFunction) UnmarshalJSON(b []byte) error {
 	return marshal.Unmarshal(b, s)
+}
+
+func (s LastNFunction) MarshalJSON() ([]byte, error) {
+	return marshal.Marshal(s)
 }
 
 // Lineage context information for tracking where an API was invoked. This will
@@ -3698,7 +4460,8 @@ type ListExperimentsRequest struct {
 	// pass max_results explicitly and leverage page_token to iterate through
 	// experiments.
 	MaxResults int64 `json:"-" url:"max_results,omitempty"`
-	// Token indicating the page of experiments to fetch
+	// Page token returned as `next_page_token` by a previous call. Omit it to
+	// fetch the first page.
 	PageToken string `json:"-" url:"page_token,omitempty"`
 	// Qualifier for type of experiments to be returned. If unspecified, return
 	// only active experiments.
@@ -4222,8 +4985,8 @@ func (s LogParam) MarshalJSON() ([]byte, error) {
 	return marshal.Marshal(s)
 }
 
-// A logged model message includes logged model attributes, tags, registration
-// info, params, and linked run metrics.
+// A logged model message includes logged model attributes, tags, params, and
+// linked run metrics.
 type LoggedModel struct {
 	// The params and metrics attached to the logged model.
 	Data *LoggedModelData `json:"data,omitempty"`
@@ -4247,8 +5010,7 @@ func (s *LoggedModelData) UnmarshalJSON(b []byte) error {
 	return marshal.Unmarshal(b, s)
 }
 
-// A LoggedModelInfo includes logged model attributes, tags, and registration
-// info.
+// A LoggedModelInfo includes logged model attributes and tags.
 type LoggedModelInfo struct {
 	// The URI of the directory where model artifacts are stored.
 	ArtifactUri string `json:"artifact_uri,omitempty"`
@@ -4365,6 +5127,45 @@ func (s LoggedModelTag) MarshalJSON() ([]byte, error) {
 	return marshal.Marshal(s)
 }
 
+// Looks up an upstream Feature using entity values bound from other Features or
+// from the request. When a binding is an array, such as the output of a
+// SecondaryKeys Feature, returns one value per position as an array aligned
+// with that binding. The Feature's source must be a FeatureViewSource that
+// includes `feature` and every Feature referenced in `entities`. Currently,
+// exactly one entity must be bound to a Feature: a SecondaryKeys Feature whose
+// key has the same name as that entity. Its target can be `feature` or another
+// Feature. Every other entity must be bound to a request column of the same
+// name. Names are compared without struct prefixes, so `user_id` matches
+// `value.user_id`. A FeatureSpec can't also look up `feature` with all of its
+// entities supplied.
+type Lookup struct {
+	// One binding per entity column of the upstream Feature. Every entity
+	// column must be bound exactly once.
+	Entities []EntityBinding `json:"entities"`
+	// The upstream Feature to look up.
+	Feature FeatureReference `json:"feature"`
+}
+
+func (s *Lookup) UnmarshalJSON(b []byte) error {
+	return marshal.Unmarshal(b, s)
+}
+
+// Who to notify when a materialization run takes longer than `threshold`.
+type MaterializationDurationWarningNotification struct {
+	// IDs of the notification destinations (for example Slack, Microsoft Teams,
+	// PagerDuty, or a generic webhook) to notify.
+	DestinationIds []string `json:"destination_ids,omitempty"`
+	// Email addresses to notify.
+	EmailAddresses []string `json:"email_addresses,omitempty"`
+	// How long a run can take before the notification is sent, in whole seconds
+	// and greater than zero.
+	Threshold duration.Duration `json:"threshold"`
+}
+
+func (s *MaterializationDurationWarningNotification) UnmarshalJSON(b []byte) error {
+	return marshal.Unmarshal(b, s)
+}
+
 // Recipients to notify when a materialization run fails.
 type MaterializationFailureNotification struct {
 	// IDs of the notification destinations (for example Slack, Microsoft Teams,
@@ -4373,41 +5174,242 @@ type MaterializationFailureNotification struct {
 	DestinationIds []string `json:"destination_ids,omitempty"`
 	// Email addresses to notify.
 	EmailAddresses []string `json:"email_addresses,omitempty"`
-	// If true, notify only when the final attempt of a run fails. If false or
-	// unset, notify on every failed attempt, including attempts that will be
-	// retried.
-	//
-	// Batch materialization does not retry failures that need a fix on your
-	// side, such as missing permissions or invalid configuration, so the first
-	// attempt is the final one. Other batch failures are retried up to twice.
-	//
-	// Streaming materialization restarts a failed update indefinitely unless
-	// the error cannot be retried. With this set, a streaming materialized
-	// feature notifies only on errors that cannot be retried, and never on
-	// failures that are restarted.
-	FinalAttemptOnly bool `json:"final_attempt_only,omitempty"`
-
-	ForceSendFields []string `json:"-" url:"-"`
 }
 
 func (s *MaterializationFailureNotification) UnmarshalJSON(b []byte) error {
 	return marshal.Unmarshal(b, s)
 }
 
-func (s MaterializationFailureNotification) MarshalJSON() ([]byte, error) {
-	return marshal.Marshal(s)
-}
-
-// Notifications for the jobs and pipelines that materialize a feature, one
-// field per trigger.
+// Notifications for the jobs and pipelines that materialize features, one field
+// per trigger.
 type MaterializationNotifications struct {
-	// Who to notify when a run fails, and on which attempts.
+	// Who to notify when a run takes longer than a threshold. Not supported for
+	// streaming materialized features.
+	OnDurationWarning *MaterializationDurationWarningNotification `json:"on_duration_warning,omitempty"`
+	// Who to notify when a run fails.
 	OnFailure *MaterializationFailureNotification `json:"on_failure,omitempty"`
 	// Who to notify when a run succeeds.
 	OnSuccess *MaterializationSuccessNotification `json:"on_success,omitempty"`
 }
 
 func (s *MaterializationNotifications) UnmarshalJSON(b []byte) error {
+	return marshal.Unmarshal(b, s)
+}
+
+// Progress of a requested run, which may materialize multiple members of the
+// set.
+type MaterializationRunProgress struct {
+	// The failure, including a failure to submit the run. Present when `state`
+	// is `FAILED`.
+	Error *DatabricksServiceExceptionWithDetailsProto `json:"error,omitempty"`
+	// IDs of the materialized features assigned to this run when the operation
+	// was created.
+	MaterializedFeatureIds []string `json:"materialized_feature_ids,omitempty"`
+	// Current state of the requested run.
+	State MaterializationRunProgressState `json:"state,omitempty"`
+}
+
+func (s *MaterializationRunProgress) UnmarshalJSON(b []byte) error {
+	return marshal.Unmarshal(b, s)
+}
+
+// Lifecycle state of a requested materialization run.
+type MaterializationRunProgressState string
+
+const MaterializationRunProgressStateCancelled MaterializationRunProgressState = `CANCELLED`
+
+const MaterializationRunProgressStateFailed MaterializationRunProgressState = `FAILED`
+
+const MaterializationRunProgressStatePending MaterializationRunProgressState = `PENDING`
+
+const MaterializationRunProgressStateRunning MaterializationRunProgressState = `RUNNING`
+
+const MaterializationRunProgressStateSucceeded MaterializationRunProgressState = `SUCCEEDED`
+
+// String representation for [fmt.Print]
+func (f *MaterializationRunProgressState) String() string {
+	return string(*f)
+}
+
+// Set raw string value and validate it against allowed values
+func (f *MaterializationRunProgressState) Set(v string) error {
+	switch v {
+	case `CANCELLED`, `FAILED`, `PENDING`, `RUNNING`, `SUCCEEDED`:
+		*f = MaterializationRunProgressState(v)
+		return nil
+	default:
+		return fmt.Errorf(`value "%s" is not one of "CANCELLED", "FAILED", "PENDING", "RUNNING", "SUCCEEDED"`, v)
+	}
+}
+
+// Values returns all possible values for MaterializationRunProgressState.
+//
+// There is no guarantee on the order of the values in the slice.
+func (f *MaterializationRunProgressState) Values() []MaterializationRunProgressState {
+	return []MaterializationRunProgressState{
+		MaterializationRunProgressStateCancelled,
+		MaterializationRunProgressStateFailed,
+		MaterializationRunProgressStatePending,
+		MaterializationRunProgressStateRunning,
+		MaterializationRunProgressStateSucceeded,
+	}
+}
+
+// Type always returns MaterializationRunProgressState to satisfy [pflag.Value] interface
+func (f *MaterializationRunProgressState) Type() string {
+	return "MaterializationRunProgressState"
+}
+
+// A group of materialized features created and managed as a single unit.
+type MaterializationSet struct {
+	// Server-assigned unique identifier for the materialization set.
+	MaterializationSetId string `json:"materialization_set_id,omitempty"`
+	// The materialized features in this set. Order is not significant. An
+	// `UpdateMaterializationSet` request with `materialized_features` or `*` in
+	// its update mask deletes omitted materialized features.
+	MaterializedFeatures []MaterializedFeature `json:"materialized_features,omitempty"`
+
+	ForceSendFields []string `json:"-" url:"-"`
+}
+
+func (s *MaterializationSet) UnmarshalJSON(b []byte) error {
+	return marshal.Unmarshal(b, s)
+}
+
+func (s MaterializationSet) MarshalJSON() ([]byte, error) {
+	return marshal.Marshal(s)
+}
+
+// What a partly failed DeleteMaterializationSet got through, attached to the
+// error so a caller can tell which materialized feature members are gone and
+// which ones still need attention. The set itself is left in place whenever any
+// member failed, so a retry can still find the members.
+type MaterializationSetDeletionProgress struct {
+	// Members that are no longer materialized, including any that were already
+	// gone.
+	DeletedMaterializedFeatureIds []string `json:"deleted_materialized_feature_ids,omitempty"`
+	// Members that could not be deleted, one entry each.
+	FailedMaterializedFeatures []MaterializedFeatureChangeFailure `json:"failed_materialized_features,omitempty"`
+}
+
+func (s *MaterializationSetDeletionProgress) UnmarshalJSON(b []byte) error {
+	return marshal.Unmarshal(b, s)
+}
+
+// Progress of a materialization set operation.
+type MaterializationSetOperationMetadata struct {
+	// Time at which the operation was requested.
+	CreateTime *time.Time `json:"create_time,omitempty"`
+	// Set by a `DeleteMaterializationSet` operation.
+	DeletionProgress *MaterializationSetDeletionProgress `json:"deletion_progress,omitempty"`
+	// Full names of the features the set materializes, one entry per feature.
+	FeatureFullNames []string `json:"feature_full_names,omitempty"`
+	// ID of the materialization set the operation targets.
+	MaterializationSetId string `json:"materialization_set_id,omitempty"`
+	// Current state of the operation.
+	State MaterializationSetOperationMetadataState `json:"state,omitempty"`
+	// Set by a `TriggerMaterializationSet` operation.
+	TriggerProgress *MaterializationSetTriggerProgress `json:"trigger_progress,omitempty"`
+	// Set by an `UpdateMaterializationSet` operation.
+	UpdateProgress *MaterializationSetUpdateProgress `json:"update_progress,omitempty"`
+
+	ForceSendFields []string `json:"-" url:"-"`
+}
+
+func (s *MaterializationSetOperationMetadata) UnmarshalJSON(b []byte) error {
+	return marshal.Unmarshal(b, s)
+}
+
+func (s MaterializationSetOperationMetadata) MarshalJSON() ([]byte, error) {
+	return marshal.Marshal(s)
+}
+
+// Lifecycle state of a materialization set operation.
+type MaterializationSetOperationMetadataState string
+
+const MaterializationSetOperationMetadataStateCancelled MaterializationSetOperationMetadataState = `CANCELLED`
+
+const MaterializationSetOperationMetadataStateFailed MaterializationSetOperationMetadataState = `FAILED`
+
+const MaterializationSetOperationMetadataStatePending MaterializationSetOperationMetadataState = `PENDING`
+
+const MaterializationSetOperationMetadataStateRunning MaterializationSetOperationMetadataState = `RUNNING`
+
+const MaterializationSetOperationMetadataStateSucceeded MaterializationSetOperationMetadataState = `SUCCEEDED`
+
+// String representation for [fmt.Print]
+func (f *MaterializationSetOperationMetadataState) String() string {
+	return string(*f)
+}
+
+// Set raw string value and validate it against allowed values
+func (f *MaterializationSetOperationMetadataState) Set(v string) error {
+	switch v {
+	case `CANCELLED`, `FAILED`, `PENDING`, `RUNNING`, `SUCCEEDED`:
+		*f = MaterializationSetOperationMetadataState(v)
+		return nil
+	default:
+		return fmt.Errorf(`value "%s" is not one of "CANCELLED", "FAILED", "PENDING", "RUNNING", "SUCCEEDED"`, v)
+	}
+}
+
+// Values returns all possible values for MaterializationSetOperationMetadataState.
+//
+// There is no guarantee on the order of the values in the slice.
+func (f *MaterializationSetOperationMetadataState) Values() []MaterializationSetOperationMetadataState {
+	return []MaterializationSetOperationMetadataState{
+		MaterializationSetOperationMetadataStateCancelled,
+		MaterializationSetOperationMetadataStateFailed,
+		MaterializationSetOperationMetadataStatePending,
+		MaterializationSetOperationMetadataStateRunning,
+		MaterializationSetOperationMetadataStateSucceeded,
+	}
+}
+
+// Type always returns MaterializationSetOperationMetadataState to satisfy [pflag.Value] interface
+func (f *MaterializationSetOperationMetadataState) Type() string {
+	return "MaterializationSetOperationMetadataState"
+}
+
+// Progress and outcomes of the runs requested by `TriggerMaterializationSet`.
+// Run outcomes are read from Jobs, including after the operation finishes. If
+// Jobs no longer provides a run's status, reading the operation returns a
+// status-read error.
+//
+// Once all requested runs have finished, the operation fails if any run failed.
+// Otherwise, it is cancelled if any run was cancelled, and succeeds if all runs
+// succeeded.
+type MaterializationSetTriggerProgress struct {
+	// The requested materialization time at millisecond precision. Unset if no
+	// time was specified in the request.
+	MaterializationTime *time.Time `json:"materialization_time,omitempty"`
+	// One entry per requested run, including runs that fail or are cancelled
+	// before submission.
+	Runs []MaterializationRunProgress `json:"runs,omitempty"`
+
+	ForceSendFields []string `json:"-" url:"-"`
+}
+
+func (s *MaterializationSetTriggerProgress) UnmarshalJSON(b []byte) error {
+	return marshal.Unmarshal(b, s)
+}
+
+func (s MaterializationSetTriggerProgress) MarshalJSON() ([]byte, error) {
+	return marshal.Marshal(s)
+}
+
+// Progress and outcomes of an `UpdateMaterializationSet` operation.
+type MaterializationSetUpdateProgress struct {
+	// IDs of materialized features that were deleted.
+	DeletedMaterializedFeatureIds []string `json:"deleted_materialized_feature_ids,omitempty"`
+	// Materialized features that could not be updated or deleted, one entry
+	// each.
+	FailedMaterializedFeatures []MaterializedFeatureChangeFailure `json:"failed_materialized_features,omitempty"`
+	// IDs of materialized features whose mutable state was updated.
+	UpdatedMaterializedFeatureIds []string `json:"updated_materialized_feature_ids,omitempty"`
+}
+
+func (s *MaterializationSetUpdateProgress) UnmarshalJSON(b []byte) error {
 	return marshal.Unmarshal(b, s)
 }
 
@@ -4434,8 +5436,13 @@ type MaterializedFeature struct {
 	BudgetPolicyId string `json:"budget_policy_id,omitempty"`
 
 	CronSchedule string `json:"cron_schedule,omitempty"`
-	// A cron-based schedule trigger for the materialization pipeline.
+	// A cron-based schedule trigger for batch materialization.
 	CronScheduleTrigger *CronSchedule `json:"cron_schedule_trigger,omitempty"`
+	// A trigger that disables automatic materialization, including the initial
+	// run at creation. Runs are instead triggered through the
+	// `TriggerMaterializationSet` API. Supported only for batch
+	// materializations in a materialization set.
+	ExternalTrigger *ExternalTrigger `json:"external_trigger,omitempty"`
 	// The full name of the feature in Unity Catalog.
 	FeatureName string `json:"feature_name"`
 	// True if this is an online materialized feature. False if it is an offline
@@ -4450,12 +5457,14 @@ type MaterializedFeature struct {
 	// Name of the latest backfill operation on this materialized feature.
 	// Format: operations/{operation_id}.
 	LatestBackfillOperation string `json:"latest_backfill_operation,omitempty"`
+	// The ID of the materialization set containing this materialized feature.
+	// Unset for a materialized feature that is not part of a set.
+	MaterializationSetId string `json:"materialization_set_id,omitempty"`
 	// Server-assigned unique identifier for the materialized feature.
 	MaterializedFeatureId string `json:"materialized_feature_id,omitempty"`
-	// Notification configuration around the materialization job or pipeline
-	// lifecycle. They are applied to every job and pipeline that materializes
-	// this feature. Features which are materialized in the same pipeline will
-	// share the same notification.
+	// Notification configuration around the lifecycle of the job or pipeline
+	// that materializes this feature. Features which are materialized in the
+	// same pipeline will share the same notification.
 	Notifications *MaterializationNotifications `json:"notifications,omitempty"`
 	// Destination for writing feature values to an offline Delta table. The
 	// resulting table is returned as `table_name`.
@@ -4463,11 +5472,13 @@ type MaterializedFeature struct {
 	// Destination for writing feature values to an online Lakebase table. The
 	// resulting table is returned as `table_name`.
 	OnlineStoreConfig *OnlineStoreConfig `json:"online_store_config,omitempty"`
+	// Operations associated with this materialized feature.
+	Operations *MaterializedFeatureOperations `json:"operations,omitempty"`
 	// The ID of the pipeline that materializes this feature. This is only
 	// present for streaming features.
 	PipelineId string `json:"pipeline_id,omitempty"`
-	// The schedule state of the materialization pipeline. Hidden from GraphQL:
-	// being deprecated, so not exposed to Catalog Explorer.
+	// Deprecated: This legacy pipeline setting does not control batch job
+	// scheduling.
 	PipelineScheduleState MaterializedFeaturePipelineScheduleState `json:"pipeline_schedule_state,omitempty"`
 	// The Structured Streaming trigger mode used for materialization. Real-time
 	// mode (RTM) targets sub-second latency for operational workloads;
@@ -4477,7 +5488,8 @@ type MaterializedFeature struct {
 	// The fully qualified Unity Catalog path to the table containing the
 	// materialized feature (Delta table or Lakebase table). Output only.
 	TableName string `json:"table_name,omitempty"`
-	// A trigger that fires when the upstream source table changes.
+	// A trigger that starts batch materialization when the upstream source
+	// table changes.
 	TableTrigger *TableTrigger `json:"table_trigger,omitempty"`
 	// Custom tags to associate with this materialization. They are applied to
 	// the materialization job (for batch features) or pipeline (for streaming
@@ -4498,6 +5510,44 @@ func (s *MaterializedFeature) UnmarshalJSON(b []byte) error {
 }
 
 func (s MaterializedFeature) MarshalJSON() ([]byte, error) {
+	return marshal.Marshal(s)
+}
+
+// Why one materialization set member could not be changed.
+type MaterializedFeatureChangeFailure struct {
+	// Databricks error code name of the failure, for example
+	// "RESOURCE_CONFLICT".
+	ErrorCode string `json:"error_code,omitempty"`
+	// The member that could not be changed.
+	MaterializedFeatureId string `json:"materialized_feature_id,omitempty"`
+	// The failure's message.
+	Message string `json:"message,omitempty"`
+
+	ForceSendFields []string `json:"-" url:"-"`
+}
+
+func (s *MaterializedFeatureChangeFailure) UnmarshalJSON(b []byte) error {
+	return marshal.Unmarshal(b, s)
+}
+
+func (s MaterializedFeatureChangeFailure) MarshalJSON() ([]byte, error) {
+	return marshal.Marshal(s)
+}
+
+// References to operations on a materialized feature.
+type MaterializedFeatureOperations struct {
+	// Name of the latest entity purge operation. Format:
+	// operations/{operation_id}.
+	LatestEntityPurgeOperation string `json:"latest_entity_purge_operation,omitempty"`
+
+	ForceSendFields []string `json:"-" url:"-"`
+}
+
+func (s *MaterializedFeatureOperations) UnmarshalJSON(b []byte) error {
+	return marshal.Unmarshal(b, s)
+}
+
+func (s MaterializedFeatureOperations) MarshalJSON() ([]byte, error) {
 	return marshal.Marshal(s)
 }
 
@@ -4569,7 +5619,8 @@ type Metric struct {
 	RunId string `json:"run_id,omitempty"`
 	// The step at which the metric was logged.
 	Step int64 `json:"step,omitempty"`
-	// The timestamp at which the metric was recorded.
+	// Time at which the metric was recorded, as a Unix timestamp in
+	// milliseconds.
 	Timestamp int64 `json:"timestamp,omitempty"`
 	// The value of the metric.
 	Value float64 `json:"value,omitempty"`
@@ -4695,35 +5746,45 @@ func (s ModelTag) MarshalJSON() ([]byte, error) {
 	return marshal.Marshal(s)
 }
 
+// A version of a registered model in the Workspace Model Registry. Each version
+// points to the model artifacts it was registered from and moves through the
+// stages `None`, `Staging`, `Production` and `Archived`.
 type ModelVersion struct {
-	// Timestamp recorded when this `model_version` was created.
+	// Time when the model version was created, as a Unix timestamp in
+	// milliseconds.
 	CreationTimestamp int64 `json:"creation_timestamp,omitempty"`
-	// Current stage for this `model_version`.
+	// Current stage of the model version. Valid values are `None`, `Staging`,
+	// `Production` and `Archived`. A new model version starts in `None`.
 	CurrentStage string `json:"current_stage,omitempty"`
-	// Description of this `model_version`.
+	// User-provided description of the model version.
 	Description string `json:"description,omitempty"`
-	// Timestamp recorded when metadata for this `model_version` was last
-	// updated.
+	// Time when the metadata of the model version was last updated, as a Unix
+	// timestamp in milliseconds.
 	LastUpdatedTimestamp int64 `json:"last_updated_timestamp,omitempty"`
-	// Unique name of the model
+	// Name of the registered model that the version belongs to.
 	Name string `json:"name,omitempty"`
-	// MLflow run ID used when creating `model_version`, if `source` was
-	// generated by an experiment run stored in MLflow tracking server.
+	// ID of the MLflow run that produced the model artifacts, if `source` comes
+	// from a run in the MLflow tracking server.
 	RunId string `json:"run_id,omitempty"`
-	// Run Link: Direct link to the run that generated this version
+	// URL of the MLflow run that generated the model version, as given in the
+	// create request. It is typically set when the run is hosted on a different
+	// tracking server than the registry.
 	RunLink string `json:"run_link,omitempty"`
-	// URI indicating the location of the source model artifacts, used when
-	// creating `model_version`
+	// URI of the model artifacts that the model version was registered from, as
+	// given in the create request.
 	Source string `json:"source,omitempty"`
-	// Current status of `model_version`
+	// Registration status of the model version. The version can be used once
+	// the status is `READY`.
 	Status ModelVersionStatus `json:"status,omitempty"`
-	// Details on current `status`, if it is pending or failed.
+	// Details on the current `status`, such as the reason why registration
+	// failed.
 	StatusMessage string `json:"status_message,omitempty"`
-	// Tags: Additional metadata key-value pairs for this `model_version`.
+	// Key-value tags attached to the model version.
 	Tags []ModelVersionTag `json:"tags,omitempty"`
 	// User that created this `model_version`.
 	UserId string `json:"user_id,omitempty"`
-	// Model's version number.
+	// Version number of the model version, as a string. Version numbers start
+	// at 1 for each registered model.
 	Version string `json:"version,omitempty"`
 
 	ForceSendFields []string `json:"-" url:"-"`
@@ -4740,7 +5801,8 @@ func (s ModelVersion) MarshalJSON() ([]byte, error) {
 type ModelVersionDatabricks struct {
 	// Creation time of the object, as a Unix timestamp in milliseconds.
 	CreationTimestamp int64 `json:"creation_timestamp,omitempty"`
-
+	// Current stage of the model version. Valid values are `None`, `Staging`,
+	// `Production` and `Archived`.
 	CurrentStage string `json:"current_stage,omitempty"`
 	// User-specified description for the object.
 	Description string `json:"description,omitempty"`
@@ -4754,11 +5816,10 @@ type ModelVersionDatabricks struct {
 	LastUpdatedTimestamp int64 `json:"last_updated_timestamp,omitempty"`
 	// Name of the model.
 	Name string `json:"name,omitempty"`
-	// Open requests for this `model_versions`. Gap in sequence number is
-	// intentional and is done in order to match field sequence numbers of
-	// `ModelVersion` proto message
+	// Open stage transition requests for the model version.
 	OpenRequests []Activity `json:"open_requests,omitempty"`
-
+	// Permission level of the requesting user on the registered model that the
+	// version belongs to.
 	PermissionLevel PermissionLevel `json:"permission_level,omitempty"`
 	// Unique identifier for the MLflow tracking run associated with the source
 	// model artifacts.
@@ -4770,7 +5831,8 @@ type ModelVersionDatabricks struct {
 	// URI that indicates the location of the source model artifacts. This is
 	// used when creating the model version.
 	Source string `json:"source,omitempty"`
-
+	// Registration status of the model version. The version can be used once
+	// the status is `READY`.
 	Status Status `json:"status,omitempty"`
 	// Details on the current status, for example why registration failed.
 	StatusMessage string `json:"status_message,omitempty"`
@@ -4964,6 +6026,8 @@ type OnlineStoreConfig struct {
 	// schema name under the database. Quoting is handled by the backend where
 	// needed, do not pre-quote it.
 	SchemaName string `json:"schema_name"`
+	// Read optimizations for the online table.
+	ServingOptimizations *OnlineStoreConfigServingOptimizations `json:"serving_optimizations,omitempty"`
 	// Prefix for Unity Catalog table name. The materialized feature will be
 	// stored in a Lakebase table with this prefix and a generated postfix.
 	TableNamePrefix string `json:"table_name_prefix"`
@@ -4971,6 +6035,28 @@ type OnlineStoreConfig struct {
 
 func (s *OnlineStoreConfig) UnmarshalJSON(b []byte) error {
 	return marshal.Unmarshal(b, s)
+}
+
+// How the online table is tuned for the reads it will serve. Only supported for
+// streaming materializations.
+type OnlineStoreConfigServingOptimizations struct {
+	// Adds a covering index so SecondaryKeys Features can read all of an
+	// entity's rows from the index alone. The index holds every Feature value,
+	// so Postgres's index limits apply: at most 32 key and value columns in
+	// total, and Features with ARRAY, MAP, STRUCT, APPROX_COUNT_DISTINCT or
+	// APPROX_PERCENTILE values cannot be materialized to a table with this
+	// optimization.
+	SecondaryKeyIndex bool `json:"secondary_key_index,omitempty"`
+
+	ForceSendFields []string `json:"-" url:"-"`
+}
+
+func (s *OnlineStoreConfigServingOptimizations) UnmarshalJSON(b []byte) error {
+	return marshal.Unmarshal(b, s)
+}
+
+func (s OnlineStoreConfigServingOptimizations) MarshalJSON() ([]byte, error) {
+	return marshal.Marshal(s)
 }
 
 type OnlineStoreState string
@@ -5124,6 +6210,16 @@ func (f *PermissionLevel) Type() string {
 	return "PermissionLevel"
 }
 
+// Pip requirements to install in a serving container.
+type PipRequirements struct {
+	// Pip requirement strings (PEP 508) or UC Volume whl paths (/Volumes/...).
+	Requirements []string `json:"requirements"`
+}
+
+func (s *PipRequirements) UnmarshalJSON(b []byte) error {
+	return marshal.Unmarshal(b, s)
+}
+
 // A Protocol Buffer schema paired with the name of the message within it that
 // describes the Kafka payload. A .proto file may declare multiple messages;
 // message_name disambiguates.
@@ -5253,6 +6349,9 @@ func (s PublishTableResponse) MarshalJSON() ([]byte, error) {
 type PurgeFeatureEntitiesMetadata struct {
 	// Time at which the purge operation was created.
 	CreateTime *time.Time `json:"create_time,omitempty"`
+	// Whether this purge deletes matching rows instead of setting feature
+	// values to null.
+	DeleteRows bool `json:"delete_rows,omitempty"`
 	// Fully qualified name of the Unity Catalog Delta table containing the
 	// entity keys to purge.
 	EntitiesTable string `json:"entities_table,omitempty"`
@@ -5285,7 +6384,15 @@ const PurgeFeatureEntitiesMetadataStateFailed PurgeFeatureEntitiesMetadataState 
 
 const PurgeFeatureEntitiesMetadataStatePending PurgeFeatureEntitiesMetadataState = `PENDING`
 
+const PurgeFeatureEntitiesMetadataStatePendingCleanup PurgeFeatureEntitiesMetadataState = `PENDING_CLEANUP`
+
+const PurgeFeatureEntitiesMetadataStatePendingPurge PurgeFeatureEntitiesMetadataState = `PENDING_PURGE`
+
 const PurgeFeatureEntitiesMetadataStateRunning PurgeFeatureEntitiesMetadataState = `RUNNING`
+
+const PurgeFeatureEntitiesMetadataStateRunningCleanup PurgeFeatureEntitiesMetadataState = `RUNNING_CLEANUP`
+
+const PurgeFeatureEntitiesMetadataStateRunningPurge PurgeFeatureEntitiesMetadataState = `RUNNING_PURGE`
 
 const PurgeFeatureEntitiesMetadataStateSucceeded PurgeFeatureEntitiesMetadataState = `SUCCEEDED`
 
@@ -5297,11 +6404,11 @@ func (f *PurgeFeatureEntitiesMetadataState) String() string {
 // Set raw string value and validate it against allowed values
 func (f *PurgeFeatureEntitiesMetadataState) Set(v string) error {
 	switch v {
-	case `CANCELLED`, `FAILED`, `PENDING`, `RUNNING`, `SUCCEEDED`:
+	case `CANCELLED`, `FAILED`, `PENDING`, `PENDING_CLEANUP`, `PENDING_PURGE`, `RUNNING`, `RUNNING_CLEANUP`, `RUNNING_PURGE`, `SUCCEEDED`:
 		*f = PurgeFeatureEntitiesMetadataState(v)
 		return nil
 	default:
-		return fmt.Errorf(`value "%s" is not one of "CANCELLED", "FAILED", "PENDING", "RUNNING", "SUCCEEDED"`, v)
+		return fmt.Errorf(`value "%s" is not one of "CANCELLED", "FAILED", "PENDING", "PENDING_CLEANUP", "PENDING_PURGE", "RUNNING", "RUNNING_CLEANUP", "RUNNING_PURGE", "SUCCEEDED"`, v)
 	}
 }
 
@@ -5313,7 +6420,11 @@ func (f *PurgeFeatureEntitiesMetadataState) Values() []PurgeFeatureEntitiesMetad
 		PurgeFeatureEntitiesMetadataStateCancelled,
 		PurgeFeatureEntitiesMetadataStateFailed,
 		PurgeFeatureEntitiesMetadataStatePending,
+		PurgeFeatureEntitiesMetadataStatePendingCleanup,
+		PurgeFeatureEntitiesMetadataStatePendingPurge,
 		PurgeFeatureEntitiesMetadataStateRunning,
+		PurgeFeatureEntitiesMetadataStateRunningCleanup,
+		PurgeFeatureEntitiesMetadataStateRunningPurge,
 		PurgeFeatureEntitiesMetadataStateSucceeded,
 	}
 }
@@ -5330,6 +6441,13 @@ type PurgeFeatureEntitiesRequest struct {
 	// compute cost of this purge. If not specified, a default budget policy may
 	// be applied.
 	BudgetPolicyId string `json:"budget_policy_id,omitempty"`
+	// If false feature values are set to null on purge but rows are not
+	// deleted. If true then the full rows containing entities are deleted.
+	// Defaults to false. When true, the request must include every feature
+	// which shares the same `table_name` property in their MaterializedFeature.
+	// Features from multiple tables may be included if all features
+	// materialized in each table are included.
+	DeleteRows bool `json:"delete_rows,omitempty"`
 	// Fully qualified name of the Unity Catalog Delta table containing the
 	// entity keys to purge. The table may contain a subset of each feature's
 	// entity-key columns. A partial key match deletes all feature rows matching
@@ -5337,7 +6455,7 @@ type PurgeFeatureEntitiesRequest struct {
 	// are allowed.
 	EntitiesTable string `json:"entities_table"`
 	// Fully qualified names of the features to purge. At least one nonempty
-	// feature name is required. A request may contain at most 10000 features;
+	// feature name is required. A request may contain at most 500 features;
 	// submit additional features in separate requests. Duplicate features are
 	// rejected.
 	Features []string `json:"features"`
@@ -5896,6 +7014,18 @@ func (s *RenameModelResponse) UnmarshalJSON(b []byte) error {
 	return marshal.Unmarshal(b, s)
 }
 
+// An output name for a looked-up feature.
+type RenameOutput struct {
+	// Name of the feature in the feature table.
+	Feature string `json:"feature"`
+	// Output name for the feature.
+	Output string `json:"output"`
+}
+
+func (s *RenameOutput) UnmarshalJSON(b []byte) error {
+	return marshal.Unmarshal(b, s)
+}
+
 // A request-time data source whose value is provided at inference time: offline
 // batch scoring or online serving endpoint
 type RequestSource struct {
@@ -6024,16 +7154,15 @@ func (s *RunData) UnmarshalJSON(b []byte) error {
 
 // Metadata of a single run.
 type RunInfo struct {
-	// URI of the directory where artifacts should be uploaded. This can be a
-	// local path (starting with "/"), or a distributed file system (DFS) path,
-	// like ``s3://bucket/directory`` or ``dbfs:/my/directory``. If not set, the
-	// local ``./mlruns`` directory is chosen.
+	// URI of the directory where the run's artifacts are stored. MLflow sets it
+	// when the run is created, as the `artifact_location` of the run's
+	// experiment followed by `/<run_id>/artifacts`.
 	ArtifactUri string `json:"artifact_uri,omitempty"`
 	// Unix timestamp of when the run ended in milliseconds.
 	EndTime int64 `json:"end_time,omitempty"`
-	// The experiment ID.
+	// ID of the experiment that the run belongs to.
 	ExperimentId string `json:"experiment_id,omitempty"`
-	// Current life cycle stage of the experiment : OneOf("active", "deleted")
+	// Current life cycle stage of the run: `active` or `deleted`.
 	LifecycleStage string `json:"lifecycle_stage,omitempty"`
 	// Unique identifier for the run.
 	RunId string `json:"run_id,omitempty"`
@@ -6111,7 +7240,7 @@ func (f *RunInfoStatus) Type() string {
 
 // Run inputs.
 type RunInputs struct {
-	// Run metrics.
+	// Datasets used as inputs to the run.
 	DatasetInputs []DatasetInput `json:"dataset_inputs,omitempty"`
 	// Model inputs to the Run.
 	ModelInputs []ModelInput `json:"model_inputs,omitempty"`
@@ -6148,11 +7277,29 @@ func (s RunTag) MarshalJSON() ([]byte, error) {
 type SawtoothWindow struct {
 	// Delay is not currently supported for Sawtooth windows.
 	Delay *duration.Duration `json:"delay,omitempty"`
-	// The duration of the window. Must be positive and span more than two days
-	// when set, so that both the batch (N-1 day) and stale-path (N-2 day)
-	// partial aggregates are well defined. The duration need not be a whole
-	// number of days (e.g. 3 days 15 minutes is allowed). Absent means lifetime
-	// (aggregate over the entity's entire history).
+	// The step in use, resolved when the feature was created. Always populated
+	// on read. Features created before this field existed report their
+	// step_duration, or 24 hours when that is unset.
+	EffectiveStepDuration *duration.Duration `json:"effective_step_duration,omitempty"`
+	// When serving switches to a step's batch value, relative to the start of
+	// that step; before then it serves the previous step's. Resolved from
+	// effective_step_duration on every read: 18 hours for a 24-hour step.
+	// Training sets use it to match serving.
+	RefreshCutoffOffset *duration.Duration `json:"refresh_cutoff_offset,omitempty"`
+	// How often the batch-computed part of the window refreshes. The served
+	// window covers between window_duration - step_duration and window_duration
+	// of data. Must be one of 1h, 2h, 3h, 4h, 6h, 8h, 12h or 24h, and
+	// window_duration must be more than twice the step. Defaults to 24h.
+	StepDuration *duration.Duration `json:"step_duration,omitempty"`
+	// How the step is chosen. The value is returned exactly as it was sent at
+	// creation.
+	StepPolicy SawtoothWindowStepPolicy `json:"step_policy,omitempty"`
+	// The duration of the window. Must be positive and span more than twice the
+	// step (two days at the default 24h step) when set, so that both the batch
+	// (N-1 day) and stale-path (N-2 day) partial aggregates are well defined.
+	// The duration need not be a whole number of days (e.g. 3 days 15 minutes
+	// is allowed). Absent means lifetime (aggregate over the entity's entire
+	// history).
 	WindowDuration *duration.Duration `json:"window_duration,omitempty"`
 
 	ForceSendFields []string `json:"-" url:"-"`
@@ -6164,6 +7311,41 @@ func (s *SawtoothWindow) UnmarshalJSON(b []byte) error {
 
 func (s SawtoothWindow) MarshalJSON() ([]byte, error) {
 	return marshal.Marshal(s)
+}
+
+// Controls how the sawtooth window's refresh step is selected.
+type SawtoothWindowStepPolicy string
+
+const SawtoothWindowStepPolicyAuto SawtoothWindowStepPolicy = `AUTO`
+
+// String representation for [fmt.Print]
+func (f *SawtoothWindowStepPolicy) String() string {
+	return string(*f)
+}
+
+// Set raw string value and validate it against allowed values
+func (f *SawtoothWindowStepPolicy) Set(v string) error {
+	switch v {
+	case `AUTO`:
+		*f = SawtoothWindowStepPolicy(v)
+		return nil
+	default:
+		return fmt.Errorf(`value "%s" is not one of "AUTO"`, v)
+	}
+}
+
+// Values returns all possible values for SawtoothWindowStepPolicy.
+//
+// There is no guarantee on the order of the values in the slice.
+func (f *SawtoothWindowStepPolicy) Values() []SawtoothWindowStepPolicy {
+	return []SawtoothWindowStepPolicy{
+		SawtoothWindowStepPolicyAuto,
+	}
+}
+
+// Type always returns SawtoothWindowStepPolicy to satisfy [pflag.Value] interface
+func (f *SawtoothWindowStepPolicy) Type() string {
+	return "SawtoothWindowStepPolicy"
 }
 
 // Scalar data types for request-time field definitions. Only flat (non-nested)
@@ -6358,6 +7540,11 @@ type SdpSource struct {
 	// transformation_sql is specified. Example:
 	// {"type":"struct","fields":[{"name":"col_a","type":"integer","nullable":true,"metadata":{}},{"name":"col_c","type":"integer","nullable":true,"metadata":{}}]}
 	DataframeSchema string `json:"dataframe_schema,omitempty"`
+	// Optional date or ingestion-time pruning configuration for the output
+	// table. Exact event-time filters still apply. Retained even before the
+	// output table exists. Partition/event-time skew must be within the
+	// source's settling delay.
+	DatePartition *DatePartition `json:"date_partition,omitempty"`
 	// Single WHERE clause to filter the pipeline's output table before applying
 	// transformations. Will be row-wise evaluated, so should only include
 	// conditionals and projections.
@@ -6365,8 +7552,8 @@ type SdpSource struct {
 	// The full three-part names of the tables the pipeline reads from. Required
 	// to materialize this feature with a TableTrigger, which starts a run when
 	// these tables update. Each table must exist when the feature is created.
-	// After the pipeline runs, Feature Store checks that it reads from these
-	// tables, and the run fails if it doesn't. At most 100 tables.
+	// Feature Store doesn't confirm that the pipeline reads from these tables.
+	// At most 25 tables.
 	InputTables []string `json:"input_tables,omitempty"`
 	// The full three-part (catalog, schema, table) name of the pipeline's
 	// output table to read from. The table doesn't need to exist until the
@@ -6444,17 +7631,24 @@ func (f *SdpSourceState) Type() string {
 }
 
 type SearchExperiments struct {
-	// String representing a SQL filter condition (e.g. "name ILIKE
-	// 'my-experiment%'")
+	// Filter condition on the experiment name and tags. The `name` attribute
+	// and `tags.<key>` support the operators `=`, `!=`, `LIKE` and `ILIKE`
+	// (case-insensitive `LIKE`), string values are wrapped in single quotes,
+	// and several conditions can be combined with `AND`. No wildcard is added
+	// automatically, so include `%` in a `LIKE` pattern where you need one.
 	Filter string `json:"filter,omitempty"`
-	// Maximum number of experiments desired. Max threshold is 3000.
+	// Maximum number of experiments to return per page. Larger values are
+	// capped by the server, so use `page_token` to retrieve further pages.
 	MaxResults int64 `json:"max_results,omitempty"`
-	// List of columns for ordering search results, which can include experiment
-	// name and last updated timestamp with an optional "DESC" or "ASC"
-	// annotation, where "ASC" is the default. Tiebreaks are done by experiment
-	// id DESC.
+	// Columns to order the results by, each given as `name`, `basename` (the
+	// last segment of the name), `experiment_id`, `creation_time` or
+	// `last_update_time` with an optional `ASC` or `DESC` suffix, where `ASC`
+	// is the default. If omitted, results are ordered by last update time with
+	// the most recently updated experiment first. Tiebreaks are done by
+	// experiment id DESC.
 	OrderBy []string `json:"order_by,omitempty"`
-	// Token indicating the page of experiments to fetch
+	// Page token returned as `next_page_token` by a previous call. Omit it to
+	// fetch the first page.
 	PageToken string `json:"page_token,omitempty"`
 	// Qualifier for type of experiments to be returned. If unspecified, return
 	// only active experiments.
@@ -6498,7 +7692,9 @@ type SearchIssuesRequest struct {
 	// Expires after 15 minutes. Every other argument except `view` must match
 	// the request that returned the token.
 	PageToken string `json:"page_token,omitempty"`
-	// experiments/{experiment}
+	// The experiment to search, as `experiments/{experiment}`, where
+	// `{experiment}` is the experiment ID. For example,
+	// `experiments/1234567890`.
 	Parent string `json:"-" url:"-"`
 	// Case-insensitive substring match on title.
 	Query string `json:"query,omitempty"`
@@ -6645,15 +7841,19 @@ func (s SearchLoggedModelsResponse) MarshalJSON() ([]byte, error) {
 }
 
 type SearchModelVersionsRequest struct {
-	// String filter condition, like "name='my-model-name'". Must be a single
-	// boolean condition, with string values wrapped in single quotes.
+	// Filter condition on `name`, `run_id`, `source` or `tags.<key>`. The
+	// filter must constrain at least one of `name`, `run_id` or `source`.
+	// Conditions use `=`, `!=`, `LIKE` or `ILIKE`, and `run_id` also supports
+	// `IN`. String values are wrapped in single quotes, and several conditions
+	// can be combined with `AND`.
 	Filter string `json:"-" url:"filter,omitempty"`
 	// Maximum number of models desired. Max threshold is 10K.
 	MaxResults int64 `json:"-" url:"max_results,omitempty"`
-	// List of columns to be ordered by including model name, version, stage
-	// with an optional "DESC" or "ASC" annotation, where "ASC" is the default.
-	// Tiebreaks are done by latest stage transition timestamp, followed by name
-	// ASC, followed by version DESC.
+	// Columns to order the results by, each given as `name`, `version`,
+	// `current_stage` or `last_updated_timestamp` with an optional `ASC` or
+	// `DESC` suffix, where `ASC` is the default. Tiebreaks are done by latest
+	// stage transition timestamp, followed by name ASC, followed by version
+	// DESC.
 	OrderBy []string `json:"-" url:"order_by,omitempty"`
 	// Pagination token to go to next page based on previous search query.
 	PageToken string `json:"-" url:"page_token,omitempty"`
@@ -6670,7 +7870,7 @@ func (s SearchModelVersionsRequest) MarshalJSON() ([]byte, error) {
 }
 
 type SearchModelVersionsResponse struct {
-	// Models that match the search criteria
+	// Model versions that match the search filter.
 	ModelVersions []ModelVersion `json:"model_versions,omitempty"`
 	// Pagination token to request next page of models for the same search
 	// query.
@@ -6788,6 +7988,26 @@ func (s SearchRunsResponse) MarshalJSON() ([]byte, error) {
 	return marshal.Marshal(s)
 }
 
+// Returns the values of one entity column that an upstream Feature has stored
+// for the request's other entity columns, as an array. For example, given a
+// Feature with entities (user_id, ad_id), returns the ad_ids stored for the
+// requested user_id. The Feature's source must be a FeatureViewSource that
+// includes `feature`.
+type SecondaryKeys struct {
+	// The upstream Feature whose stored keys are selected.
+	Feature FeatureReference `json:"feature"`
+	// The entity column of the upstream Feature to return values for. It is not
+	// supplied by the request.
+	Key string `json:"key"`
+	// Maximum number of keys to return per entity, in primary key order. Must
+	// not exceed the workspace limit.
+	MaxKeys int64 `json:"max_keys"`
+}
+
+func (s *SecondaryKeys) UnmarshalJSON(b []byte) error {
+	return marshal.Unmarshal(b, s)
+}
+
 // Reference to an entry in a Databricks secret scope.
 type SecretScopeReference struct {
 	// The key within the scope.
@@ -6803,10 +8023,11 @@ func (s *SecretScopeReference) UnmarshalJSON(b []byte) error {
 type SetExperimentTag struct {
 	// ID of the experiment under which to log the tag. Must be provided.
 	ExperimentId string `json:"experiment_id"`
-	// Name of the tag. Keys up to 250 bytes in size are supported.
+	// Key of the tag. Keys are at most 255 characters long. Setting a key that
+	// already exists replaces its value. System tags such as `mlflow.ownerId`,
+	// `mlflow.ownerEmail` and `mlflow.experimentType` cannot be set.
 	Key string `json:"key"`
-	// String value of the tag being logged. Values up to 64KB in size are
-	// supported.
+	// Value of the tag. Values are at most 65535 characters long.
 	Value string `json:"value"`
 }
 
@@ -7168,6 +8389,10 @@ type StreamSource struct {
 	// StructType JSON format (from df.schema.json()). Any subsequent functions
 	// operate against this dataframe.
 	DataframeSchema string `json:"dataframe_schema,omitempty"`
+	// Optional date or ingestion-time pruning configuration. Exact event-time
+	// filters still apply. Partition/event-time skew must be within the
+	// source's settling delay.
+	DatePartition *DatePartition `json:"date_partition,omitempty"`
 	// The filter condition applied to the source data before aggregation.
 	FilterCondition string `json:"filter_condition,omitempty"`
 	// Three-part full name of the Stream (catalog.schema.stream).
@@ -7204,6 +8429,12 @@ type StreamingMode struct {
 	// The desired data freshness for feature materialization, expressed as a
 	// duration string (e.g. "1 minute").
 	FreshnessTarget string `json:"freshness_target,omitempty"`
+	// Maximum rows per second written to the online store by this feature's
+	// streaming flow. Unset means no cap. Rolling-window and sawtooth-window
+	// aggregation features support it on their streaming leg; column-selection
+	// features do not. Materialized features which are computed together use
+	// the smallest value set among them.
+	MaxRowsPerSecond int `json:"max_rows_per_second,omitempty"`
 	// The type of streaming mode used by the materialization pipeline.
 	Mode StreamingModeStreamingModeType `json:"mode,omitempty"`
 	// Number of shuffle partitions for streaming materialization of this
@@ -7298,12 +8529,78 @@ func (s *SumFunction) UnmarshalJSON(b []byte) error {
 	return marshal.Unmarshal(b, s)
 }
 
-// A trigger that fires when the upstream source table changes.
+// A trigger that starts batch materialization when the feature's source table
+// changes: a DeltaTableSource's table, or an SdpSource's input_tables.
 type TableTrigger struct {
+	// Which source table updates trigger a materialization run. If not set, any
+	// source table update triggers a run.
+	Condition TableTriggerTableTriggerCondition `json:"condition,omitempty"`
+	// The minimum time between two triggered runs, so a frequently updated
+	// source table does not trigger runs too often. If not set, a feature with
+	// a sliding window uses half its slide_duration and a feature with a
+	// tumbling window uses half its window_duration, clamped to between 5
+	// minutes and 1 hour. Other features have no minimum.
+	MinTimeBetweenTriggers *duration.Duration `json:"min_time_between_triggers,omitempty"`
+	// Whether automatic materialization is paused. Defaults to `false`.
+	// Supported only for materializations in a materialization set. Use the
+	// `UpdateMaterializationSet` API to pause or resume the set.
+	//
+	// Pausing does not cancel running or queued runs. Runs can still be
+	// triggered through the `TriggerMaterializationSet` API. Resuming does not
+	// submit a run. Creating a paused materialization skips its initial run.
+	Paused bool `json:"paused,omitempty"`
+	// How long the source table must go without updates before a run starts, so
+	// a series of updates settles before the run. If not set, a run starts as
+	// soon as the source table updates.
+	WaitAfterLastChange *duration.Duration `json:"wait_after_last_change,omitempty"`
+
+	ForceSendFields []string `json:"-" url:"-"`
 }
 
 func (s *TableTrigger) UnmarshalJSON(b []byte) error {
 	return marshal.Unmarshal(b, s)
+}
+
+func (s TableTrigger) MarshalJSON() ([]byte, error) {
+	return marshal.Marshal(s)
+}
+
+// Which source table updates trigger a materialization run.
+type TableTriggerTableTriggerCondition string
+
+const TableTriggerTableTriggerConditionTableTriggerConditionAllUpdated TableTriggerTableTriggerCondition = `TABLE_TRIGGER_CONDITION_ALL_UPDATED`
+
+const TableTriggerTableTriggerConditionTableTriggerConditionAnyUpdated TableTriggerTableTriggerCondition = `TABLE_TRIGGER_CONDITION_ANY_UPDATED`
+
+// String representation for [fmt.Print]
+func (f *TableTriggerTableTriggerCondition) String() string {
+	return string(*f)
+}
+
+// Set raw string value and validate it against allowed values
+func (f *TableTriggerTableTriggerCondition) Set(v string) error {
+	switch v {
+	case `TABLE_TRIGGER_CONDITION_ALL_UPDATED`, `TABLE_TRIGGER_CONDITION_ANY_UPDATED`:
+		*f = TableTriggerTableTriggerCondition(v)
+		return nil
+	default:
+		return fmt.Errorf(`value "%s" is not one of "TABLE_TRIGGER_CONDITION_ALL_UPDATED", "TABLE_TRIGGER_CONDITION_ANY_UPDATED"`, v)
+	}
+}
+
+// Values returns all possible values for TableTriggerTableTriggerCondition.
+//
+// There is no guarantee on the order of the values in the slice.
+func (f *TableTriggerTableTriggerCondition) Values() []TableTriggerTableTriggerCondition {
+	return []TableTriggerTableTriggerCondition{
+		TableTriggerTableTriggerConditionTableTriggerConditionAllUpdated,
+		TableTriggerTableTriggerConditionTableTriggerConditionAnyUpdated,
+	}
+}
+
+// Type always returns TableTriggerTableTriggerCondition to satisfy [pflag.Value] interface
+func (f *TableTriggerTableTriggerCondition) Type() string {
+	return "TableTriggerTableTriggerCondition"
 }
 
 // Details required to test a registry webhook.
@@ -7353,8 +8650,9 @@ type TimeWindow struct {
 	// tumbling and fixed-duration sliding windows first emit at an
 	// offset-aligned boundary after a full window can be formed. If unset,
 	// lifetime sliding windows and rolling windows emit as soon as eligible
-	// source data exists. Not currently supported for sawtooth windows or for
-	// Features with a stream source.
+	// source data exists. For sawtooth windows, start_time must not be later
+	// than the time the Feature is created. Not supported for rolling windows
+	// on Features with a stream source.
 	StartTime *time.Time `json:"start_time,omitempty"`
 
 	Tumbling *TumblingWindow `json:"tumbling,omitempty"`
@@ -7464,6 +8762,49 @@ func (s *TransitionStageResponse) UnmarshalJSON(b []byte) error {
 	return marshal.Unmarshal(b, s)
 }
 
+// Request to trigger materialization for a materialization set.
+type TriggerMaterializationSetRequest struct {
+	// The ID of the materialization set to trigger.
+	MaterializationSetId string `json:"-" url:"-"`
+	// Time used to evaluate feature values. If omitted, materialization uses
+	// the current time. Configured windows and delays still apply. Precision is
+	// milliseconds; sub-millisecond fractions are truncated.
+	//
+	// Must not be in the future. Batch jobs reject a time earlier than a target
+	// snapshot's retained evaluation time. That check occurs during execution:
+	// the affected run fails with "materialization_time ... precedes the
+	// snapshot evaluation time ...", and the failure is reported in the
+	// operation's run progress.
+	//
+	// Uses source data available at execution time. Does not guarantee
+	// recomputation of previously materialized values.
+	MaterializationTime *time.Time `json:"materialization_time,omitempty"`
+	// Idempotency token in UUID format. Reusing it returns the original
+	// operation without starting additional runs, even if the request differs
+	// or the operation has finished. If omitted, each request triggers
+	// independently. Supply a token to recover an uncertain submission by
+	// retrying with the same request_id; requests without one cannot resume it.
+	RequestId string `json:"request_id,omitempty"`
+
+	ForceSendFields []string `json:"-" url:"-"`
+}
+
+func (s *TriggerMaterializationSetRequest) UnmarshalJSON(b []byte) error {
+	return marshal.Unmarshal(b, s)
+}
+
+func (s TriggerMaterializationSetRequest) MarshalJSON() ([]byte, error) {
+	return marshal.Marshal(s)
+}
+
+// Result of a successful `TriggerMaterializationSet` operation.
+type TriggerMaterializationSetResponse struct {
+}
+
+func (s *TriggerMaterializationSetResponse) UnmarshalJSON(b []byte) error {
+	return marshal.Unmarshal(b, s)
+}
+
 type TumblingWindow struct {
 	// Non-negative analytic lag that evaluates the window this far in the past.
 	// Use this for timing variations unrelated to source lateness, such as a
@@ -7543,8 +8884,8 @@ func (s *UpdateCommentResponse) UnmarshalJSON(b []byte) error {
 type UpdateExperiment struct {
 	// ID of the associated experiment.
 	ExperimentId string `json:"experiment_id"`
-	// If provided, the experiment's name is changed to the new name. The new
-	// name must be unique.
+	// New name for the experiment, as an absolute path in the workspace. The
+	// new name must be unique.
 	NewName string `json:"new_name,omitempty"`
 
 	ForceSendFields []string `json:"-" url:"-"`
@@ -7597,7 +8938,10 @@ func (s UpdateFeatureTagRequest) MarshalJSON() ([]byte, error) {
 type UpdateIssueRequest struct {
 	// `issue.name` identifies the target.
 	Issue Issue `json:"issue"`
-	// experiments/{experiment}/issues/{issue}
+	// The Issue's resource name, as `experiments/{experiment}/issues/{issue}`,
+	// where `{experiment}` is the experiment ID and `{issue}` is the Issue ID:
+	// `iss-` followed by 32 lowercase hex digits. For example,
+	// `experiments/1234567890/issues/iss-0123456789abcdef0123456789abcdef`.
 	Name string `json:"-" url:"-"`
 	// Accepts title, description, status, severity, categories, tags,
 	// last_seen_time, and metadata.<key>. A path with an empty value clears the
@@ -7629,13 +8973,69 @@ func (s *UpdateKafkaConfigRequest) UnmarshalJSON(b []byte) error {
 	return marshal.Unmarshal(b, s)
 }
 
+type UpdateMaterializationSetRequest struct {
+	// The desired state of the materialization set. `materialization_set_id`
+	// identifies the set.
+	//
+	// A request that changes pause settings must leave the same effective
+	// `paused` value for all retained eligible batch members with a cron
+	// schedule or table trigger. Streaming and sawtooth materializations retain
+	// their existing pause settings.
+	MaterializationSet MaterializationSet `json:"materialization_set"`
+	// Server-assigned unique identifier for the materialization set.
+	MaterializationSetId string `json:"-" url:"-"`
+	// Idempotency token for the request. A second request carrying a token that
+	// has already been used returns the operation the first one created,
+	// whatever state it reached, and changes nothing further. The token is not
+	// checked against the rest of the request. Omit it and each request updates
+	// independently.
+	RequestId string `json:"-" url:"request_id,omitempty"`
+	// The fields to update, relative to the materialization set. Supported
+	// values are `materialized_features`, `*`, and the pause-only paths
+	// `materialized_features.*.cron_schedule_trigger.paused` and
+	// `materialized_features.*.table_trigger.paused`.
+	//
+	// The `materialized_features` mask updates retained members and deletes
+	// omitted materialized features. The `*` mask selects all fields of the set
+	// and follows the same membership rules. Adding members is not supported.
+	//
+	// Broad masks support changing pause and notifications together. Include
+	// every member to preserve membership. An omitted `paused` is reset to
+	// `false`.
+	//
+	// Pause-only paths may be combined with each other, but cannot be mixed
+	// with `materialized_features` or `*`, whose omitted-member semantics
+	// differ. Each supplied member identifies an existing member by feature
+	// name, online store name (for online destinations), and streaming mode.
+	// Supply its matching cron or table trigger with `paused`; other settings
+	// need not be supplied and are ignored. The wildcard addresses supplied
+	// members, not array positions. Omitted members are unchanged, never
+	// deleted. Adding members or changing trigger types is not supported. A
+	// selected, omitted `paused` means `false`. Eligible automatic batch
+	// members must have a uniform pause value. Streaming and sawtooth members
+	// are unchanged by pause updates.
+	//
+	// Fields outside the mask are unchanged. With broad masks, trigger types
+	// and settings other than `paused` must remain unchanged in the request.
+	UpdateMask fieldmask.FieldMask `json:"-" url:"update_mask"`
+
+	ForceSendFields []string `json:"-" url:"-"`
+}
+
+func (s *UpdateMaterializationSetRequest) UnmarshalJSON(b []byte) error {
+	return marshal.Unmarshal(b, s)
+}
+
+func (s UpdateMaterializationSetRequest) MarshalJSON() ([]byte, error) {
+	return marshal.Marshal(s)
+}
+
 type UpdateMaterializedFeatureRequest struct {
 	// The materialized feature to update.
 	MaterializedFeature MaterializedFeature `json:"materialized_feature"`
 	// Server-assigned unique identifier for the materialized feature.
 	MaterializedFeatureId string `json:"-" url:"-"`
-	// Provide the materialization feature fields which should be updated.
-	// Currently, only the pipeline_state field can be updated.
+	// The fields to update. Only `pipeline_schedule_state` is supported.
 	UpdateMask string `json:"-" url:"update_mask"`
 }
 
@@ -7669,7 +9069,7 @@ func (s *UpdateModelResponse) UnmarshalJSON(b []byte) error {
 }
 
 type UpdateModelVersionRequest struct {
-	// If provided, updates the description for this `registered_model`.
+	// New description for the model version.
 	Description string `json:"description,omitempty"`
 	// Name of the registered model
 	Name string `json:"name"`
@@ -7688,7 +9088,7 @@ func (s UpdateModelVersionRequest) MarshalJSON() ([]byte, error) {
 }
 
 type UpdateModelVersionResponse struct {
-	// Return new version number generated for this model in registry.
+	// The updated model version.
 	ModelVersion *ModelVersion `json:"model_version,omitempty"`
 }
 

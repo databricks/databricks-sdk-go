@@ -10,7 +10,7 @@
 //
 // - [agentkit.AgentKitAPI]: APIs for managing agent memory and durable session state.
 //
-// - [aifunctions.AiFunctionsAPI]: Transform and enrich data with AI on Databricks.
+// - [aifunctions.AiFunctionsAPI]: Transform and enrich data with AI.
 //
 // - [catalog.AiGatewayAPI]: Govern AI workloads in Unity Catalog.
 //
@@ -31,6 +31,8 @@
 // - [apps.AppsSettingsAPI]: Apps Settings manage the settings for the Apps service on a customer's Databricks instance.
 //
 // - [catalog.ArtifactAllowlistsAPI]: In Databricks Runtime 13.3 and above, you can add libraries and init scripts to the `allowlist` in UC so that users can use these artifacts on compute configured with shared access mode.
+//
+// - [iam.AssumeGroupAPI]: Manage the workspace's restricted sharing groups.
 //
 // - [settings.AutomaticClusterUpdateAPI]: Controls whether automatic cluster update is enabled for the current workspace.
 //
@@ -61,6 +63,8 @@
 // - [compute.CommandExecutionAPI]: This API allows execution of Python, Scala, SQL, or R commands on running Databricks Clusters.
 //
 // - [settings.ComplianceSecurityProfileAPI]: Controls whether to enable the compliance security profile for the current workspace.
+//
+// - [computemigrations.ComputeMigrationsAPI]: Manage migrations of Classic compute workloads to Serverless.
 //
 // - [catalog.ConnectionsAPI]: A connection represents an external data source for use within Databricks.
 //
@@ -160,6 +164,10 @@
 //
 // - [dashboards.GenieAPI]: Genie provides a no-code experience for business users, powered by AI/BI.
 //
+// - [genieagents.GenieAgentsAPI]: Genie provides a no-code experience for business users, powered by AI/BI.
+//
+// - [geniemigrate.GenieMigrateAPI]: Use the Genie Migrate API to create and manage migration projects and the source files to convert.
+//
 // - [workspace.GitCredentialsAPI]: Registers personal access token for Databricks to do operations on behalf of the user.
 //
 // - [compute.GlobalInitScriptsAPI]: The Global Init Scripts API enables Workspace administrators to configure global initialization scripts for their workspace.
@@ -182,11 +190,15 @@
 //
 // - [jobs.JobsAPI]: The Jobs API allows you to create, edit, and delete jobs.
 //
+// - [knowledge.KnowledgeAPI]: Create and manage knowledge pages — business terms and concepts organized by domain and linked to tables, dashboards, notebooks, and other assets so users can discover trusted, governed definitions.
+//
 // - [knowledgeassistants.KnowledgeAssistantsAPI]: Manage legacy Knowledge Assistants and related resources.
 //
 // - [dashboards.LakeviewAPI]: These APIs provide specific management operations for Lakeview dashboards.
 //
 // - [dashboards.LakeviewEmbeddedAPI]: Token-based Lakeview APIs for embedding dashboards in external applications.
+//
+// - [lakewatch.LakewatchAPI]: Manage Lakewatch: security-analytics data sources, detection rules, and per-catalog configuration.
 //
 // - [compute.LibrariesAPI]: The Libraries API allows you to install and uninstall libraries and get the status of libraries on a cluster.
 //
@@ -302,6 +314,8 @@
 //
 // - [catalog.SecretsUcAPI]: A secret is a Unity Catalog securable object that stores sensitive credential data (such as passwords, tokens, and keys) within a three-level namespace (**catalog_name.schema_name.secret_name**).
 //
+// - [compute.ServerlessComputeServiceAPI]: ServerlessCompute Service API.
+//
 // - [oauth2.ServicePrincipalFederationPolicyAPI]: These APIs manage service principal federation policies.
 //
 // - [oauth2.ServicePrincipalSecretsAPI]: These APIs enable administrators to manage service principal secrets.
@@ -324,9 +338,13 @@
 //
 // - [sharing.SharesAPI]: A share is a container instantiated with :method:shares/create.
 //
+// - [softwareartifacts.SoftwareArtifactsAPI]: Manage software artifacts and their versions in Unity Catalog.
+//
 // - [settings.SqlResultsDownloadAPI]: Controls whether users within the workspace are allowed to download results from the SQL Editor and AI/BI Dashboards UIs.
 //
 // - [sql.StatementExecutionAPI]: The Databricks SQL Statement Execution API can be used to execute SQL statements on a SQL warehouse and fetch the result.
+//
+// - [statementexecutionv2.StatementExecutionV2API]: The Statement Execution API v2 can be used to execute SQL statements on a SQL warehouse and fetch the result.
 //
 // - [provisioning.StorageAPI]: These APIs manage storage configurations for this workspace.
 //
@@ -362,7 +380,7 @@
 //
 // - [vectorsearch.VectorSearchEndpointsAPI]: **Endpoint**: Represents the compute resources to host AI Search indexes.
 //
-// - [vectorsearch.VectorSearchIndexesAPI]: **Index**: An efficient representation of your embedding vectors that supports real-time and efficient approximate nearest neighbor (ANN) search queries.
+// - [vectorsearch.VectorSearchIndexesAPI]: **Index**: An efficient representation of your data that supports real-time vector (approximate nearest neighbor, ANN), full-text keyword, and hybrid search queries.
 //
 // - [catalog.VolumesAPI]: Volumes are a Unity Catalog (UC) capability for accessing, storing, governing, organizing, and processing files.
 //
@@ -380,6 +398,8 @@
 //
 // - [tags.WorkspaceEntityTagAssignmentsAPI]: Manage tag assignments on workspace-scoped objects.
 //
+// - [workspacefilesv2.WorkspaceFilesV2API]: Lists the objects in a workspace directory, one page at a time.
+//
 // - [iamv2.WorkspaceIamV2API]: These APIs are used to manage identities and the workspace access of these identities in Databricks.
 //
 // - [settings.WorkspaceNetworkConfigurationAPI]: These APIs allow configuration of network settings for Databricks workspaces by selecting which network policy to associate with the workspace.
@@ -387,6 +407,8 @@
 // - [settingsv2.WorkspaceSettingsV2API]: APIs to manage workspace level settings.
 //
 // - [provisioning.WorkspacesAPI]: These APIs manage workspaces for this account.
+//
+// - [zeroops.ZeroOpsAPI]: Manage Genie ZeroOps Agents.
 package service
 
 import (
@@ -400,6 +422,7 @@ import (
 	"github.com/databricks/databricks-sdk-go/service/catalog"
 	"github.com/databricks/databricks-sdk-go/service/cleanrooms"
 	"github.com/databricks/databricks-sdk-go/service/compute"
+	"github.com/databricks/databricks-sdk-go/service/computemigrations"
 	"github.com/databricks/databricks-sdk-go/service/dashboards"
 	"github.com/databricks/databricks-sdk-go/service/database"
 	"github.com/databricks/databricks-sdk-go/service/dataclassification"
@@ -408,10 +431,14 @@ import (
 	"github.com/databricks/databricks-sdk-go/service/domains"
 	"github.com/databricks/databricks-sdk-go/service/environments"
 	"github.com/databricks/databricks-sdk-go/service/files"
+	"github.com/databricks/databricks-sdk-go/service/genieagents"
+	"github.com/databricks/databricks-sdk-go/service/geniemigrate"
 	"github.com/databricks/databricks-sdk-go/service/iam"
 	"github.com/databricks/databricks-sdk-go/service/iamv2"
 	"github.com/databricks/databricks-sdk-go/service/jobs"
+	"github.com/databricks/databricks-sdk-go/service/knowledge"
 	"github.com/databricks/databricks-sdk-go/service/knowledgeassistants"
+	"github.com/databricks/databricks-sdk-go/service/lakewatch"
 	"github.com/databricks/databricks-sdk-go/service/marketplace"
 	"github.com/databricks/databricks-sdk-go/service/ml"
 	"github.com/databricks/databricks-sdk-go/service/networking"
@@ -425,11 +452,15 @@ import (
 	"github.com/databricks/databricks-sdk-go/service/settings"
 	"github.com/databricks/databricks-sdk-go/service/settingsv2"
 	"github.com/databricks/databricks-sdk-go/service/sharing"
+	"github.com/databricks/databricks-sdk-go/service/softwareartifacts"
 	"github.com/databricks/databricks-sdk-go/service/sql"
+	"github.com/databricks/databricks-sdk-go/service/statementexecutionv2"
 	"github.com/databricks/databricks-sdk-go/service/supervisoragents"
 	"github.com/databricks/databricks-sdk-go/service/tags"
 	"github.com/databricks/databricks-sdk-go/service/vectorsearch"
 	"github.com/databricks/databricks-sdk-go/service/workspace"
+	"github.com/databricks/databricks-sdk-go/service/workspacefilesv2"
+	"github.com/databricks/databricks-sdk-go/service/zeroops"
 )
 
 // adding this trick for godoc to use it as relative import, so that we have
@@ -453,6 +484,7 @@ var (
 	_ *apps.AppsAPI                                       = nil
 	_ *apps.AppsSettingsAPI                               = nil
 	_ *catalog.ArtifactAllowlistsAPI                      = nil
+	_ *iam.AssumeGroupAPI                                 = nil
 	_ *settings.AutomaticClusterUpdateAPI                 = nil
 	_ *billing.BillableUsageAPI                           = nil
 	_ *billing.BudgetPolicyAPI                            = nil
@@ -468,6 +500,7 @@ var (
 	_ *compute.ClustersAPI                                = nil
 	_ *compute.CommandExecutionAPI                        = nil
 	_ *settings.ComplianceSecurityProfileAPI              = nil
+	_ *computemigrations.ComputeMigrationsAPI             = nil
 	_ *catalog.ConnectionsAPI                             = nil
 	_ *marketplace.ConsumerFulfillmentsAPI                = nil
 	_ *marketplace.ConsumerInstallationsAPI               = nil
@@ -517,6 +550,8 @@ var (
 	_ *ml.ForecastingAPI                                  = nil
 	_ *catalog.FunctionsAPI                               = nil
 	_ *dashboards.GenieAPI                                = nil
+	_ *genieagents.GenieAgentsAPI                         = nil
+	_ *geniemigrate.GenieMigrateAPI                       = nil
 	_ *workspace.GitCredentialsAPI                        = nil
 	_ *compute.GlobalInitScriptsAPI                       = nil
 	_ *catalog.GrantsAPI                                  = nil
@@ -528,9 +563,11 @@ var (
 	_ *settings.IpAccessListsAPI                          = nil
 	_ *settings.AccountIpAccessListsAPI                   = nil
 	_ *jobs.JobsAPI                                       = nil
+	_ *knowledge.KnowledgeAPI                             = nil
 	_ *knowledgeassistants.KnowledgeAssistantsAPI         = nil
 	_ *dashboards.LakeviewAPI                             = nil
 	_ *dashboards.LakeviewEmbeddedAPI                     = nil
+	_ *lakewatch.LakewatchAPI                             = nil
 	_ *compute.LibrariesAPI                               = nil
 	_ *settings.LlmProxyPartnerPoweredAccountAPI          = nil
 	_ *settings.LlmProxyPartnerPoweredEnforceAPI          = nil
@@ -588,6 +625,7 @@ var (
 	_ *catalog.SchemasAPI                                 = nil
 	_ *workspace.SecretsAPI                               = nil
 	_ *catalog.SecretsUcAPI                               = nil
+	_ *compute.ServerlessComputeServiceAPI                = nil
 	_ *oauth2.ServicePrincipalFederationPolicyAPI         = nil
 	_ *oauth2.ServicePrincipalSecretsAPI                  = nil
 	_ *oauth2.ServicePrincipalSecretsProxyAPI             = nil
@@ -599,8 +637,10 @@ var (
 	_ *settings.AccountSettingsAPI                        = nil
 	_ *settingsv2.AccountSettingsV2API                    = nil
 	_ *sharing.SharesAPI                                  = nil
+	_ *softwareartifacts.SoftwareArtifactsAPI             = nil
 	_ *settings.SqlResultsDownloadAPI                     = nil
 	_ *sql.StatementExecutionAPI                          = nil
+	_ *statementexecutionv2.StatementExecutionV2API       = nil
 	_ *provisioning.StorageAPI                            = nil
 	_ *catalog.StorageCredentialsAPI                      = nil
 	_ *catalog.AccountStorageCredentialsAPI               = nil
@@ -627,8 +667,10 @@ var (
 	_ *catalog.WorkspaceBindingsAPI                       = nil
 	_ *settings.WorkspaceConfAPI                          = nil
 	_ *tags.WorkspaceEntityTagAssignmentsAPI              = nil
+	_ *workspacefilesv2.WorkspaceFilesV2API               = nil
 	_ *iamv2.WorkspaceIamV2API                            = nil
 	_ *settings.WorkspaceNetworkConfigurationAPI          = nil
 	_ *settingsv2.WorkspaceSettingsV2API                  = nil
 	_ *provisioning.WorkspacesAPI                         = nil
+	_ *zeroops.ZeroOpsAPI                                 = nil
 )

@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http"
+	"slices"
 	"strings"
 
 	"github.com/databricks/databricks-sdk-go/client"
@@ -79,6 +80,20 @@ func (a *sandboxImpl) DeleteSandbox(ctx context.Context, request DeleteSandboxRe
 	}
 	err := a.client.Do(ctx, http.MethodDelete, path, headers, queryParams, request, nil)
 	return err
+}
+
+func (a *sandboxImpl) DownloadFile(ctx context.Context, request DownloadFileRequest) (*DownloadFileResponse, error) {
+	var downloadFileResponse DownloadFileResponse
+	path := fmt.Sprintf("/api/2.0/sandbox-files/%v/content", request.Parent)
+	queryParams := make(map[string]any)
+	headers := make(map[string]string)
+	headers["Accept"] = "application/octet-stream"
+	cfg := a.client.Config
+	if cfg.WorkspaceID != "" {
+		headers["X-Databricks-Workspace-Id"] = cfg.WorkspaceID
+	}
+	err := a.client.Do(ctx, http.MethodGet, path, headers, queryParams, request, &downloadFileResponse)
+	return &downloadFileResponse, err
 }
 
 func (a *sandboxImpl) ExecuteCommandSync(ctx context.Context, request ExecuteCommandSyncRequest) (*ExecuteCommandSyncResponse, error) {
@@ -185,7 +200,9 @@ func (a *sandboxImpl) internalListDirectoryContents(ctx context.Context, request
 	return &listDirectoryContentsResponse, err
 }
 
-// Lists all Sandboxes.
+// Lists the sandboxes in the workspace that are visible to the caller,
+// including stopped sandboxes. Sandboxes that are being deleted are not
+// returned.
 func (a *sandboxImpl) ListSandboxes(ctx context.Context, request ListSandboxesRequest) listing.Iterator[Sandbox] {
 
 	getNextPage := func(ctx context.Context, req ListSandboxesRequest) (*ListSandboxesResponse, error) {
@@ -210,7 +227,9 @@ func (a *sandboxImpl) ListSandboxes(ctx context.Context, request ListSandboxesRe
 	return iterator
 }
 
-// Lists all Sandboxes.
+// Lists the sandboxes in the workspace that are visible to the caller,
+// including stopped sandboxes. Sandboxes that are being deleted are not
+// returned.
 func (a *sandboxImpl) ListSandboxesAll(ctx context.Context, request ListSandboxesRequest) ([]Sandbox, error) {
 	iterator := a.ListSandboxes(ctx, request)
 	return listing.ToSlice[Sandbox](ctx, iterator)
@@ -295,4 +314,25 @@ func (a *sandboxImpl) UpdateSandbox(ctx context.Context, request UpdateSandboxRe
 	}
 	err := a.client.Do(ctx, http.MethodPatch, path, headers, queryParams, request.Sandbox, &sandbox)
 	return &sandbox, err
+}
+
+func (a *sandboxImpl) UploadFile(ctx context.Context, request UploadFileRequest) error {
+	path := fmt.Sprintf("/api/2.0/sandbox-files/%v/content", request.Parent)
+	queryParams := make(map[string]any)
+
+	if request.Overwrite != false || slices.Contains(request.ForceSendFields, "Overwrite") {
+		queryParams["overwrite"] = request.Overwrite
+	}
+
+	if request.Path != "" || slices.Contains(request.ForceSendFields, "Path") {
+		queryParams["path"] = request.Path
+	}
+	headers := make(map[string]string)
+	headers["Content-Type"] = "application/octet-stream"
+	cfg := a.client.Config
+	if cfg.WorkspaceID != "" {
+		headers["X-Databricks-Workspace-Id"] = cfg.WorkspaceID
+	}
+	err := a.client.Do(ctx, http.MethodPut, path, headers, queryParams, request.Contents, nil)
+	return err
 }

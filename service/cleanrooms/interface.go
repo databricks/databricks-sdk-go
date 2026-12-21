@@ -12,10 +12,13 @@ import (
 // Deprecated: Do not use this interface, it will be removed in a future version of the SDK.
 type CleanRoomAssetRevisionsService interface {
 
-	// Get a specific revision of an asset
+	// Retrieve an asset as it was stored at the revision identified by the
+	// etag. The request returns NOT_FOUND if the asset or etag does not exist.
 	Get(ctx context.Context, request GetCleanRoomAssetRevisionRequest) (*CleanRoomAsset, error)
 
-	// List revisions for an asset
+	// List the stored versions of an asset, ordered from newest to oldest. Each
+	// notebook version is identified by its etag, which can be used to retrieve
+	// that revision.
 	List(ctx context.Context, request ListCleanRoomAssetRevisionsRequest) (*ListCleanRoomAssetRevisionsResponse, error)
 }
 
@@ -33,7 +36,10 @@ type CleanRoomAssetsService interface {
 	// clean room owner.
 	Create(ctx context.Context, request CreateCleanRoomAssetRequest) (*CleanRoomAsset, error)
 
-	// Submit an asset review
+	// Submit a review of the latest asset version on behalf of the caller's
+	// collaborator. The caller must have the MODIFY CLEAN ROOM privilege. The
+	// review etag must match the latest version; reviews of earlier versions
+	// are rejected.
 	CreateCleanRoomAssetReview(ctx context.Context, request CreateCleanRoomAssetReviewRequest) (*CreateCleanRoomAssetReviewResponse, error)
 
 	// Delete a clean room asset - unshare/remove the asset from the clean room
@@ -42,7 +48,9 @@ type CleanRoomAssetsService interface {
 	// Get the details of a clean room asset by its type and full name.
 	Get(ctx context.Context, request GetCleanRoomAssetRequest) (*CleanRoomAsset, error)
 
-	// List assets.
+	// List the assets in a clean room. Listed assets do not include their
+	// asset-type specific details, such as table columns or notebook content;
+	// use the get method to retrieve them.
 	List(ctx context.Context, request ListCleanRoomAssetsRequest) (*ListCleanRoomAssetsResponse, error)
 
 	// Update a clean room asset. For example, updating the content of a
@@ -57,19 +65,25 @@ type CleanRoomAssetsService interface {
 // Deprecated: Do not use this interface, it will be removed in a future version of the SDK.
 type CleanRoomAutoApprovalRulesService interface {
 
-	// Create an auto-approval rule
+	// Create an auto-approval rule owned by the caller's collaborator. The
+	// caller must own the clean room or have the MANAGE privilege.
+	// Auto-approval rules are not supported in packaged clean rooms.
 	Create(ctx context.Context, request CreateCleanRoomAutoApprovalRuleRequest) (*CleanRoomAutoApprovalRule, error)
 
-	// Delete a auto-approval rule by rule ID
+	// Delete an auto-approval rule owned by the caller's collaborator. The
+	// caller must own the clean room or have the MANAGE privilege.
 	Delete(ctx context.Context, request DeleteCleanRoomAutoApprovalRuleRequest) error
 
 	// Get a auto-approval rule by rule ID
 	Get(ctx context.Context, request GetCleanRoomAutoApprovalRuleRequest) (*CleanRoomAutoApprovalRule, error)
 
-	// List all auto-approval rules for the caller
+	// List the auto-approval rules owned by the caller's collaborator in the
+	// clean room, newest first. Rules owned by other collaborators are not
+	// returned.
 	List(ctx context.Context, request ListCleanRoomAutoApprovalRulesRequest) (*ListCleanRoomAutoApprovalRulesResponse, error)
 
-	// Update a auto-approval rule by rule ID
+	// Auto-approval rules are currently immutable. This method returns
+	// NOT_IMPLEMENTED. To change a rule, delete it and create a new rule.
 	Update(ctx context.Context, request UpdateCleanRoomAutoApprovalRuleRequest) (*CleanRoomAutoApprovalRule, error)
 }
 
@@ -94,11 +108,11 @@ type CleanRoomTaskRunsService interface {
 type CleanRoomsService interface {
 
 	// Create a new clean room with the specified collaborators. This method is
-	// asynchronous; the returned name field inside the clean_room field can be
-	// used to poll the clean room status, using the [cleanrooms/get] method.
-	// When this method returns, the clean room will be in a PROVISIONING state,
-	// with only name, owner, comment, created_at and status populated. The
-	// clean room will be usable once it enters an ACTIVE state.
+	// asynchronous; the name field of the returned clean room can be used to
+	// poll the clean room status, using the [cleanrooms/get] method. When this
+	// method returns, the clean room will be in a PROVISIONING state, with only
+	// name, owner, comment, created_at and status populated. The clean room
+	// will be usable once it enters an ACTIVE state.
 	//
 	// The caller must be a metastore admin or have the **CREATE_CLEAN_ROOM**
 	// privilege on the metastore.
@@ -106,7 +120,11 @@ type CleanRoomsService interface {
 	// [cleanrooms/get]: https://docs.databricks.com/api/workspace/cleanrooms/get
 	Create(ctx context.Context, request CreateCleanRoomRequest) (*CleanRoom, error)
 
-	// Create the output catalog of the clean room.
+	// Create the output catalog of the clean room. The output catalog is a
+	// catalog in the caller's metastore where the output tables of the clean
+	// room runs that the caller triggers are made available. Each collaborator
+	// can create one output catalog per clean room, and the clean room must be
+	// ACTIVE.
 	CreateOutputCatalog(ctx context.Context, request CreateCleanRoomOutputCatalogRequest) (*CreateCleanRoomOutputCatalogResponse, error)
 
 	// Delete a clean room. After deletion, the clean room will be removed from

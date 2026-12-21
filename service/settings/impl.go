@@ -4,8 +4,10 @@ package settings
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"net/http"
+	"strings"
 
 	"github.com/databricks/databricks-sdk-go/client"
 	"github.com/databricks/databricks-sdk-go/listing"
@@ -1177,6 +1179,25 @@ func (a *networkConnectivityImpl) internalListPrivateEndpointRules(ctx context.C
 	return &listPrivateEndpointRulesResponse, err
 }
 
+func (a *networkConnectivityImpl) UpdateNetworkConnectivityConfig(ctx context.Context, request UpdateNetworkConnectivityConfigRequest) (*NetworkConnectivityConfiguration, error) {
+	var networkConnectivityConfiguration NetworkConnectivityConfiguration
+	path := fmt.Sprintf("/api/2.0/accounts/%v/network-connectivity-configs/%v", a.client.ConfiguredAccountID(), request.NetworkConnectivityConfigId)
+	queryParams := make(map[string]any)
+
+	updateMaskJson, updateMaskMarshallError := json.Marshal(request.UpdateMask)
+	if updateMaskMarshallError != nil {
+		return nil, updateMaskMarshallError
+	}
+
+	queryParams["update_mask"] = strings.Trim(string(updateMaskJson), `"`)
+	headers := make(map[string]string)
+	headers["Accept"] = "application/json"
+	headers["Content-Type"] = "application/json"
+
+	err := a.client.Do(ctx, http.MethodPatch, path, headers, queryParams, request.NetworkConnectivityConfig, &networkConnectivityConfiguration)
+	return &networkConnectivityConfiguration, err
+}
+
 func (a *networkConnectivityImpl) UpdatePrivateEndpointRule(ctx context.Context, request UpdateNccPrivateEndpointRuleRequest) (*NccPrivateEndpointRule, error) {
 	var nccPrivateEndpointRule NccPrivateEndpointRule
 	path := fmt.Sprintf("/api/2.0/accounts/%v/network-connectivity-configs/%v/private-endpoint-rules/%v", a.client.ConfiguredAccountID(), request.NetworkConnectivityConfigId, request.PrivateEndpointRuleId)
@@ -1332,7 +1353,8 @@ func (a *notificationDestinationsImpl) Get(ctx context.Context, request GetNotif
 	return &notificationDestination, err
 }
 
-// Lists notification destinations.
+// Lists the notification destinations in the workspace. Results never include a
+// destination's config; workspace admins can retrieve it with Get.
 func (a *notificationDestinationsImpl) List(ctx context.Context, request ListNotificationDestinationsRequest) listing.Iterator[ListNotificationDestinationsResult] {
 
 	getNextPage := func(ctx context.Context, req ListNotificationDestinationsRequest) (*ListNotificationDestinationsResponse, error) {
@@ -1357,7 +1379,8 @@ func (a *notificationDestinationsImpl) List(ctx context.Context, request ListNot
 	return iterator
 }
 
-// Lists notification destinations.
+// Lists the notification destinations in the workspace. Results never include a
+// destination's config; workspace admins can retrieve it with Get.
 func (a *notificationDestinationsImpl) ListAll(ctx context.Context, request ListNotificationDestinationsRequest) ([]ListNotificationDestinationsResult, error) {
 	iterator := a.List(ctx, request)
 	return listing.ToSlice[ListNotificationDestinationsResult](ctx, iterator)

@@ -5,6 +5,7 @@ package compute
 import (
 	"fmt"
 
+	"github.com/databricks/databricks-sdk-go/common/types/fieldmask"
 	"github.com/databricks/databricks-sdk-go/common/types/time"
 	"github.com/databricks/databricks-sdk-go/marshal"
 )
@@ -59,6 +60,20 @@ func (s *Adlsgen2Info) UnmarshalJSON(b []byte) error {
 	return marshal.Unmarshal(b, s)
 }
 
+// Compute products allowed by a policy and their product-specific constraints.
+// At least one product must be set.
+type AllowedComputeProducts struct {
+	// Constraints for serverless automated compute. Absence disallows automated
+	// compute.
+	Automated *AutomatedConstraints `json:"automated,omitempty"`
+	// Constraints for Lakebase instances. Absence disallows Lakebase.
+	Lakebase *LakebaseConstraints `json:"lakebase,omitempty"`
+}
+
+func (s *AllowedComputeProducts) UnmarshalJSON(b []byte) error {
+	return marshal.Unmarshal(b, s)
+}
+
 type AutoScale struct {
 	// The maximum number of workers to which the cluster can scale up when
 	// overloaded. Note that `max_workers` must be strictly greater than
@@ -80,9 +95,24 @@ func (s AutoScale) MarshalJSON() ([]byte, error) {
 	return marshal.Marshal(s)
 }
 
+// Constraints applied to serverless automated workloads by a compute policy.
+type AutomatedConstraints struct {
+	// Maximum per-workload Spark executor allocation. Absence imposes no limit.
+	PerWorkloadMax *RateLimitConfig `json:"per_workload_max,omitempty"`
+}
+
+func (s *AutomatedConstraints) UnmarshalJSON(b []byte) error {
+	return marshal.Unmarshal(b, s)
+}
+
 // Attributes set during cluster creation which are related to Amazon Web
 // Services.
 type AwsAttributes struct {
+	// Availability type used for all subsequent nodes past the
+	// `first_on_demand` ones.
+	//
+	// Note: If `first_on_demand` is zero, this availability type will be used
+	// for the entire cluster.
 	Availability AwsAvailability `json:"availability,omitempty"`
 	// The number of volumes launched for each instance. Users can choose up to
 	// 10 volumes. This feature is only enabled for supported node types. Legacy
@@ -245,7 +275,9 @@ type AzureAttributes struct {
 	// Note that this value does not affect cluster size and cannot currently be
 	// mutated over the lifetime of a cluster.
 	FirstOnDemand int `json:"first_on_demand,omitempty"`
-	// Defines values necessary to configure and run Azure Log Analytics agent
+	// Defines values necessary to configure and run Azure Log Analytics agent.
+	// Both `log_analytics_workspace_id` and `log_analytics_primary_key` must be
+	// set, or neither.
 	LogAnalyticsInfo *LogAnalyticsInfo `json:"log_analytics_info,omitempty"`
 	// The max bid price to be used for Azure spot instances. The Max price for
 	// the bid cannot be higher than the on-demand price of the instance. If not
@@ -309,10 +341,11 @@ func (f *AzureAvailability) Type() string {
 }
 
 type CancelCommand struct {
+	// ID of the cluster that hosts the execution context.
 	ClusterId string `json:"clusterId,omitempty"`
-
+	// ID of the command to cancel, as returned by __execute__.
 	CommandId string `json:"commandId,omitempty"`
-
+	// ID of the execution context the command runs in.
 	ContextId string `json:"contextId,omitempty"`
 
 	ForceSendFields []string `json:"-" url:"-"`
@@ -356,6 +389,7 @@ func (s *CancelPendingClusterEnforcementResponse) UnmarshalJSON(b []byte) error 
 }
 
 type ChangeClusterOwner struct {
+	// The ID of the cluster whose owner is changed.
 	ClusterId string `json:"cluster_id"`
 	// New owner of the cluster_id after this RPC.
 	OwnerUsername string `json:"owner_username"`
@@ -486,9 +520,9 @@ func (s ClusterAccessControlResponse) MarshalJSON() ([]byte, error) {
 type ClusterAttributes struct {
 	// Automatically terminates the cluster after it is inactive for this time
 	// in minutes. If not set, this cluster will not be automatically
-	// terminated. If specified, the threshold must be between 10 and 10000
-	// minutes. Users can also set this value to 0 to explicitly disable
-	// automatic termination.
+	// terminated. If specified, the threshold must be between 10 and 43200
+	// minutes (30 days). Users can also set this value to 0 to explicitly
+	// disable automatic termination.
 	AutoterminationMinutes int `json:"autotermination_minutes,omitempty"`
 	// Attributes related to clusters running on Amazon Web Services. If not
 	// specified at cluster creation, a set of default values will be used.
@@ -518,11 +552,43 @@ type ClusterAttributes struct {
 	// - Clusters can only reuse cloud resources if the resources' tags are a
 	// subset of the cluster tags
 	CustomTags map[string]string `json:"custom_tags,omitempty"`
-
+	// Data security mode decides what data governance model to use when
+	// accessing data from a cluster.
+	//
+	// * `DATA_SECURITY_MODE_AUTO`: Databricks will choose the most appropriate
+	// access mode depending on your compute configuration. *
+	// `DATA_SECURITY_MODE_STANDARD`: A secure cluster that can be shared by
+	// multiple users. Cluster users are fully isolated so that they cannot see
+	// each other's data and credentials. Most data governance features are
+	// supported in this mode. But programming languages and cluster features
+	// might be limited. * `DATA_SECURITY_MODE_DEDICATED`: A secure cluster that
+	// can only be exclusively used by a single user specified in
+	// `single_user_name`. Most programming languages, cluster features and data
+	// governance features are available in this mode. * `NONE`: No security
+	// isolation for multiple users sharing the cluster. Data governance
+	// features are not available in this mode.
+	//
+	// The following modes are legacy aliases for the above modes:
+	//
+	// * `USER_ISOLATION`: Legacy alias for `DATA_SECURITY_MODE_STANDARD`. *
+	// `SINGLE_USER`: Legacy alias for `DATA_SECURITY_MODE_DEDICATED`.
+	//
+	// The following modes are deprecated starting with Databricks Runtime 15.0
+	// and will be removed for future Databricks Runtime versions:
+	//
+	// * `LEGACY_TABLE_ACL`: This mode is for users migrating from legacy Table
+	// ACL clusters. * `LEGACY_PASSTHROUGH`: This mode is for users migrating
+	// from legacy Passthrough on high concurrency clusters. *
+	// `LEGACY_SINGLE_USER`: This mode is for users migrating from legacy
+	// Passthrough on standard clusters. * `LEGACY_SINGLE_USER_STANDARD`: This
+	// mode provides a way that doesn't have UC or passthrough enabled.
 	DataSecurityMode DataSecurityMode `json:"data_security_mode,omitempty"`
 	// Controls dependency configuration for the cluster.
 	DependencyMode DependencyMode `json:"dependency_mode,omitempty"`
-	// Custom docker image BYOC
+	// Custom Docker image for the cluster's nodes, used with [Databricks
+	// Container Services].
+	//
+	// [Databricks Container Services]: https://docs.databricks.com/compute/custom-containers.html
 	DockerImage *DockerImage `json:"docker_image,omitempty"`
 	// The optional ID of the instance pool for the driver of the cluster
 	// belongs. The pool cluster uses the instance pool with id
@@ -555,7 +621,21 @@ type ClusterAttributes struct {
 	// When set to true, Databricks will automatically set single node related
 	// `custom_tags`, `spark_conf`, and `num_workers`
 	IsSingleNode bool `json:"is_single_node,omitempty"`
-
+	// The kind of compute described by this compute specification.
+	//
+	// Depending on `kind`, different validations and default values will be
+	// applied.
+	//
+	// Clusters with `kind = CLASSIC_PREVIEW` support the following fields,
+	// whereas clusters with no specified `kind` do not. * [is_single_node] *
+	// [use_ml_runtime]
+	//
+	// By using the [simple form], your clusters are automatically using `kind =
+	// CLASSIC_PREVIEW`.
+	//
+	// [is_single_node]: https://docs.databricks.com/api/workspace/clusters/create#is_single_node
+	// [simple form]: https://docs.databricks.com/compute/simple-form.html
+	// [use_ml_runtime]: https://docs.databricks.com/api/workspace/clusters/create#use_ml_runtime
 	Kind Kind `json:"kind,omitempty"`
 	// This field encodes, through a single value, the resources available to
 	// each of the Spark nodes in this cluster. For example, the Spark nodes can
@@ -622,7 +702,8 @@ type ClusterAttributes struct {
 	UseMlRuntime bool `json:"use_ml_runtime,omitempty"`
 	// Flexible node type configuration for worker nodes.
 	WorkerNodeTypeFlexibility *NodeTypeFlexibility `json:"worker_node_type_flexibility,omitempty"`
-
+	// Types of workloads that can use the cluster, such as notebooks or jobs.
+	// If omitted, the cluster can be used for both notebooks and jobs.
 	WorkloadType *WorkloadType `json:"workload_type,omitempty"`
 
 	ForceSendFields []string `json:"-" url:"-"`
@@ -670,9 +751,9 @@ type ClusterDetails struct {
 	Autoscale *AutoScale `json:"autoscale,omitempty"`
 	// Automatically terminates the cluster after it is inactive for this time
 	// in minutes. If not set, this cluster will not be automatically
-	// terminated. If specified, the threshold must be between 10 and 10000
-	// minutes. Users can also set this value to 0 to explicitly disable
-	// automatic termination.
+	// terminated. If specified, the threshold must be between 10 and 43200
+	// minutes (30 days). Users can also set this value to 0 to explicitly
+	// disable automatic termination.
 	AutoterminationMinutes int `json:"autotermination_minutes,omitempty"`
 	// Attributes related to clusters running on Amazon Web Services. If not
 	// specified at cluster creation, a set of default values will be used.
@@ -719,7 +800,36 @@ type ClusterDetails struct {
 	// - Clusters can only reuse cloud resources if the resources' tags are a
 	// subset of the cluster tags
 	CustomTags map[string]string `json:"custom_tags,omitempty"`
-
+	// Data security mode decides what data governance model to use when
+	// accessing data from a cluster.
+	//
+	// * `DATA_SECURITY_MODE_AUTO`: Databricks will choose the most appropriate
+	// access mode depending on your compute configuration. *
+	// `DATA_SECURITY_MODE_STANDARD`: A secure cluster that can be shared by
+	// multiple users. Cluster users are fully isolated so that they cannot see
+	// each other's data and credentials. Most data governance features are
+	// supported in this mode. But programming languages and cluster features
+	// might be limited. * `DATA_SECURITY_MODE_DEDICATED`: A secure cluster that
+	// can only be exclusively used by a single user specified in
+	// `single_user_name`. Most programming languages, cluster features and data
+	// governance features are available in this mode. * `NONE`: No security
+	// isolation for multiple users sharing the cluster. Data governance
+	// features are not available in this mode.
+	//
+	// The following modes are legacy aliases for the above modes:
+	//
+	// * `USER_ISOLATION`: Legacy alias for `DATA_SECURITY_MODE_STANDARD`. *
+	// `SINGLE_USER`: Legacy alias for `DATA_SECURITY_MODE_DEDICATED`.
+	//
+	// The following modes are deprecated starting with Databricks Runtime 15.0
+	// and will be removed for future Databricks Runtime versions:
+	//
+	// * `LEGACY_TABLE_ACL`: This mode is for users migrating from legacy Table
+	// ACL clusters. * `LEGACY_PASSTHROUGH`: This mode is for users migrating
+	// from legacy Passthrough on high concurrency clusters. *
+	// `LEGACY_SINGLE_USER`: This mode is for users migrating from legacy
+	// Passthrough on standard clusters. * `LEGACY_SINGLE_USER_STANDARD`: This
+	// mode provides a way that doesn't have UC or passthrough enabled.
 	DataSecurityMode DataSecurityMode `json:"data_security_mode,omitempty"`
 	// Tags that are added by Databricks regardless of any `custom_tags`,
 	// including:
@@ -736,7 +846,10 @@ type ClusterDetails struct {
 	DefaultTags map[string]string `json:"default_tags,omitempty"`
 	// Controls dependency configuration for the cluster.
 	DependencyMode DependencyMode `json:"dependency_mode,omitempty"`
-	// Custom docker image BYOC
+	// Custom Docker image for the cluster's nodes, used with [Databricks
+	// Container Services].
+	//
+	// [Databricks Container Services]: https://docs.databricks.com/compute/custom-containers.html
 	DockerImage *DockerImage `json:"docker_image,omitempty"`
 	// Node on which the Spark driver resides. The driver node contains the
 	// Spark master and the Databricks application that manages the per-notebook
@@ -775,12 +888,27 @@ type ClusterDetails struct {
 	// When set to true, Databricks will automatically set single node related
 	// `custom_tags`, `spark_conf`, and `num_workers`
 	IsSingleNode bool `json:"is_single_node,omitempty"`
-	// Port on which Spark JDBC server is listening, in the driver nod. No
-	// service will be listeningon on this port in executor nodes.
+	// Port on which Spark JDBC server is listening in the driver node. No
+	// service will be listening on this port in executor nodes.
 	JdbcPort int `json:"jdbc_port,omitempty"`
-
+	// The kind of compute described by this compute specification.
+	//
+	// Depending on `kind`, different validations and default values will be
+	// applied.
+	//
+	// Clusters with `kind = CLASSIC_PREVIEW` support the following fields,
+	// whereas clusters with no specified `kind` do not. * [is_single_node] *
+	// [use_ml_runtime]
+	//
+	// By using the [simple form], your clusters are automatically using `kind =
+	// CLASSIC_PREVIEW`.
+	//
+	// [is_single_node]: https://docs.databricks.com/api/workspace/clusters/create#is_single_node
+	// [simple form]: https://docs.databricks.com/compute/simple-form.html
+	// [use_ml_runtime]: https://docs.databricks.com/api/workspace/clusters/create#use_ml_runtime
 	Kind Kind `json:"kind,omitempty"`
-	// the timestamp that the cluster was started/restarted
+	// Time (in epoch milliseconds) when the cluster was last started or
+	// restarted.
 	LastRestartedTime int64 `json:"last_restarted_time,omitempty"`
 	// Time when the cluster driver last lost its state (due to a restart or
 	// driver failure).
@@ -883,7 +1011,8 @@ type ClusterDetails struct {
 	UseMlRuntime bool `json:"use_ml_runtime,omitempty"`
 	// Flexible node type configuration for worker nodes.
 	WorkerNodeTypeFlexibility *NodeTypeFlexibility `json:"worker_node_type_flexibility,omitempty"`
-
+	// Types of workloads that can use the cluster, such as notebooks or jobs.
+	// If omitted, the cluster can be used for both notebooks and jobs.
 	WorkloadType *WorkloadType `json:"workload_type,omitempty"`
 
 	ForceSendFields []string `json:"-" url:"-"`
@@ -898,16 +1027,18 @@ func (s ClusterDetails) MarshalJSON() ([]byte, error) {
 }
 
 type ClusterEvent struct {
+	// The ID of the cluster the event belongs to.
 	ClusterId string `json:"cluster_id"`
 
 	DataPlaneEventDetails *DataPlaneEventDetails `json:"data_plane_event_details,omitempty"`
-
+	// Details about the event. Which fields are populated depends on the event
+	// `type`.
 	Details *EventDetails `json:"details,omitempty"`
 	// The timestamp when the event occurred, stored as the number of
 	// milliseconds since the Unix epoch. If not provided, this will be assigned
 	// by the Timeline service.
 	Timestamp int64 `json:"timestamp,omitempty"`
-
+	// The type of event, which determines which `details` fields are populated.
 	Type EventType `json:"type,omitempty"`
 
 	ForceSendFields []string `json:"-" url:"-"`
@@ -1325,9 +1456,9 @@ type ClusterSpec struct {
 	Autoscale *AutoScale `json:"autoscale,omitempty"`
 	// Automatically terminates the cluster after it is inactive for this time
 	// in minutes. If not set, this cluster will not be automatically
-	// terminated. If specified, the threshold must be between 10 and 10000
-	// minutes. Users can also set this value to 0 to explicitly disable
-	// automatic termination.
+	// terminated. If specified, the threshold must be between 10 and 43200
+	// minutes (30 days). Users can also set this value to 0 to explicitly
+	// disable automatic termination.
 	AutoterminationMinutes int `json:"autotermination_minutes,omitempty"`
 	// Attributes related to clusters running on Amazon Web Services. If not
 	// specified at cluster creation, a set of default values will be used.
@@ -1357,11 +1488,43 @@ type ClusterSpec struct {
 	// - Clusters can only reuse cloud resources if the resources' tags are a
 	// subset of the cluster tags
 	CustomTags map[string]string `json:"custom_tags,omitempty"`
-
+	// Data security mode decides what data governance model to use when
+	// accessing data from a cluster.
+	//
+	// * `DATA_SECURITY_MODE_AUTO`: Databricks will choose the most appropriate
+	// access mode depending on your compute configuration. *
+	// `DATA_SECURITY_MODE_STANDARD`: A secure cluster that can be shared by
+	// multiple users. Cluster users are fully isolated so that they cannot see
+	// each other's data and credentials. Most data governance features are
+	// supported in this mode. But programming languages and cluster features
+	// might be limited. * `DATA_SECURITY_MODE_DEDICATED`: A secure cluster that
+	// can only be exclusively used by a single user specified in
+	// `single_user_name`. Most programming languages, cluster features and data
+	// governance features are available in this mode. * `NONE`: No security
+	// isolation for multiple users sharing the cluster. Data governance
+	// features are not available in this mode.
+	//
+	// The following modes are legacy aliases for the above modes:
+	//
+	// * `USER_ISOLATION`: Legacy alias for `DATA_SECURITY_MODE_STANDARD`. *
+	// `SINGLE_USER`: Legacy alias for `DATA_SECURITY_MODE_DEDICATED`.
+	//
+	// The following modes are deprecated starting with Databricks Runtime 15.0
+	// and will be removed for future Databricks Runtime versions:
+	//
+	// * `LEGACY_TABLE_ACL`: This mode is for users migrating from legacy Table
+	// ACL clusters. * `LEGACY_PASSTHROUGH`: This mode is for users migrating
+	// from legacy Passthrough on high concurrency clusters. *
+	// `LEGACY_SINGLE_USER`: This mode is for users migrating from legacy
+	// Passthrough on standard clusters. * `LEGACY_SINGLE_USER_STANDARD`: This
+	// mode provides a way that doesn't have UC or passthrough enabled.
 	DataSecurityMode DataSecurityMode `json:"data_security_mode,omitempty"`
 	// Controls dependency configuration for the cluster.
 	DependencyMode DependencyMode `json:"dependency_mode,omitempty"`
-	// Custom docker image BYOC
+	// Custom Docker image for the cluster's nodes, used with [Databricks
+	// Container Services].
+	//
+	// [Databricks Container Services]: https://docs.databricks.com/compute/custom-containers.html
 	DockerImage *DockerImage `json:"docker_image,omitempty"`
 	// The optional ID of the instance pool for the driver of the cluster
 	// belongs. The pool cluster uses the instance pool with id
@@ -1394,7 +1557,21 @@ type ClusterSpec struct {
 	// When set to true, Databricks will automatically set single node related
 	// `custom_tags`, `spark_conf`, and `num_workers`
 	IsSingleNode bool `json:"is_single_node,omitempty"`
-
+	// The kind of compute described by this compute specification.
+	//
+	// Depending on `kind`, different validations and default values will be
+	// applied.
+	//
+	// Clusters with `kind = CLASSIC_PREVIEW` support the following fields,
+	// whereas clusters with no specified `kind` do not. * [is_single_node] *
+	// [use_ml_runtime]
+	//
+	// By using the [simple form], your clusters are automatically using `kind =
+	// CLASSIC_PREVIEW`.
+	//
+	// [is_single_node]: https://docs.databricks.com/api/workspace/clusters/create#is_single_node
+	// [simple form]: https://docs.databricks.com/compute/simple-form.html
+	// [use_ml_runtime]: https://docs.databricks.com/api/workspace/clusters/create#use_ml_runtime
 	Kind Kind `json:"kind,omitempty"`
 	// This field encodes, through a single value, the resources available to
 	// each of the Spark nodes in this cluster. For example, the Spark nodes can
@@ -1472,7 +1649,8 @@ type ClusterSpec struct {
 	UseMlRuntime bool `json:"use_ml_runtime,omitempty"`
 	// Flexible node type configuration for worker nodes.
 	WorkerNodeTypeFlexibility *NodeTypeFlexibility `json:"worker_node_type_flexibility,omitempty"`
-
+	// Types of workloads that can use the cluster, such as notebooks or jobs.
+	// If omitted, the cluster can be used for both notebooks and jobs.
 	WorkloadType *WorkloadType `json:"workload_type,omitempty"`
 
 	ForceSendFields []string `json:"-" url:"-"`
@@ -1496,13 +1674,14 @@ func (s *ClusterStatus) UnmarshalJSON(b []byte) error {
 }
 
 type Command struct {
-	// Running cluster id
+	// ID of the cluster that hosts the execution context.
 	ClusterId string `json:"clusterId,omitempty"`
-	// Executable code
+	// Code to run, written in the specified language.
 	Command string `json:"command,omitempty"`
-	// Running context id
+	// ID of the execution context to run the command in, as returned by
+	// __Create__.
 	ContextId string `json:"contextId,omitempty"`
-
+	// Language the command is written in.
 	Language Language `json:"language,omitempty"`
 
 	ForceSendFields []string `json:"-" url:"-"`
@@ -1566,10 +1745,11 @@ func (f *CommandStatus) Type() string {
 }
 
 type CommandStatusRequest struct {
+	// ID of the cluster that hosts the execution context.
 	ClusterId string `json:"-" url:"clusterId"`
-
+	// ID of the command, as returned by __execute__.
 	CommandId string `json:"-" url:"commandId"`
-
+	// ID of the execution context the command runs in.
 	ContextId string `json:"-" url:"contextId"`
 }
 
@@ -1578,10 +1758,19 @@ func (s *CommandStatusRequest) UnmarshalJSON(b []byte) error {
 }
 
 type CommandStatusResponse struct {
+	// ID of the command.
 	Id string `json:"id,omitempty"`
-
+	// Output of the command. It is populated only once the command has reached
+	// a terminal status, and its `resultType` tells which of its other fields
+	// are set.
 	Results *Results `json:"results,omitempty"`
-
+	// Current status of the command. `Queued` and `Running` mean the command
+	// has not completed yet, and `Cancelling` means a cancellation is in
+	// progress. `Finished`, `Error` and `Cancelled` are terminal: `Finished`
+	// means the command ran to completion, including when the code itself
+	// raised an error (reported in `results` with the `error` result type),
+	// while `Error` means the execution environment failed, for example because
+	// the driver or the context stopped.
 	Status CommandStatus `json:"status,omitempty"`
 
 	ForceSendFields []string `json:"-" url:"-"`
@@ -1592,6 +1781,44 @@ func (s *CommandStatusResponse) UnmarshalJSON(b []byte) error {
 }
 
 func (s CommandStatusResponse) MarshalJSON() ([]byte, error) {
+	return marshal.Marshal(s)
+}
+
+// A compute policy resource. A workspace-scoped policy that allows one or more
+// compute products, each with product-specific constraints.
+type ComputePolicy struct {
+	// The compute products allowed by this policy and their constraints. At
+	// least one product must be set.
+	AllowedComputeProducts *AllowedComputeProducts `json:"allowed_compute_products,omitempty"`
+	// Whether the calling user has manage permission on this compute policy.
+	// Manage includes use, so can_use is also true whenever this is true.
+	CanManage bool `json:"can_manage,omitempty"`
+	// Whether the calling user has use permission on this compute policy.
+	CanUse bool `json:"can_use,omitempty"`
+	// The unique identifier of the compute policy (UUID). Server-assigned on
+	// create.
+	ComputePolicyId string `json:"compute_policy_id,omitempty"`
+	// The creation timestamp.
+	CreateTime *time.Time `json:"create_time,omitempty"`
+	// The display name of the compute policy.
+	DisplayName string `json:"display_name,omitempty"`
+	// Whether this is the workspace default policy for its single allowed
+	// compute product. Default policies are system-provisioned and cannot be
+	// deleted or renamed.
+	IsDefault bool `json:"is_default,omitempty"`
+	// User-defined key/value tags on the compute policy, provided at creation
+	// and validated. unified-tagging is the system of record for tag
+	// assignments.
+	Tags map[string]string `json:"tags,omitempty"`
+
+	ForceSendFields []string `json:"-" url:"-"`
+}
+
+func (s *ComputePolicy) UnmarshalJSON(b []byte) error {
+	return marshal.Unmarshal(b, s)
+}
+
+func (s ComputePolicy) MarshalJSON() ([]byte, error) {
 	return marshal.Marshal(s)
 }
 
@@ -1677,8 +1904,9 @@ func (f *ContextStatus) Type() string {
 }
 
 type ContextStatusRequest struct {
+	// ID of the cluster that hosts the execution context.
 	ClusterId string `json:"-" url:"clusterId"`
-
+	// ID of the execution context, as returned by __Create__.
 	ContextId string `json:"-" url:"contextId"`
 }
 
@@ -1687,8 +1915,12 @@ func (s *ContextStatusRequest) UnmarshalJSON(b []byte) error {
 }
 
 type ContextStatusResponse struct {
+	// ID of the execution context.
 	Id string `json:"id,omitempty"`
-
+	// Current status of the execution context. `Pending` means the context is
+	// still initializing and does not accept commands yet, `Running` means it
+	// is ready, and `Error` means it failed: running commands may not complete
+	// and new commands may be rejected, so create a new context.
 	Status ContextStatus `json:"status,omitempty"`
 
 	ForceSendFields []string `json:"-" url:"-"`
@@ -1713,9 +1945,9 @@ type CreateCluster struct {
 	Autoscale *AutoScale `json:"autoscale,omitempty"`
 	// Automatically terminates the cluster after it is inactive for this time
 	// in minutes. If not set, this cluster will not be automatically
-	// terminated. If specified, the threshold must be between 10 and 10000
-	// minutes. Users can also set this value to 0 to explicitly disable
-	// automatic termination.
+	// terminated. If specified, the threshold must be between 10 and 43200
+	// minutes (30 days). Users can also set this value to 0 to explicitly
+	// disable automatic termination.
 	AutoterminationMinutes int `json:"autotermination_minutes,omitempty"`
 	// Attributes related to clusters running on Amazon Web Services. If not
 	// specified at cluster creation, a set of default values will be used.
@@ -1748,11 +1980,43 @@ type CreateCluster struct {
 	// - Clusters can only reuse cloud resources if the resources' tags are a
 	// subset of the cluster tags
 	CustomTags map[string]string `json:"custom_tags,omitempty"`
-
+	// Data security mode decides what data governance model to use when
+	// accessing data from a cluster.
+	//
+	// * `DATA_SECURITY_MODE_AUTO`: Databricks will choose the most appropriate
+	// access mode depending on your compute configuration. *
+	// `DATA_SECURITY_MODE_STANDARD`: A secure cluster that can be shared by
+	// multiple users. Cluster users are fully isolated so that they cannot see
+	// each other's data and credentials. Most data governance features are
+	// supported in this mode. But programming languages and cluster features
+	// might be limited. * `DATA_SECURITY_MODE_DEDICATED`: A secure cluster that
+	// can only be exclusively used by a single user specified in
+	// `single_user_name`. Most programming languages, cluster features and data
+	// governance features are available in this mode. * `NONE`: No security
+	// isolation for multiple users sharing the cluster. Data governance
+	// features are not available in this mode.
+	//
+	// The following modes are legacy aliases for the above modes:
+	//
+	// * `USER_ISOLATION`: Legacy alias for `DATA_SECURITY_MODE_STANDARD`. *
+	// `SINGLE_USER`: Legacy alias for `DATA_SECURITY_MODE_DEDICATED`.
+	//
+	// The following modes are deprecated starting with Databricks Runtime 15.0
+	// and will be removed for future Databricks Runtime versions:
+	//
+	// * `LEGACY_TABLE_ACL`: This mode is for users migrating from legacy Table
+	// ACL clusters. * `LEGACY_PASSTHROUGH`: This mode is for users migrating
+	// from legacy Passthrough on high concurrency clusters. *
+	// `LEGACY_SINGLE_USER`: This mode is for users migrating from legacy
+	// Passthrough on standard clusters. * `LEGACY_SINGLE_USER_STANDARD`: This
+	// mode provides a way that doesn't have UC or passthrough enabled.
 	DataSecurityMode DataSecurityMode `json:"data_security_mode,omitempty"`
 	// Controls dependency configuration for the cluster.
 	DependencyMode DependencyMode `json:"dependency_mode,omitempty"`
-	// Custom docker image BYOC
+	// Custom Docker image for the cluster's nodes, used with [Databricks
+	// Container Services].
+	//
+	// [Databricks Container Services]: https://docs.databricks.com/compute/custom-containers.html
 	DockerImage *DockerImage `json:"docker_image,omitempty"`
 	// The optional ID of the instance pool for the driver of the cluster
 	// belongs. The pool cluster uses the instance pool with id
@@ -1785,7 +2049,21 @@ type CreateCluster struct {
 	// When set to true, Databricks will automatically set single node related
 	// `custom_tags`, `spark_conf`, and `num_workers`
 	IsSingleNode bool `json:"is_single_node,omitempty"`
-
+	// The kind of compute described by this compute specification.
+	//
+	// Depending on `kind`, different validations and default values will be
+	// applied.
+	//
+	// Clusters with `kind = CLASSIC_PREVIEW` support the following fields,
+	// whereas clusters with no specified `kind` do not. * [is_single_node] *
+	// [use_ml_runtime]
+	//
+	// By using the [simple form], your clusters are automatically using `kind =
+	// CLASSIC_PREVIEW`.
+	//
+	// [is_single_node]: https://docs.databricks.com/api/workspace/clusters/create#is_single_node
+	// [simple form]: https://docs.databricks.com/compute/simple-form.html
+	// [use_ml_runtime]: https://docs.databricks.com/api/workspace/clusters/create#use_ml_runtime
 	Kind Kind `json:"kind,omitempty"`
 	// This field encodes, through a single value, the resources available to
 	// each of the Spark nodes in this cluster. For example, the Spark nodes can
@@ -1863,7 +2141,8 @@ type CreateCluster struct {
 	UseMlRuntime bool `json:"use_ml_runtime,omitempty"`
 	// Flexible node type configuration for worker nodes.
 	WorkerNodeTypeFlexibility *NodeTypeFlexibility `json:"worker_node_type_flexibility,omitempty"`
-
+	// Types of workloads that can use the cluster, such as notebooks or jobs.
+	// If omitted, the cluster can be used for both notebooks and jobs.
 	WorkloadType *WorkloadType `json:"workload_type,omitempty"`
 
 	ForceSendFields []string `json:"-" url:"-"`
@@ -1891,10 +2170,20 @@ func (s CreateClusterResponse) MarshalJSON() ([]byte, error) {
 	return marshal.Marshal(s)
 }
 
-type CreateContext struct {
-	// Running cluster id
-	ClusterId string `json:"clusterId,omitempty"`
+type CreateComputePolicyRequest struct {
+	// The compute policy to create.
+	ComputePolicy ComputePolicy `json:"compute_policy"`
+}
 
+func (s *CreateComputePolicyRequest) UnmarshalJSON(b []byte) error {
+	return marshal.Unmarshal(b, s)
+}
+
+type CreateContext struct {
+	// ID of the cluster to create the execution context on. The cluster must be
+	// running.
+	ClusterId string `json:"clusterId,omitempty"`
+	// Programming language of the execution context.
 	Language Language `json:"language,omitempty"`
 
 	ForceSendFields []string `json:"-" url:"-"`
@@ -1917,18 +2206,22 @@ type CreateInstancePool struct {
 	AzureAttributes *InstancePoolAzureAttributes `json:"azure_attributes,omitempty"`
 	// Additional tags for pool resources. Databricks will tag all pool
 	// resources (e.g., AWS instances and EBS volumes) with these tags in
-	// addition to `default_tags`. Notes:
+	// addition to `default_tags`, and clusters backed by the pool inherit them.
+	// When editing a pool, omitting this field or passing an empty map keeps
+	// the existing tags, and a non-empty map replaces them. Notes:
 	//
 	// - Currently, Databricks allows at most 45 custom tags
 	CustomTags map[string]string `json:"custom_tags,omitempty"`
 	// Defines the specification of the disks that will be attached to all spark
-	// containers.
+	// containers. The disk specification cannot be changed after the pool is
+	// created.
 	DiskSpec *DiskSpec `json:"disk_spec,omitempty"`
-	// Autoscaling Local Storage: when enabled, this instances in this pool will
-	// dynamically acquire additional disk space when its Spark workers are
+	// Autoscaling Local Storage: when enabled, the instances in this pool will
+	// dynamically acquire additional disk space when their Spark workers are
 	// running low on disk space. In AWS, this feature requires specific AWS
-	// permissions to function correctly - refer to the User Guide for more
-	// details.
+	// permissions to function correctly; see
+	// https://docs.databricks.com/aws/en/compute/pools#autoscaling-local-storage
+	// for details. This setting cannot be changed after the pool is created.
 	EnableElasticDisk bool `json:"enable_elastic_disk,omitempty"`
 	// Attributes related to instance pools running on Google Cloud Platform. If
 	// not specified at pool creation, a set of default values will be used.
@@ -1946,26 +2239,35 @@ type CreateInstancePool struct {
 	InstancePoolName string `json:"instance_pool_name"`
 	// Maximum number of outstanding instances to keep in the pool, including
 	// both instances used by clusters and idle instances. Clusters that require
-	// further instance provisioning will fail during upsize requests.
+	// further instance provisioning will fail during upsize requests. If unset,
+	// the pool size is not capped.
 	MaxCapacity int `json:"max_capacity,omitempty"`
-	// Minimum number of idle instances to keep in the instance pool
+	// Minimum number of idle instances to keep in the instance pool. These
+	// instances do not terminate regardless of
+	// `idle_instance_autotermination_minutes`, and the pool provisions
+	// replacements when clusters consume them. Defaults to 0.
 	MinIdleInstances int `json:"min_idle_instances,omitempty"`
 	// Flexible node type configuration for the pool.
 	NodeTypeFlexibility *NodeTypeFlexibility `json:"node_type_flexibility,omitempty"`
 	// This field encodes, through a single value, the resources available to
-	// each of the Spark nodes in this cluster. For example, the Spark nodes can
-	// be provisioned and optimized for memory or compute intensive workloads. A
-	// list of available node types can be retrieved by using the
-	// [clusters/listNodeTypes] API call.
+	// each of the Spark nodes in clusters that use this pool. For example, the
+	// Spark nodes can be provisioned and optimized for memory or compute
+	// intensive workloads. A list of available node types can be retrieved by
+	// using the [clusters/listNodeTypes] API call. The node type cannot be
+	// changed after the pool is created.
 	//
 	// [clusters/listNodeTypes]: https://docs.databricks.com/api/workspace/clusters/listnodetypes
 	NodeTypeId string `json:"node_type_id"`
-	// Custom Docker Image BYOC
+	// A list containing at most one custom Docker image to preload on the
+	// pool's idle instances. Clusters that use Databricks Container Services
+	// with the preloaded image start faster. The list cannot be changed after
+	// the pool is created.
 	PreloadedDockerImages []DockerImage `json:"preloaded_docker_images,omitempty"`
 	// A list containing at most one preloaded Spark image version for the pool.
 	// Pool-backed clusters started with the preloaded Spark version will start
 	// faster. A list of available Spark versions can be retrieved by using the
-	// [clusters/sparkVersions] API call.
+	// [clusters/sparkVersions] API call. The list cannot be changed after the
+	// pool is created.
 	//
 	// [clusters/sparkVersions]: https://docs.databricks.com/api/workspace/clusters/sparkversions
 	PreloadedSparkVersions []string `json:"preloaded_spark_versions,omitempty"`
@@ -2079,6 +2381,9 @@ func (s CreateResponse) MarshalJSON() ([]byte, error) {
 }
 
 type Created struct {
+	// ID of the new execution context when returned by __Create__, or of the
+	// submitted command when returned by __execute__. Pass it to the other
+	// methods of this API as `contextId` or `commandId`.
 	Id string `json:"id,omitempty"`
 
 	ForceSendFields []string `json:"-" url:"-"`
@@ -2293,6 +2598,15 @@ func (s *DeleteCluster) UnmarshalJSON(b []byte) error {
 	return marshal.Unmarshal(b, s)
 }
 
+type DeleteComputePolicyRequest struct {
+	// The ID of the compute policy to delete.
+	ComputePolicyId string `json:"-" url:"-"`
+}
+
+func (s *DeleteComputePolicyRequest) UnmarshalJSON(b []byte) error {
+	return marshal.Unmarshal(b, s)
+}
+
 type DeleteGlobalInitScriptRequest struct {
 	// The ID of the global init script.
 	ScriptId string `json:"-" url:"-"`
@@ -2376,8 +2690,9 @@ func (f *DependencyMode) Type() string {
 }
 
 type DestroyContext struct {
+	// ID of the cluster that hosts the execution context.
 	ClusterId string `json:"clusterId"`
-
+	// ID of the execution context to delete, as returned by __Create__.
 	ContextId string `json:"contextId"`
 }
 
@@ -2524,9 +2839,9 @@ func (f *DiskTypeEbsVolumeType) Type() string {
 }
 
 type DockerBasicAuth struct {
-	// Password of the user
+	// Password for authenticating to the Docker registry that hosts the image.
 	Password string `json:"password,omitempty"`
-	// Name of the user
+	// User name for authenticating to the Docker registry that hosts the image.
 	Username string `json:"username,omitempty"`
 
 	ForceSendFields []string `json:"-" url:"-"`
@@ -2607,9 +2922,9 @@ type EditCluster struct {
 	Autoscale *AutoScale `json:"autoscale,omitempty"`
 	// Automatically terminates the cluster after it is inactive for this time
 	// in minutes. If not set, this cluster will not be automatically
-	// terminated. If specified, the threshold must be between 10 and 10000
-	// minutes. Users can also set this value to 0 to explicitly disable
-	// automatic termination.
+	// terminated. If specified, the threshold must be between 10 and 43200
+	// minutes (30 days). Users can also set this value to 0 to explicitly
+	// disable automatic termination.
 	AutoterminationMinutes int `json:"autotermination_minutes,omitempty"`
 	// Attributes related to clusters running on Amazon Web Services. If not
 	// specified at cluster creation, a set of default values will be used.
@@ -2641,11 +2956,43 @@ type EditCluster struct {
 	// - Clusters can only reuse cloud resources if the resources' tags are a
 	// subset of the cluster tags
 	CustomTags map[string]string `json:"custom_tags,omitempty"`
-
+	// Data security mode decides what data governance model to use when
+	// accessing data from a cluster.
+	//
+	// * `DATA_SECURITY_MODE_AUTO`: Databricks will choose the most appropriate
+	// access mode depending on your compute configuration. *
+	// `DATA_SECURITY_MODE_STANDARD`: A secure cluster that can be shared by
+	// multiple users. Cluster users are fully isolated so that they cannot see
+	// each other's data and credentials. Most data governance features are
+	// supported in this mode. But programming languages and cluster features
+	// might be limited. * `DATA_SECURITY_MODE_DEDICATED`: A secure cluster that
+	// can only be exclusively used by a single user specified in
+	// `single_user_name`. Most programming languages, cluster features and data
+	// governance features are available in this mode. * `NONE`: No security
+	// isolation for multiple users sharing the cluster. Data governance
+	// features are not available in this mode.
+	//
+	// The following modes are legacy aliases for the above modes:
+	//
+	// * `USER_ISOLATION`: Legacy alias for `DATA_SECURITY_MODE_STANDARD`. *
+	// `SINGLE_USER`: Legacy alias for `DATA_SECURITY_MODE_DEDICATED`.
+	//
+	// The following modes are deprecated starting with Databricks Runtime 15.0
+	// and will be removed for future Databricks Runtime versions:
+	//
+	// * `LEGACY_TABLE_ACL`: This mode is for users migrating from legacy Table
+	// ACL clusters. * `LEGACY_PASSTHROUGH`: This mode is for users migrating
+	// from legacy Passthrough on high concurrency clusters. *
+	// `LEGACY_SINGLE_USER`: This mode is for users migrating from legacy
+	// Passthrough on standard clusters. * `LEGACY_SINGLE_USER_STANDARD`: This
+	// mode provides a way that doesn't have UC or passthrough enabled.
 	DataSecurityMode DataSecurityMode `json:"data_security_mode,omitempty"`
 	// Controls dependency configuration for the cluster.
 	DependencyMode DependencyMode `json:"dependency_mode,omitempty"`
-	// Custom docker image BYOC
+	// Custom Docker image for the cluster's nodes, used with [Databricks
+	// Container Services].
+	//
+	// [Databricks Container Services]: https://docs.databricks.com/compute/custom-containers.html
 	DockerImage *DockerImage `json:"docker_image,omitempty"`
 	// The optional ID of the instance pool for the driver of the cluster
 	// belongs. The pool cluster uses the instance pool with id
@@ -2678,7 +3025,21 @@ type EditCluster struct {
 	// When set to true, Databricks will automatically set single node related
 	// `custom_tags`, `spark_conf`, and `num_workers`
 	IsSingleNode bool `json:"is_single_node,omitempty"`
-
+	// The kind of compute described by this compute specification.
+	//
+	// Depending on `kind`, different validations and default values will be
+	// applied.
+	//
+	// Clusters with `kind = CLASSIC_PREVIEW` support the following fields,
+	// whereas clusters with no specified `kind` do not. * [is_single_node] *
+	// [use_ml_runtime]
+	//
+	// By using the [simple form], your clusters are automatically using `kind =
+	// CLASSIC_PREVIEW`.
+	//
+	// [is_single_node]: https://docs.databricks.com/api/workspace/clusters/create#is_single_node
+	// [simple form]: https://docs.databricks.com/compute/simple-form.html
+	// [use_ml_runtime]: https://docs.databricks.com/api/workspace/clusters/create#use_ml_runtime
 	Kind Kind `json:"kind,omitempty"`
 	// This field encodes, through a single value, the resources available to
 	// each of the Spark nodes in this cluster. For example, the Spark nodes can
@@ -2756,7 +3117,8 @@ type EditCluster struct {
 	UseMlRuntime bool `json:"use_ml_runtime,omitempty"`
 	// Flexible node type configuration for worker nodes.
 	WorkerNodeTypeFlexibility *NodeTypeFlexibility `json:"worker_node_type_flexibility,omitempty"`
-
+	// Types of workloads that can use the cluster, such as notebooks or jobs.
+	// If omitted, the cluster can be used for both notebooks and jobs.
 	WorkloadType *WorkloadType `json:"workload_type,omitempty"`
 
 	ForceSendFields []string `json:"-" url:"-"`
@@ -2773,7 +3135,9 @@ func (s EditCluster) MarshalJSON() ([]byte, error) {
 type EditInstancePool struct {
 	// Additional tags for pool resources. Databricks will tag all pool
 	// resources (e.g., AWS instances and EBS volumes) with these tags in
-	// addition to `default_tags`. Notes:
+	// addition to `default_tags`, and clusters backed by the pool inherit them.
+	// When editing a pool, omitting this field or passing an empty map keeps
+	// the existing tags, and a non-empty map replaces them. Notes:
 	//
 	// - Currently, Databricks allows at most 45 custom tags
 	CustomTags map[string]string `json:"custom_tags,omitempty"`
@@ -2785,22 +3149,27 @@ type EditInstancePool struct {
 	// value to 0 to instantly remove idle instances from the cache if min cache
 	// size could still hold.
 	IdleInstanceAutoterminationMinutes int `json:"idle_instance_autotermination_minutes,omitempty"`
-	// Instance pool ID
+	// Identifier of the instance pool to edit.
 	InstancePoolId string `json:"instance_pool_id"`
 	// Pool name requested by the user. Pool name must be unique. Length must be
 	// between 1 and 100 characters.
 	InstancePoolName string `json:"instance_pool_name"`
 	// Maximum number of outstanding instances to keep in the pool, including
 	// both instances used by clusters and idle instances. Clusters that require
-	// further instance provisioning will fail during upsize requests.
+	// further instance provisioning will fail during upsize requests. If unset,
+	// the pool size is not capped.
 	MaxCapacity int `json:"max_capacity,omitempty"`
-	// Minimum number of idle instances to keep in the instance pool
+	// Minimum number of idle instances to keep in the instance pool. These
+	// instances do not terminate regardless of
+	// `idle_instance_autotermination_minutes`, and the pool provisions
+	// replacements when clusters consume them. Defaults to 0.
 	MinIdleInstances int `json:"min_idle_instances,omitempty"`
 	// This field encodes, through a single value, the resources available to
-	// each of the Spark nodes in this cluster. For example, the Spark nodes can
-	// be provisioned and optimized for memory or compute intensive workloads. A
-	// list of available node types can be retrieved by using the
-	// [clusters/listNodeTypes] API call.
+	// each of the Spark nodes in clusters that use this pool. For example, the
+	// Spark nodes can be provisioned and optimized for memory or compute
+	// intensive workloads. A list of available node types can be retrieved by
+	// using the [clusters/listNodeTypes] API call. The node type cannot be
+	// changed after the pool is created.
 	//
 	// [clusters/listNodeTypes]: https://docs.databricks.com/api/workspace/clusters/listnodetypes
 	NodeTypeId string `json:"node_type_id"`
@@ -2967,9 +3336,9 @@ type EnforcePolicyComplianceForClusterResponseClusterSettings struct {
 	Autoscale *AutoScale `json:"autoscale,omitempty"`
 	// Automatically terminates the cluster after it is inactive for this time
 	// in minutes. If not set, this cluster will not be automatically
-	// terminated. If specified, the threshold must be between 10 and 10000
-	// minutes. Users can also set this value to 0 to explicitly disable
-	// automatic termination.
+	// terminated. If specified, the threshold must be between 10 and 43200
+	// minutes (30 days). Users can also set this value to 0 to explicitly
+	// disable automatic termination.
 	AutoterminationMinutes int `json:"autotermination_minutes,omitempty"`
 	// Attributes related to clusters running on Amazon Web Services. If not
 	// specified at cluster creation, a set of default values will be used.
@@ -2999,11 +3368,43 @@ type EnforcePolicyComplianceForClusterResponseClusterSettings struct {
 	// - Clusters can only reuse cloud resources if the resources' tags are a
 	// subset of the cluster tags
 	CustomTags map[string]string `json:"custom_tags,omitempty"`
-
+	// Data security mode decides what data governance model to use when
+	// accessing data from a cluster.
+	//
+	// * `DATA_SECURITY_MODE_AUTO`: Databricks will choose the most appropriate
+	// access mode depending on your compute configuration. *
+	// `DATA_SECURITY_MODE_STANDARD`: A secure cluster that can be shared by
+	// multiple users. Cluster users are fully isolated so that they cannot see
+	// each other's data and credentials. Most data governance features are
+	// supported in this mode. But programming languages and cluster features
+	// might be limited. * `DATA_SECURITY_MODE_DEDICATED`: A secure cluster that
+	// can only be exclusively used by a single user specified in
+	// `single_user_name`. Most programming languages, cluster features and data
+	// governance features are available in this mode. * `NONE`: No security
+	// isolation for multiple users sharing the cluster. Data governance
+	// features are not available in this mode.
+	//
+	// The following modes are legacy aliases for the above modes:
+	//
+	// * `USER_ISOLATION`: Legacy alias for `DATA_SECURITY_MODE_STANDARD`. *
+	// `SINGLE_USER`: Legacy alias for `DATA_SECURITY_MODE_DEDICATED`.
+	//
+	// The following modes are deprecated starting with Databricks Runtime 15.0
+	// and will be removed for future Databricks Runtime versions:
+	//
+	// * `LEGACY_TABLE_ACL`: This mode is for users migrating from legacy Table
+	// ACL clusters. * `LEGACY_PASSTHROUGH`: This mode is for users migrating
+	// from legacy Passthrough on high concurrency clusters. *
+	// `LEGACY_SINGLE_USER`: This mode is for users migrating from legacy
+	// Passthrough on standard clusters. * `LEGACY_SINGLE_USER_STANDARD`: This
+	// mode provides a way that doesn't have UC or passthrough enabled.
 	DataSecurityMode DataSecurityMode `json:"data_security_mode,omitempty"`
 	// Controls dependency configuration for the cluster.
 	DependencyMode DependencyMode `json:"dependency_mode,omitempty"`
-	// Custom docker image BYOC
+	// Custom Docker image for the cluster's nodes, used with [Databricks
+	// Container Services].
+	//
+	// [Databricks Container Services]: https://docs.databricks.com/compute/custom-containers.html
 	DockerImage *DockerImage `json:"docker_image,omitempty"`
 	// The optional ID of the instance pool for the driver of the cluster
 	// belongs. The pool cluster uses the instance pool with id
@@ -3036,7 +3437,21 @@ type EnforcePolicyComplianceForClusterResponseClusterSettings struct {
 	// When set to true, Databricks will automatically set single node related
 	// `custom_tags`, `spark_conf`, and `num_workers`
 	IsSingleNode bool `json:"is_single_node,omitempty"`
-
+	// The kind of compute described by this compute specification.
+	//
+	// Depending on `kind`, different validations and default values will be
+	// applied.
+	//
+	// Clusters with `kind = CLASSIC_PREVIEW` support the following fields,
+	// whereas clusters with no specified `kind` do not. * [is_single_node] *
+	// [use_ml_runtime]
+	//
+	// By using the [simple form], your clusters are automatically using `kind =
+	// CLASSIC_PREVIEW`.
+	//
+	// [is_single_node]: https://docs.databricks.com/api/workspace/clusters/create#is_single_node
+	// [simple form]: https://docs.databricks.com/compute/simple-form.html
+	// [use_ml_runtime]: https://docs.databricks.com/api/workspace/clusters/create#use_ml_runtime
 	Kind Kind `json:"kind,omitempty"`
 	// This field encodes, through a single value, the resources available to
 	// each of the Spark nodes in this cluster. For example, the Spark nodes can
@@ -3114,7 +3529,8 @@ type EnforcePolicyComplianceForClusterResponseClusterSettings struct {
 	UseMlRuntime bool `json:"use_ml_runtime,omitempty"`
 	// Flexible node type configuration for worker nodes.
 	WorkerNodeTypeFlexibility *NodeTypeFlexibility `json:"worker_node_type_flexibility,omitempty"`
-
+	// Types of workloads that can use the cluster, such as notebooks or jobs.
+	// If omitted, the cluster can be used for both notebooks and jobs.
 	WorkloadType *WorkloadType `json:"workload_type,omitempty"`
 
 	ForceSendFields []string `json:"-" url:"-"`
@@ -3176,36 +3592,48 @@ type Environment struct {
 	// The base environment this environment is built on top of. A base
 	// environment defines the environment version and a list of dependencies
 	// for serverless compute. The value can be a file path to a custom
-	// `env.yaml` file (e.g., `/Workspace/path/to/env.yaml`). Support for a
-	// Databricks-provided base environment ID (e.g.,
+	// `env.yaml` file (e.g., `/Workspace/path/to/env.yaml`).
+	//
+	// Support for a Databricks-provided base environment ID (e.g.,
 	// `workspace-base-environments/databricks_ai_v4`) and workspace base
 	// environment ID (e.g.,
 	// `workspace-base-environments/dbe_b849b66e-b31a-4cb5-b161-1f2b10877fb7`)
-	// is in Beta. Either `environment_version` or `base_environment` can be
-	// provided. For more information about Databricks-provided base
-	// environments, see the [list workspace base
+	// is in Beta.
+	//
+	// Either `environment_version` or `base_environment` can be provided.
+	//
+	// For more information about Databricks-provided base environments, see the
+	// [list workspace base
 	// environments](:method:Environments/ListWorkspaceBaseEnvironments) API.
-	// For more information, see
 	BaseEnvironment string `json:"base_environment,omitempty"`
 	// Use `environment_version` instead.
 	Client string `json:"client,omitempty"`
 	// List of pip dependencies, as supported by the version of pip in this
-	// environment. Each dependency is a valid pip requirements file line per
-	// https://pip.pypa.io/en/stable/reference/requirements-file-format/.
+	// environment. Each dependency is a valid [pip requirements file line].
 	// Allowed dependencies include a requirement specifier, an archive URL, a
 	// local project path (such as WSFS or UC Volumes in Databricks), or a VCS
 	// project URL.
+	//
+	// [pip requirements file line]: https://pip.pypa.io/en/stable/reference/requirements-file-format/
 	Dependencies []string `json:"dependencies,omitempty"`
-	// Either `environment_version` or `base_environment` needs to be provided.
-	// Environment version used by the environment. Each version comes with a
-	// specific Python version and a set of Python packages. The version is a
-	// string, consisting of an integer.
+	// The environment version used by this environment. Either
+	// `environment_version` or `base_environment` must be provided. Each
+	// version comes with a specific Python version and a set of Python
+	// packages. The version is a string, consisting of an integer.
 	EnvironmentVersion string `json:"environment_version,omitempty"`
-	// List of java dependencies. Each dependency is a string representing a
-	// java library path. For example: `/Volumes/path/to/test.jar`.
+	// Customer-provided container image to use as the whole environment for
+	// this workload, stored in Databricks Artifact Registry and named by its
+	// Unity Catalog name and tag, as `catalog.schema.artifact:tag`. Cannot be
+	// combined with `environment_version` or `base_environment`.
+	ImageUri string `json:"image_uri,omitempty"`
+	// List of Java dependencies. Each dependency is a string representing a
+	// Java library path. For example: `/Volumes/path/to/test.jar`.
 	JavaDependencies []string `json:"java_dependencies,omitempty"`
-	// File path of pyproject.toml file that defines the project-scoped
-	// environment.
+	// Path to the `pyproject.toml` file that defines the project environment.
+	// This field cannot be combined with `environment_version`,
+	// `base_environment`, dependency fields, or any other environment-source
+	// fields. Set the environment version and dependencies in `pyproject.toml`
+	// instead.
 	ProjectEnvironment string `json:"project_environment,omitempty"`
 
 	ForceSendFields []string `json:"-" url:"-"`
@@ -3231,7 +3659,8 @@ type EventDetails struct {
 	CurrentNumVcpus int `json:"current_num_vcpus,omitempty"`
 	// The current number of nodes in the cluster.
 	CurrentNumWorkers int `json:"current_num_workers,omitempty"`
-
+	// The reason the disk was not expanded. Included in `DID_NOT_EXPAND_DISK`
+	// and `FAILED_TO_EXPAND_DISK` events.
 	DidNotExpandReason string `json:"did_not_expand_reason,omitempty"`
 	// Current disk size in bytes
 	DiskSize int64 `json:"disk_size,omitempty"`
@@ -3240,7 +3669,8 @@ type EventDetails struct {
 	// Whether or not a blocklisted node should be terminated. For
 	// ClusterEventType NODE_BLACKLISTED.
 	EnableTerminationForNodeBlocklisted bool `json:"enable_termination_for_node_blocklisted,omitempty"`
-
+	// Free disk space in bytes. Included in disk expansion events such as
+	// `EXPANDED_DISK` and `DID_NOT_EXPAND_DISK`.
 	FreeSpace int64 `json:"free_space,omitempty"`
 	// List of global and cluster init scripts associated with this cluster
 	// event.
@@ -3259,7 +3689,8 @@ type EventDetails struct {
 	PreviousDiskSize int64 `json:"previous_disk_size,omitempty"`
 	// A termination reason: * On a TERMINATED event, this is the reason of the
 	// termination. * On a RESIZE_COMPLETE event, this indicates the reason that
-	// we failed to acquire some nodes.
+	// we failed to acquire some nodes. * On a RESTARTING event, this is the
+	// reason of a restart initiated by Databricks, if any.
 	Reason *TerminationReason `json:"reason,omitempty"`
 	// The targeted number of vCPUs in the cluster.
 	TargetNumVcpus int `json:"target_num_vcpus,omitempty"`
@@ -3684,6 +4115,15 @@ func (s *GetClusterRequest) UnmarshalJSON(b []byte) error {
 	return marshal.Unmarshal(b, s)
 }
 
+type GetComputePolicyRequest struct {
+	// The ID of the compute policy to retrieve.
+	ComputePolicyId string `json:"-" url:"-"`
+}
+
+func (s *GetComputePolicyRequest) UnmarshalJSON(b []byte) error {
+	return marshal.Unmarshal(b, s)
+}
+
 type GetEvents struct {
 	// The ID of the cluster to retrieve events about.
 	ClusterId string `json:"cluster_id"`
@@ -3769,6 +4209,7 @@ func (f *GetEventsOrder) Type() string {
 }
 
 type GetEventsResponse struct {
+	// The events matching the request, in the requested `order`.
 	Events []ClusterEvent `json:"events,omitempty"`
 	// Deprecated: use next_page_token or prev_page_token instead.
 	//
@@ -3818,29 +4259,31 @@ type GetInstancePool struct {
 	AzureAttributes *InstancePoolAzureAttributes `json:"azure_attributes,omitempty"`
 	// Additional tags for pool resources. Databricks will tag all pool
 	// resources (e.g., AWS instances and EBS volumes) with these tags in
-	// addition to `default_tags`. Notes:
+	// addition to `default_tags`, and clusters backed by the pool inherit them.
+	// When editing a pool, omitting this field or passing an empty map keeps
+	// the existing tags, and a non-empty map replaces them. Notes:
 	//
 	// - Currently, Databricks allows at most 45 custom tags
 	CustomTags map[string]string `json:"custom_tags,omitempty"`
-	// Tags that are added by Databricks regardless of any ``custom_tags``,
-	// including:
+	// Tags that Databricks adds to every pool resource in addition to any
+	// `custom_tags`:
 	//
 	// - Vendor: Databricks
 	//
-	// - InstancePoolCreator: <user_id_of_creator>
+	// - DatabricksInstancePoolCreatorId: <user_id_of_creator>
 	//
-	// - InstancePoolName: <name_of_pool>
-	//
-	// - InstancePoolId: <id_of_pool>
+	// - DatabricksInstancePoolId: <id_of_pool>
 	DefaultTags map[string]string `json:"default_tags,omitempty"`
 	// Defines the specification of the disks that will be attached to all spark
-	// containers.
+	// containers. The disk specification cannot be changed after the pool is
+	// created.
 	DiskSpec *DiskSpec `json:"disk_spec,omitempty"`
-	// Autoscaling Local Storage: when enabled, this instances in this pool will
-	// dynamically acquire additional disk space when its Spark workers are
+	// Autoscaling Local Storage: when enabled, the instances in this pool will
+	// dynamically acquire additional disk space when their Spark workers are
 	// running low on disk space. In AWS, this feature requires specific AWS
-	// permissions to function correctly - refer to the User Guide for more
-	// details.
+	// permissions to function correctly; see
+	// https://docs.databricks.com/aws/en/compute/pools#autoscaling-local-storage
+	// for details. This setting cannot be changed after the pool is created.
 	EnableElasticDisk bool `json:"enable_elastic_disk,omitempty"`
 	// Attributes related to instance pools running on Google Cloud Platform. If
 	// not specified at pool creation, a set of default values will be used.
@@ -3860,26 +4303,35 @@ type GetInstancePool struct {
 	InstancePoolName string `json:"instance_pool_name,omitempty"`
 	// Maximum number of outstanding instances to keep in the pool, including
 	// both instances used by clusters and idle instances. Clusters that require
-	// further instance provisioning will fail during upsize requests.
+	// further instance provisioning will fail during upsize requests. If unset,
+	// the pool size is not capped.
 	MaxCapacity int `json:"max_capacity,omitempty"`
-	// Minimum number of idle instances to keep in the instance pool
+	// Minimum number of idle instances to keep in the instance pool. These
+	// instances do not terminate regardless of
+	// `idle_instance_autotermination_minutes`, and the pool provisions
+	// replacements when clusters consume them. Defaults to 0.
 	MinIdleInstances int `json:"min_idle_instances,omitempty"`
 	// Flexible node type configuration for the pool.
 	NodeTypeFlexibility *NodeTypeFlexibility `json:"node_type_flexibility,omitempty"`
 	// This field encodes, through a single value, the resources available to
-	// each of the Spark nodes in this cluster. For example, the Spark nodes can
-	// be provisioned and optimized for memory or compute intensive workloads. A
-	// list of available node types can be retrieved by using the
-	// [clusters/listNodeTypes] API call.
+	// each of the Spark nodes in clusters that use this pool. For example, the
+	// Spark nodes can be provisioned and optimized for memory or compute
+	// intensive workloads. A list of available node types can be retrieved by
+	// using the [clusters/listNodeTypes] API call. The node type cannot be
+	// changed after the pool is created.
 	//
 	// [clusters/listNodeTypes]: https://docs.databricks.com/api/workspace/clusters/listnodetypes
 	NodeTypeId string `json:"node_type_id,omitempty"`
-	// Custom Docker Image BYOC
+	// A list containing at most one custom Docker image to preload on the
+	// pool's idle instances. Clusters that use Databricks Container Services
+	// with the preloaded image start faster. The list cannot be changed after
+	// the pool is created.
 	PreloadedDockerImages []DockerImage `json:"preloaded_docker_images,omitempty"`
 	// A list containing at most one preloaded Spark image version for the pool.
 	// Pool-backed clusters started with the preloaded Spark version will start
 	// faster. A list of available Spark versions can be retrieved by using the
-	// [clusters/sparkVersions] API call.
+	// [clusters/sparkVersions] API call. The list cannot be changed after the
+	// pool is created.
 	//
 	// [clusters/sparkVersions]: https://docs.databricks.com/api/workspace/clusters/sparkversions
 	PreloadedSparkVersions []string `json:"preloaded_spark_versions,omitempty"`
@@ -3973,7 +4425,7 @@ func (s *GetSparkVersionsResponse) UnmarshalJSON(b []byte) error {
 type GlobalInitScriptCreateRequest struct {
 	// Specifies whether the script is enabled. The script runs only if enabled.
 	Enabled bool `json:"enabled,omitempty"`
-	// The name of the script
+	// The name of the script. The name must be unique within the workspace.
 	Name string `json:"name"`
 	// The position of a global init script, where 0 represents the first script
 	// to run, 1 is the second script to run, in ascending order.
@@ -3987,7 +4439,8 @@ type GlobalInitScriptCreateRequest struct {
 	// value, your request succeeds, but the original script at that position
 	// and all later scripts have their positions incremented by 1.
 	Position int `json:"position,omitempty"`
-	// The Base64-encoded content of the script.
+	// The Base64-encoded content of the script. The decoded content must not be
+	// empty and cannot exceed 64 KB.
 	Script string `json:"script"`
 
 	ForceSendFields []string `json:"-" url:"-"`
@@ -4001,6 +4454,8 @@ func (s GlobalInitScriptCreateRequest) MarshalJSON() ([]byte, error) {
 	return marshal.Marshal(s)
 }
 
+// A global init script in the workspace. Only workspace admins can view and
+// manage global init scripts.
 type GlobalInitScriptDetails struct {
 	// Time when the script was created, represented as a Unix timestamp in
 	// milliseconds.
@@ -4009,7 +4464,7 @@ type GlobalInitScriptDetails struct {
 	CreatedBy string `json:"created_by,omitempty"`
 	// Specifies whether the script is enabled. The script runs only if enabled.
 	Enabled bool `json:"enabled,omitempty"`
-	// The name of the script
+	// The name of the script. The name must be unique within the workspace.
 	Name string `json:"name,omitempty"`
 	// The position of a script, where 0 represents the first script to run, 1
 	// is the second script to run, in ascending order.
@@ -4019,7 +4474,7 @@ type GlobalInitScriptDetails struct {
 	// Time when the script was updated, represented as a Unix timestamp in
 	// milliseconds.
 	UpdatedAt int `json:"updated_at,omitempty"`
-	// The username of the user who last updated the script
+	// The username of the user who last updated the script.
 	UpdatedBy string `json:"updated_by,omitempty"`
 
 	ForceSendFields []string `json:"-" url:"-"`
@@ -4033,6 +4488,8 @@ func (s GlobalInitScriptDetails) MarshalJSON() ([]byte, error) {
 	return marshal.Marshal(s)
 }
 
+// A global init script in the workspace. Only workspace admins can view and
+// manage global init scripts.
 type GlobalInitScriptDetailsWithContent struct {
 	// Time when the script was created, represented as a Unix timestamp in
 	// milliseconds.
@@ -4041,7 +4498,7 @@ type GlobalInitScriptDetailsWithContent struct {
 	CreatedBy string `json:"created_by,omitempty"`
 	// Specifies whether the script is enabled. The script runs only if enabled.
 	Enabled bool `json:"enabled,omitempty"`
-	// The name of the script
+	// The name of the script. The name must be unique within the workspace.
 	Name string `json:"name,omitempty"`
 	// The position of a script, where 0 represents the first script to run, 1
 	// is the second script to run, in ascending order.
@@ -4053,7 +4510,7 @@ type GlobalInitScriptDetailsWithContent struct {
 	// Time when the script was updated, represented as a Unix timestamp in
 	// milliseconds.
 	UpdatedAt int `json:"updated_at,omitempty"`
-	// The username of the user who last updated the script
+	// The username of the user who last updated the script.
 	UpdatedBy string `json:"updated_by,omitempty"`
 
 	ForceSendFields []string `json:"-" url:"-"`
@@ -4070,7 +4527,7 @@ func (s GlobalInitScriptDetailsWithContent) MarshalJSON() ([]byte, error) {
 type GlobalInitScriptUpdateRequest struct {
 	// Specifies whether the script is enabled. The script runs only if enabled.
 	Enabled bool `json:"enabled,omitempty"`
-	// The name of the script
+	// The name of the script. The name must be unique within the workspace.
 	Name string `json:"name"`
 	// The position of a script, where 0 represents the first script to run, 1
 	// is the second script to run, in ascending order. To move the script to
@@ -4085,7 +4542,8 @@ type GlobalInitScriptUpdateRequest struct {
 	// request succeeds, but the original script at that position and all later
 	// scripts have their positions incremented by 1.
 	Position int `json:"position,omitempty"`
-	// The Base64-encoded content of the script.
+	// The Base64-encoded content of the script. The decoded content must not be
+	// empty and cannot exceed 64 KB.
 	Script string `json:"script"`
 	// The ID of the global init script.
 	ScriptId string `json:"-" url:"-"`
@@ -4369,29 +4827,31 @@ type InstancePoolAndStats struct {
 	AzureAttributes *InstancePoolAzureAttributes `json:"azure_attributes,omitempty"`
 	// Additional tags for pool resources. Databricks will tag all pool
 	// resources (e.g., AWS instances and EBS volumes) with these tags in
-	// addition to `default_tags`. Notes:
+	// addition to `default_tags`, and clusters backed by the pool inherit them.
+	// When editing a pool, omitting this field or passing an empty map keeps
+	// the existing tags, and a non-empty map replaces them. Notes:
 	//
 	// - Currently, Databricks allows at most 45 custom tags
 	CustomTags map[string]string `json:"custom_tags,omitempty"`
-	// Tags that are added by Databricks regardless of any ``custom_tags``,
-	// including:
+	// Tags that Databricks adds to every pool resource in addition to any
+	// `custom_tags`:
 	//
 	// - Vendor: Databricks
 	//
-	// - InstancePoolCreator: <user_id_of_creator>
+	// - DatabricksInstancePoolCreatorId: <user_id_of_creator>
 	//
-	// - InstancePoolName: <name_of_pool>
-	//
-	// - InstancePoolId: <id_of_pool>
+	// - DatabricksInstancePoolId: <id_of_pool>
 	DefaultTags map[string]string `json:"default_tags,omitempty"`
 	// Defines the specification of the disks that will be attached to all spark
-	// containers.
+	// containers. The disk specification cannot be changed after the pool is
+	// created.
 	DiskSpec *DiskSpec `json:"disk_spec,omitempty"`
-	// Autoscaling Local Storage: when enabled, this instances in this pool will
-	// dynamically acquire additional disk space when its Spark workers are
+	// Autoscaling Local Storage: when enabled, the instances in this pool will
+	// dynamically acquire additional disk space when their Spark workers are
 	// running low on disk space. In AWS, this feature requires specific AWS
-	// permissions to function correctly - refer to the User Guide for more
-	// details.
+	// permissions to function correctly; see
+	// https://docs.databricks.com/aws/en/compute/pools#autoscaling-local-storage
+	// for details. This setting cannot be changed after the pool is created.
 	EnableElasticDisk bool `json:"enable_elastic_disk,omitempty"`
 	// Attributes related to instance pools running on Google Cloud Platform. If
 	// not specified at pool creation, a set of default values will be used.
@@ -4411,26 +4871,35 @@ type InstancePoolAndStats struct {
 	InstancePoolName string `json:"instance_pool_name,omitempty"`
 	// Maximum number of outstanding instances to keep in the pool, including
 	// both instances used by clusters and idle instances. Clusters that require
-	// further instance provisioning will fail during upsize requests.
+	// further instance provisioning will fail during upsize requests. If unset,
+	// the pool size is not capped.
 	MaxCapacity int `json:"max_capacity,omitempty"`
-	// Minimum number of idle instances to keep in the instance pool
+	// Minimum number of idle instances to keep in the instance pool. These
+	// instances do not terminate regardless of
+	// `idle_instance_autotermination_minutes`, and the pool provisions
+	// replacements when clusters consume them. Defaults to 0.
 	MinIdleInstances int `json:"min_idle_instances,omitempty"`
 	// Flexible node type configuration for the pool.
 	NodeTypeFlexibility *NodeTypeFlexibility `json:"node_type_flexibility,omitempty"`
 	// This field encodes, through a single value, the resources available to
-	// each of the Spark nodes in this cluster. For example, the Spark nodes can
-	// be provisioned and optimized for memory or compute intensive workloads. A
-	// list of available node types can be retrieved by using the
-	// [clusters/listNodeTypes] API call.
+	// each of the Spark nodes in clusters that use this pool. For example, the
+	// Spark nodes can be provisioned and optimized for memory or compute
+	// intensive workloads. A list of available node types can be retrieved by
+	// using the [clusters/listNodeTypes] API call. The node type cannot be
+	// changed after the pool is created.
 	//
 	// [clusters/listNodeTypes]: https://docs.databricks.com/api/workspace/clusters/listnodetypes
 	NodeTypeId string `json:"node_type_id,omitempty"`
-	// Custom Docker Image BYOC
+	// A list containing at most one custom Docker image to preload on the
+	// pool's idle instances. Clusters that use Databricks Container Services
+	// with the preloaded image start faster. The list cannot be changed after
+	// the pool is created.
 	PreloadedDockerImages []DockerImage `json:"preloaded_docker_images,omitempty"`
 	// A list containing at most one preloaded Spark image version for the pool.
 	// Pool-backed clusters started with the preloaded Spark version will start
 	// faster. A list of available Spark versions can be retrieved by using the
-	// [clusters/sparkVersions] API call.
+	// [clusters/sparkVersions] API call. The list cannot be changed after the
+	// pool is created.
 	//
 	// [clusters/sparkVersions]: https://docs.databricks.com/api/workspace/clusters/sparkversions
 	PreloadedSparkVersions []string `json:"preloaded_spark_versions,omitempty"`
@@ -4500,7 +4969,7 @@ type InstancePoolAwsAttributes struct {
 	// availability zone must be in the same region as the Databricks
 	// deployment. For example, "us-west-2a" is not a valid zone id if the
 	// Databricks deployment resides in the "us-east-1" region. This is an
-	// optional field at cluster creation, and if not specified, a default zone
+	// optional field at pool creation, and if not specified, a default zone
 	// will be used. The list of available zones as well as the default value
 	// can be found by using the `List Zones` method.
 	//
@@ -4810,11 +5279,11 @@ func (s *InstancePoolPermissionsRequest) UnmarshalJSON(b []byte) error {
 	return marshal.Unmarshal(b, s)
 }
 
-// The state of a Cluster. The current allowable state transitions are as
+// The state of an instance pool. The current allowable state transitions are as
 // follows:
 //
-// - “ACTIVE“ -> “STOPPED“ - “ACTIVE“ -> “DELETED“ - “STOPPED“ ->
-// “ACTIVE“ - “STOPPED“ -> “DELETED“
+// - `ACTIVE` -> `STOPPED` - `ACTIVE` -> `DELETED` - `STOPPED` -> `ACTIVE` -
+// `STOPPED` -> `DELETED`
 type InstancePoolState string
 
 const InstancePoolStateActive InstancePoolState = `ACTIVE`
@@ -4877,10 +5346,10 @@ func (s InstancePoolStats) MarshalJSON() ([]byte, error) {
 }
 
 type InstancePoolStatus struct {
-	// List of error messages for the failed pending instances. The
-	// pending_instance_errors follows FIFO with maximum length of the min_idle
-	// of the pool. The pending_instance_errors is emptied once the number of
-	// exiting available instances reaches the min_idle of the pool.
+	// List of errors for pending instances that failed to launch, most recent
+	// first. The list holds at most `min_idle_instances` entries, and never
+	// more than 20, and is emptied once the pool has at least
+	// `min_idle_instances` available instances and no pending ones.
 	PendingInstanceErrors []PendingInstanceError `json:"pending_instance_errors,omitempty"`
 }
 
@@ -4967,6 +5436,25 @@ func (f *Kind) Type() string {
 	return "Kind"
 }
 
+// Constraints applied to Lakebase instances by a compute policy.
+type LakebaseConstraints struct {
+	// Maximum capacity units permitted per instance. Absence imposes no limit.
+	MaxCapacityUnitsPerInstance int64 `json:"max_capacity_units_per_instance,omitempty"`
+	// Maximum idle time in minutes before scale-to-zero. Absence imposes no
+	// requirement.
+	MaxIdleMinutesBeforeScaleToZero int64 `json:"max_idle_minutes_before_scale_to_zero,omitempty"`
+
+	ForceSendFields []string `json:"-" url:"-"`
+}
+
+func (s *LakebaseConstraints) UnmarshalJSON(b []byte) error {
+	return marshal.Unmarshal(b, s)
+}
+
+func (s LakebaseConstraints) MarshalJSON() ([]byte, error) {
+	return marshal.Marshal(s)
+}
+
 type Language string
 
 const LanguagePython Language = `python`
@@ -5010,12 +5498,14 @@ func (f *Language) Type() string {
 	return "Language"
 }
 
+// A library to install on a cluster. Exactly one of the library-type fields
+// must be set.
 type Library struct {
-	// Specification of a CRAN library to be installed as part of the library
+	// Specification of a CRAN library to be installed.
 	Cran *RCranLibrary `json:"cran,omitempty"`
-	// Deprecated. URI of the egg library to install. Installing Python egg
-	// files is deprecated and is not supported in Databricks Runtime 14.0 and
-	// above.
+	// Deprecated: Installing Python egg files is not supported in Databricks
+	// Runtime 14.0 and above. Use a wheel (`whl`) or a PyPI package (`pypi`)
+	// instead. The value is the URI of the egg file to install.
 	Egg string `json:"egg,omitempty"`
 	// URI of the JAR library to install. Supported URIs include Workspace
 	// paths, Unity Catalog Volumes paths, and S3 URIs. For example: `{ "jar":
@@ -5028,13 +5518,14 @@ type Library struct {
 	// Specification of a maven library to be installed. For example: `{
 	// "coordinates": "org.jsoup:jsoup:1.7.2" }`
 	Maven *MavenLibrary `json:"maven,omitempty"`
-	// Specification of a PyPi library to be installed. For example: `{
+	// Specification of a PyPI library to be installed. For example: `{
 	// "package": "simplejson" }`
 	Pypi *PythonPyPiLibrary `json:"pypi,omitempty"`
 	// URI of the requirements.txt file to install. Only Workspace paths and
 	// Unity Catalog Volumes paths are supported. For example: `{
 	// "requirements": "/Workspace/path/to/requirements.txt" }` or `{
-	// "requirements" : "/Volumes/path/to/requirements.txt" }`
+	// "requirements" : "/Volumes/path/to/requirements.txt" }`. Installing a
+	// requirements file requires Databricks Runtime 15.0 or above.
 	Requirements string `json:"requirements,omitempty"`
 	// URI of the wheel library to install. Supported URIs include Workspace
 	// paths, Unity Catalog Volumes paths, and S3 URIs. For example: `{ "whl":
@@ -5061,12 +5552,17 @@ type LibraryFullStatus struct {
 	// Whether the library was set to be installed on all clusters via the
 	// libraries UI.
 	IsLibraryForAllClusters bool `json:"is_library_for_all_clusters,omitempty"`
-	// Unique identifier for the library.
+	// The library whose status is reported.
 	Library *Library `json:"library,omitempty"`
 	// All the info and warning messages that have occurred so far for this
 	// library.
 	Messages []string `json:"messages,omitempty"`
-	// Status of installing the library on the cluster.
+	// Status of installing the library on the cluster. The status starts at
+	// PENDING and ends at INSTALLED, FAILED or SKIPPED. Intermediate states are
+	// not always reported. A library stays UNINSTALL_ON_RESTART after an
+	// uninstall request until the cluster restarts. While the cluster is not
+	// running, libraries are reported as PENDING, and libraries marked for
+	// uninstall are omitted.
 	Status LibraryInstallStatus `json:"status,omitempty"`
 
 	ForceSendFields []string `json:"-" url:"-"`
@@ -5374,6 +5870,42 @@ func (f *ListClustersSortByField) Type() string {
 	return "ListClustersSortByField"
 }
 
+type ListComputePoliciesRequest struct {
+	// Maximum number of policies to return per response. Unset or zero defaults
+	// to 100. The server caps requests above 150.
+	PageSize int `json:"-" url:"page_size,omitempty"`
+	// Token for cursor-based pagination.
+	PageToken string `json:"-" url:"page_token,omitempty"`
+
+	ForceSendFields []string `json:"-" url:"-"`
+}
+
+func (s *ListComputePoliciesRequest) UnmarshalJSON(b []byte) error {
+	return marshal.Unmarshal(b, s)
+}
+
+func (s ListComputePoliciesRequest) MarshalJSON() ([]byte, error) {
+	return marshal.Marshal(s)
+}
+
+// Response for listing compute policies.
+type ListComputePoliciesResponse struct {
+	// The list of compute policies.
+	ComputePolicies []ComputePolicy `json:"compute_policies,omitempty"`
+	// Token for the next page of results. Empty if no more results.
+	NextPageToken string `json:"next_page_token,omitempty"`
+
+	ForceSendFields []string `json:"-" url:"-"`
+}
+
+func (s *ListComputePoliciesResponse) UnmarshalJSON(b []byte) error {
+	return marshal.Unmarshal(b, s)
+}
+
+func (s ListComputePoliciesResponse) MarshalJSON() ([]byte, error) {
+	return marshal.Marshal(s)
+}
+
 type ListGlobalInitScriptsResponse struct {
 	Scripts []GlobalInitScriptDetails `json:"scripts,omitempty"`
 }
@@ -5383,6 +5915,8 @@ func (s *ListGlobalInitScriptsResponse) UnmarshalJSON(b []byte) error {
 }
 
 type ListInstancePools struct {
+	// Instance pools in the workspace, each with its usage statistics and
+	// status.
 	InstancePools []InstancePoolAndStats `json:"instance_pools,omitempty"`
 }
 
@@ -5449,6 +5983,43 @@ func (s *ListPolicyFamiliesResponse) UnmarshalJSON(b []byte) error {
 }
 
 func (s ListPolicyFamiliesResponse) MarshalJSON() ([]byte, error) {
+	return marshal.Marshal(s)
+}
+
+type ListServerlessComputesRequest struct {
+	// Maximum number of computes to return per response. Unset or zero defaults
+	// to 100. The server caps requests above 150 to bound per-request RBAC
+	// fan-out.
+	PageSize int `json:"-" url:"page_size,omitempty"`
+	// Token for cursor-based pagination.
+	PageToken string `json:"-" url:"page_token,omitempty"`
+
+	ForceSendFields []string `json:"-" url:"-"`
+}
+
+func (s *ListServerlessComputesRequest) UnmarshalJSON(b []byte) error {
+	return marshal.Unmarshal(b, s)
+}
+
+func (s ListServerlessComputesRequest) MarshalJSON() ([]byte, error) {
+	return marshal.Marshal(s)
+}
+
+// Response for listing serverless computes.
+type ListServerlessComputesResponse struct {
+	// Token for the next page of results. Empty if no more results.
+	NextPageToken string `json:"next_page_token,omitempty"`
+	// The list of serverless computes.
+	ServerlessComputes []ServerlessCompute `json:"serverless_computes,omitempty"`
+
+	ForceSendFields []string `json:"-" url:"-"`
+}
+
+func (s *ListServerlessComputesResponse) UnmarshalJSON(b []byte) error {
+	return marshal.Unmarshal(b, s)
+}
+
+func (s ListServerlessComputesResponse) MarshalJSON() ([]byte, error) {
 	return marshal.Marshal(s)
 }
 
@@ -5536,8 +6107,11 @@ func (s *LocalFileInfo) UnmarshalJSON(b []byte) error {
 }
 
 type LogAnalyticsInfo struct {
+	// Primary key of the Azure Log Analytics workspace. The agent uses it to
+	// authenticate when reporting to the workspace.
 	LogAnalyticsPrimaryKey string `json:"log_analytics_primary_key,omitempty"`
-
+	// ID of the Azure Log Analytics workspace that the Log Analytics agent on
+	// the cluster's nodes reports to.
 	LogAnalyticsWorkspaceId string `json:"log_analytics_workspace_id,omitempty"`
 
 	ForceSendFields []string `json:"-" url:"-"`
@@ -5576,7 +6150,7 @@ type MapAny map[string]any
 type MavenLibrary struct {
 	// Gradle-style maven coordinates. For example: "org.jsoup:jsoup:1.7.2".
 	Coordinates string `json:"coordinates"`
-	// List of dependences to exclude. For example: `["slf4j:slf4j",
+	// List of dependencies to exclude. For example: `["slf4j:slf4j",
 	// "*:hadoop-client"]`.
 	//
 	// Maven dependency exclusions:
@@ -5642,8 +6216,9 @@ type NodeType struct {
 	// Whether the node type is deprecated. Non-deprecated node types offer
 	// greater performance.
 	IsDeprecated bool `json:"is_deprecated,omitempty"`
-	// AWS specific, whether this instance supports encryption in transit, used
-	// for hipaa and pci workloads.
+	// Whether this node type supports encryption in transit, which matters for
+	// workloads that need it, such as hipaa and pci. Always true on GCP; on AWS
+	// and Azure it depends on the node type.
 	IsEncryptedInTransit bool `json:"is_encrypted_in_transit,omitempty"`
 	// Whether this is an Arm-based instance.
 	IsGraviton bool `json:"is_graviton,omitempty"`
@@ -5777,10 +6352,13 @@ func (f *PendingEnforcementEnforcementStatus) Type() string {
 	return "PendingEnforcementEnforcementStatus"
 }
 
-// Error message of a failed pending instances
+// Error for an instance that failed to launch while the pool was provisioning
+// it.
 type PendingInstanceError struct {
+	// Identifier of the pending instance that failed to launch.
 	InstanceId string `json:"instance_id,omitempty"`
-
+	// Error message describing why the instance failed to launch. The message
+	// may be omitted, because not all pool status reads include it.
 	Message string `json:"message,omitempty"`
 
 	ForceSendFields []string `json:"-" url:"-"`
@@ -5895,7 +6473,7 @@ func (s PolicyFamily) MarshalJSON() ([]byte, error) {
 }
 
 type PythonPyPiLibrary struct {
-	// The name of the pypi package to install. An optional exact version
+	// The name of the PyPI package to install. An optional exact version
 	// specification is also supported. Examples: "simplejson" and
 	// "simplejson==3.8.0".
 	Package string `json:"package"`
@@ -5929,6 +6507,25 @@ func (s *RCranLibrary) UnmarshalJSON(b []byte) error {
 }
 
 func (s RCranLibrary) MarshalJSON() ([]byte, error) {
+	return marshal.Marshal(s)
+}
+
+// Rate-limit configuration for serverless compute workloads.
+type RateLimitConfig struct {
+	TShirtSize TshirtSize `json:"t_shirt_size,omitempty"`
+	// Proto enum name of t_shirt_size (e.g. T_SHIRT_SIZE_SMALL). Output-only;
+	// derived on read so a minting client that does not know a new enum value
+	// can still put the name on the cost-control token.
+	TShirtSizeName string `json:"t_shirt_size_name,omitempty"`
+
+	ForceSendFields []string `json:"-" url:"-"`
+}
+
+func (s *RateLimitConfig) UnmarshalJSON(b []byte) error {
+	return marshal.Unmarshal(b, s)
+}
+
+func (s RateLimitConfig) MarshalJSON() ([]byte, error) {
 	return marshal.Marshal(s)
 }
 
@@ -5974,7 +6571,9 @@ func (s ResizeCluster) MarshalJSON() ([]byte, error) {
 type RestartCluster struct {
 	// The cluster to be started.
 	ClusterId string `json:"cluster_id"`
-
+	// User name recorded in the `RESTARTING` cluster event as the user who
+	// restarted the cluster. If omitted, the name of the user making the
+	// request is recorded.
 	RestartUser string `json:"restart_user,omitempty"`
 
 	ForceSendFields []string `json:"-" url:"-"`
@@ -6035,9 +6634,12 @@ func (f *ResultType) Type() string {
 }
 
 type Results struct {
-	// The cause of the error
+	// Details of an `error` result, usually the exception message or stack
+	// trace.
 	Cause string `json:"cause,omitempty"`
-
+	// Output of a `text` result as a string, or the rows of a `table` result as
+	// an array of rows, each an array of column values in the order of
+	// `schema`.
 	Data any `json:"data,omitempty"`
 	// The image data in one of the following formats:
 	//
@@ -6056,13 +6658,19 @@ type Results struct {
 	IsJsonSchema bool `json:"isJsonSchema,omitempty"`
 	// internal field used by SDK
 	Pos int `json:"pos,omitempty"`
-
+	// Type of the result, which determines which other fields are set: `text`
+	// puts the output in `data`, `table` fills `data`, `schema`, `truncated`
+	// and `isJsonSchema`, `image` and `images` fill `fileName` and `fileNames`
+	// respectively, and `error` fills `cause` and `summary`.
 	ResultType ResultType `json:"resultType,omitempty"`
-	// The table schema
+	// Columns of a `table` result, in the order of the values within each row
+	// of `data`. Each entry has a `name`, a `type` and a `metadata` key.
 	Schema []map[string]any `json:"schema,omitempty"`
-	// The summary of the error
+	// Short description of an `error` result, such as the exception type and
+	// message, when available.
 	Summary string `json:"summary,omitempty"`
-	// true if partial results are returned.
+	// Whether a `table` result was cut off because the command output exceeded
+	// the row or byte limit.
 	Truncated bool `json:"truncated,omitempty"`
 
 	ForceSendFields []string `json:"-" url:"-"`
@@ -6157,6 +6765,35 @@ func (s *S3StorageInfo) UnmarshalJSON(b []byte) error {
 }
 
 func (s S3StorageInfo) MarshalJSON() ([]byte, error) {
+	return marshal.Marshal(s)
+}
+
+// A serverless compute resource.
+type ServerlessCompute struct {
+	// Whether the calling user has ManageServerlessComputePermission on this
+	// compute.
+	CanManage bool `json:"can_manage,omitempty"`
+	// Whether the calling user has UseServerlessComputePermission on this
+	// compute.
+	CanUse bool `json:"can_use,omitempty"`
+	// The creation timestamp.
+	CreateTime *time.Time `json:"create_time,omitempty"`
+	// Whether this is the workspace default compute for its compute_type.
+	// Default computes are system-provisioned and cannot be deleted or renamed.
+	IsDefault bool `json:"is_default,omitempty"`
+	// The display name of the serverless compute.
+	Name string `json:"name,omitempty"`
+	// The unique identifier of the serverless compute (UUID).
+	ServerlessComputeId string `json:"serverless_compute_id,omitempty"`
+
+	ForceSendFields []string `json:"-" url:"-"`
+}
+
+func (s *ServerlessCompute) UnmarshalJSON(b []byte) error {
+	return marshal.Unmarshal(b, s)
+}
+
+func (s ServerlessCompute) MarshalJSON() ([]byte, error) {
 	return marshal.Marshal(s)
 }
 
@@ -6951,6 +7588,62 @@ func (f *TerminationReasonType) Type() string {
 	return "TerminationReasonType"
 }
 
+// T-shirt size for Spark executor limits.
+type TshirtSize string
+
+const TshirtSizeTShirtSize2xLarge TshirtSize = `T_SHIRT_SIZE_2X_LARGE`
+
+const TshirtSizeTShirtSize3xLarge TshirtSize = `T_SHIRT_SIZE_3X_LARGE`
+
+const TshirtSizeTShirtSize4xLarge TshirtSize = `T_SHIRT_SIZE_4X_LARGE`
+
+const TshirtSizeTShirtSizeLarge TshirtSize = `T_SHIRT_SIZE_LARGE`
+
+const TshirtSizeTShirtSizeMedium TshirtSize = `T_SHIRT_SIZE_MEDIUM`
+
+const TshirtSizeTShirtSizeSmall TshirtSize = `T_SHIRT_SIZE_SMALL`
+
+const TshirtSizeTShirtSizeUnspecified TshirtSize = `T_SHIRT_SIZE_UNSPECIFIED`
+
+const TshirtSizeTShirtSizeXLarge TshirtSize = `T_SHIRT_SIZE_X_LARGE`
+
+// String representation for [fmt.Print]
+func (f *TshirtSize) String() string {
+	return string(*f)
+}
+
+// Set raw string value and validate it against allowed values
+func (f *TshirtSize) Set(v string) error {
+	switch v {
+	case `T_SHIRT_SIZE_2X_LARGE`, `T_SHIRT_SIZE_3X_LARGE`, `T_SHIRT_SIZE_4X_LARGE`, `T_SHIRT_SIZE_LARGE`, `T_SHIRT_SIZE_MEDIUM`, `T_SHIRT_SIZE_SMALL`, `T_SHIRT_SIZE_UNSPECIFIED`, `T_SHIRT_SIZE_X_LARGE`:
+		*f = TshirtSize(v)
+		return nil
+	default:
+		return fmt.Errorf(`value "%s" is not one of "T_SHIRT_SIZE_2X_LARGE", "T_SHIRT_SIZE_3X_LARGE", "T_SHIRT_SIZE_4X_LARGE", "T_SHIRT_SIZE_LARGE", "T_SHIRT_SIZE_MEDIUM", "T_SHIRT_SIZE_SMALL", "T_SHIRT_SIZE_UNSPECIFIED", "T_SHIRT_SIZE_X_LARGE"`, v)
+	}
+}
+
+// Values returns all possible values for TshirtSize.
+//
+// There is no guarantee on the order of the values in the slice.
+func (f *TshirtSize) Values() []TshirtSize {
+	return []TshirtSize{
+		TshirtSizeTShirtSize2xLarge,
+		TshirtSizeTShirtSize3xLarge,
+		TshirtSizeTShirtSize4xLarge,
+		TshirtSizeTShirtSizeLarge,
+		TshirtSizeTShirtSizeMedium,
+		TshirtSizeTShirtSizeSmall,
+		TshirtSizeTShirtSizeUnspecified,
+		TshirtSizeTShirtSizeXLarge,
+	}
+}
+
+// Type always returns TshirtSize to satisfy [pflag.Value] interface
+func (f *TshirtSize) Type() string {
+	return "TshirtSize"
+}
+
 type UninstallLibraries struct {
 	// Unique identifier for the cluster on which to uninstall these libraries.
 	ClusterId string `json:"cluster_id"`
@@ -7003,9 +7696,9 @@ type UpdateClusterResource struct {
 	Autoscale *AutoScale `json:"autoscale,omitempty"`
 	// Automatically terminates the cluster after it is inactive for this time
 	// in minutes. If not set, this cluster will not be automatically
-	// terminated. If specified, the threshold must be between 10 and 10000
-	// minutes. Users can also set this value to 0 to explicitly disable
-	// automatic termination.
+	// terminated. If specified, the threshold must be between 10 and 43200
+	// minutes (30 days). Users can also set this value to 0 to explicitly
+	// disable automatic termination.
 	AutoterminationMinutes int `json:"autotermination_minutes,omitempty"`
 	// Attributes related to clusters running on Amazon Web Services. If not
 	// specified at cluster creation, a set of default values will be used.
@@ -7035,11 +7728,43 @@ type UpdateClusterResource struct {
 	// - Clusters can only reuse cloud resources if the resources' tags are a
 	// subset of the cluster tags
 	CustomTags map[string]string `json:"custom_tags,omitempty"`
-
+	// Data security mode decides what data governance model to use when
+	// accessing data from a cluster.
+	//
+	// * `DATA_SECURITY_MODE_AUTO`: Databricks will choose the most appropriate
+	// access mode depending on your compute configuration. *
+	// `DATA_SECURITY_MODE_STANDARD`: A secure cluster that can be shared by
+	// multiple users. Cluster users are fully isolated so that they cannot see
+	// each other's data and credentials. Most data governance features are
+	// supported in this mode. But programming languages and cluster features
+	// might be limited. * `DATA_SECURITY_MODE_DEDICATED`: A secure cluster that
+	// can only be exclusively used by a single user specified in
+	// `single_user_name`. Most programming languages, cluster features and data
+	// governance features are available in this mode. * `NONE`: No security
+	// isolation for multiple users sharing the cluster. Data governance
+	// features are not available in this mode.
+	//
+	// The following modes are legacy aliases for the above modes:
+	//
+	// * `USER_ISOLATION`: Legacy alias for `DATA_SECURITY_MODE_STANDARD`. *
+	// `SINGLE_USER`: Legacy alias for `DATA_SECURITY_MODE_DEDICATED`.
+	//
+	// The following modes are deprecated starting with Databricks Runtime 15.0
+	// and will be removed for future Databricks Runtime versions:
+	//
+	// * `LEGACY_TABLE_ACL`: This mode is for users migrating from legacy Table
+	// ACL clusters. * `LEGACY_PASSTHROUGH`: This mode is for users migrating
+	// from legacy Passthrough on high concurrency clusters. *
+	// `LEGACY_SINGLE_USER`: This mode is for users migrating from legacy
+	// Passthrough on standard clusters. * `LEGACY_SINGLE_USER_STANDARD`: This
+	// mode provides a way that doesn't have UC or passthrough enabled.
 	DataSecurityMode DataSecurityMode `json:"data_security_mode,omitempty"`
 	// Controls dependency configuration for the cluster.
 	DependencyMode DependencyMode `json:"dependency_mode,omitempty"`
-	// Custom docker image BYOC
+	// Custom Docker image for the cluster's nodes, used with [Databricks
+	// Container Services].
+	//
+	// [Databricks Container Services]: https://docs.databricks.com/compute/custom-containers.html
 	DockerImage *DockerImage `json:"docker_image,omitempty"`
 	// The optional ID of the instance pool for the driver of the cluster
 	// belongs. The pool cluster uses the instance pool with id
@@ -7072,7 +7797,21 @@ type UpdateClusterResource struct {
 	// When set to true, Databricks will automatically set single node related
 	// `custom_tags`, `spark_conf`, and `num_workers`
 	IsSingleNode bool `json:"is_single_node,omitempty"`
-
+	// The kind of compute described by this compute specification.
+	//
+	// Depending on `kind`, different validations and default values will be
+	// applied.
+	//
+	// Clusters with `kind = CLASSIC_PREVIEW` support the following fields,
+	// whereas clusters with no specified `kind` do not. * [is_single_node] *
+	// [use_ml_runtime]
+	//
+	// By using the [simple form], your clusters are automatically using `kind =
+	// CLASSIC_PREVIEW`.
+	//
+	// [is_single_node]: https://docs.databricks.com/api/workspace/clusters/create#is_single_node
+	// [simple form]: https://docs.databricks.com/compute/simple-form.html
+	// [use_ml_runtime]: https://docs.databricks.com/api/workspace/clusters/create#use_ml_runtime
 	Kind Kind `json:"kind,omitempty"`
 	// This field encodes, through a single value, the resources available to
 	// each of the Spark nodes in this cluster. For example, the Spark nodes can
@@ -7150,7 +7889,8 @@ type UpdateClusterResource struct {
 	UseMlRuntime bool `json:"use_ml_runtime,omitempty"`
 	// Flexible node type configuration for worker nodes.
 	WorkerNodeTypeFlexibility *NodeTypeFlexibility `json:"worker_node_type_flexibility,omitempty"`
-
+	// Types of workloads that can use the cluster, such as notebooks or jobs.
+	// If omitted, the cluster can be used for both notebooks and jobs.
 	WorkloadType *WorkloadType `json:"workload_type,omitempty"`
 
 	ForceSendFields []string `json:"-" url:"-"`
@@ -7162,6 +7902,31 @@ func (s *UpdateClusterResource) UnmarshalJSON(b []byte) error {
 
 func (s UpdateClusterResource) MarshalJSON() ([]byte, error) {
 	return marshal.Marshal(s)
+}
+
+type UpdateComputePolicyRequest struct {
+	// The compute policy to update. `compute_policy.compute_policy_id`
+	// identifies which policy to update; only the fields named in `update_mask`
+	// are applied.
+	ComputePolicy ComputePolicy `json:"compute_policy"`
+	// The unique identifier of the compute policy (UUID). Server-assigned on
+	// create.
+	ComputePolicyId string `json:"-" url:"-"`
+	// Fields to update, relative to `compute_policy`. Must contain at least one
+	// path; the supported paths are `display_name` and
+	// `allowed_compute_products`. Updating `allowed_compute_products` replaces
+	// the complete product set and each supplied product's constraints. Omitted
+	// products are removed; with Unified Compute Policy enabled but product
+	// replacement disabled, they are preserved instead. An empty arm clears
+	// that product's limits; an absent or empty products object is invalid.
+	// Removed Automated compute follows its recovery period. Nested masks and
+	// wildcards are unsupported. `display_name` cannot be cleared: if it is in
+	// the mask it must be non-empty.
+	UpdateMask fieldmask.FieldMask `json:"-" url:"update_mask"`
+}
+
+func (s *UpdateComputePolicyRequest) UnmarshalJSON(b []byte) error {
+	return marshal.Unmarshal(b, s)
 }
 
 // A storage location back by UC Volumes.

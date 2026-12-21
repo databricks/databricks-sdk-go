@@ -9,6 +9,105 @@ import (
 	"github.com/databricks/databricks-sdk-go/service/compute"
 )
 
+// Adobe Analytics connector options, set in each `custom_report` table object's
+// connector_options.adobe_analytics_options. aggregation_window,
+// sync_start_date and custom_report_options are read per table, not
+// source-wide.
+type AdobeAnalyticsOptions struct {
+	// (Required) Aggregation window selecting the report's leading time
+	// dimension.
+	AggregationWindow AdobeAnalyticsOptionsAdobeAnalyticsAggregationWindow `json:"aggregation_window"`
+	// (Required) Custom report definition. Every Adobe Analytics table is a
+	// custom report built from the report suites, metrics, calculated metrics,
+	// dimensions, and segments specified here.
+	CustomReportOptions AdobeAnalyticsOptionsAdobeAnalyticsCustomReportOptions `json:"custom_report_options"`
+	// (Required) Start date for the initial sync in YYYY-MM-DD format. Must not
+	// be in the future.
+	SyncStartDate string `json:"sync_start_date"`
+}
+
+func (s *AdobeAnalyticsOptions) UnmarshalJSON(b []byte) error {
+	return marshal.Unmarshal(b, s)
+}
+
+// The report's leading time dimension (aggregation grain).
+type AdobeAnalyticsOptionsAdobeAnalyticsAggregationWindow string
+
+const AdobeAnalyticsOptionsAdobeAnalyticsAggregationWindowDay AdobeAnalyticsOptionsAdobeAnalyticsAggregationWindow = `DAY`
+
+const AdobeAnalyticsOptionsAdobeAnalyticsAggregationWindowHour AdobeAnalyticsOptionsAdobeAnalyticsAggregationWindow = `HOUR`
+
+const AdobeAnalyticsOptionsAdobeAnalyticsAggregationWindowMonth AdobeAnalyticsOptionsAdobeAnalyticsAggregationWindow = `MONTH`
+
+const AdobeAnalyticsOptionsAdobeAnalyticsAggregationWindowQuarter AdobeAnalyticsOptionsAdobeAnalyticsAggregationWindow = `QUARTER`
+
+const AdobeAnalyticsOptionsAdobeAnalyticsAggregationWindowWeek AdobeAnalyticsOptionsAdobeAnalyticsAggregationWindow = `WEEK`
+
+const AdobeAnalyticsOptionsAdobeAnalyticsAggregationWindowYear AdobeAnalyticsOptionsAdobeAnalyticsAggregationWindow = `YEAR`
+
+// String representation for [fmt.Print]
+func (f *AdobeAnalyticsOptionsAdobeAnalyticsAggregationWindow) String() string {
+	return string(*f)
+}
+
+// Set raw string value and validate it against allowed values
+func (f *AdobeAnalyticsOptionsAdobeAnalyticsAggregationWindow) Set(v string) error {
+	switch v {
+	case `DAY`, `HOUR`, `MONTH`, `QUARTER`, `WEEK`, `YEAR`:
+		*f = AdobeAnalyticsOptionsAdobeAnalyticsAggregationWindow(v)
+		return nil
+	default:
+		return fmt.Errorf(`value "%s" is not one of "DAY", "HOUR", "MONTH", "QUARTER", "WEEK", "YEAR"`, v)
+	}
+}
+
+// Values returns all possible values for AdobeAnalyticsOptionsAdobeAnalyticsAggregationWindow.
+//
+// There is no guarantee on the order of the values in the slice.
+func (f *AdobeAnalyticsOptionsAdobeAnalyticsAggregationWindow) Values() []AdobeAnalyticsOptionsAdobeAnalyticsAggregationWindow {
+	return []AdobeAnalyticsOptionsAdobeAnalyticsAggregationWindow{
+		AdobeAnalyticsOptionsAdobeAnalyticsAggregationWindowDay,
+		AdobeAnalyticsOptionsAdobeAnalyticsAggregationWindowHour,
+		AdobeAnalyticsOptionsAdobeAnalyticsAggregationWindowMonth,
+		AdobeAnalyticsOptionsAdobeAnalyticsAggregationWindowQuarter,
+		AdobeAnalyticsOptionsAdobeAnalyticsAggregationWindowWeek,
+		AdobeAnalyticsOptionsAdobeAnalyticsAggregationWindowYear,
+	}
+}
+
+// Type always returns AdobeAnalyticsOptionsAdobeAnalyticsAggregationWindow to satisfy [pflag.Value] interface
+func (f *AdobeAnalyticsOptionsAdobeAnalyticsAggregationWindow) Type() string {
+	return "AdobeAnalyticsOptionsAdobeAnalyticsAggregationWindow"
+}
+
+// User-defined custom report for the Adobe Analytics connector. Only supported
+// on table-type objects, since a custom report requires a destination table.
+type AdobeAnalyticsOptionsAdobeAnalyticsCustomReportOptions struct {
+	// (Optional) Calculated metrics to fetch for the report (e.g.
+	// "cm<company_id>_<metric_id>").
+	CalculatedMetrics []string `json:"calculated_metrics,omitempty"`
+	// (Optional) Dimensions to break down the report (e.g.
+	// "variables/mobiledevicetype"). At most five.
+	Dimensions []string `json:"dimensions,omitempty"`
+	// (Required) Whether to run the report against every report suite the
+	// credential can access. When false, include_specific_report_suites must be
+	// set.
+	IncludeAllReportSuites bool `json:"include_all_report_suites"`
+	// (Optional) Report suites to fetch the report against (e.g.
+	// "myreportsuite"). Required when include_all_report_suites is false.
+	IncludeSpecificReportSuites []string `json:"include_specific_report_suites,omitempty"`
+	// (Optional) Metrics to fetch for the report (e.g. "metrics/occurrences").
+	// At least one metric or calculated metric is required.
+	Metrics []string `json:"metrics,omitempty"`
+	// (Optional) Segments to filter the data in the report (e.g.
+	// "s<company_id>_<segment_id>").
+	Segments []string `json:"segments,omitempty"`
+}
+
+func (s *AdobeAnalyticsOptionsAdobeAnalyticsCustomReportOptions) UnmarshalJSON(b []byte) error {
+	return marshal.Unmarshal(b, s)
+}
+
 // Top-level configuration for API Source connectors with arbitrary
 // configuration.
 type ApiSourceConnectorConfig struct {
@@ -31,6 +130,7 @@ func (s *ApiSourceConnectorOptions) UnmarshalJSON(b []byte) error {
 }
 
 type ApplyEnvironmentRequest struct {
+	// The ID of the pipeline to apply the environment to.
 	PipelineId string `json:"-" url:"-"`
 }
 
@@ -128,15 +228,18 @@ type ClonePipelineRequest struct {
 	// If false, deployment will fail if name conflicts with that of another
 	// pipeline.
 	AllowDuplicateNames bool `json:"allow_duplicate_names,omitempty"`
-	// Budget policy of this pipeline.
+	// ID (UUID) of the serverless budget policy applied to this pipeline. Only
+	// supported for serverless pipelines.
 	BudgetPolicyId string `json:"budget_policy_id,omitempty"`
-	// A catalog in Unity Catalog to publish data from this pipeline to. If
-	// `target` is specified, tables in this pipeline are published to a
-	// `target` schema inside `catalog` (for example,
-	// `catalog`.`target`.`table`). If `target` is not specified, no data is
-	// published to Unity Catalog.
+	// A catalog in Unity Catalog to publish data from this pipeline to. Tables
+	// are published to the schema set in `schema` (or the legacy `target`)
+	// inside this catalog, for example `catalog`.`schema`.`table`; source code
+	// can also use fully qualified names to write to other schemas and
+	// catalogs. If `catalog` is not specified, the pipeline uses the legacy
+	// Hive metastore.
 	Catalog string `json:"catalog,omitempty"`
-	// SDP Release Channel that specifies which version to use.
+	// Release channel that selects the pipeline runtime version: `CURRENT` (the
+	// default) or `PREVIEW`, which runs on the upcoming runtime release.
 	Channel string `json:"channel,omitempty"`
 	// The type of clone to perform. Currently, only deep copies are supported
 	CloneMode CloneMode `json:"clone_mode,omitempty"`
@@ -158,7 +261,8 @@ type ClonePipelineRequest struct {
 	//
 	// Deprecated: set development mode for each update instead.
 	Development bool `json:"development,omitempty"`
-	// Pipeline product edition.
+	// Pipeline product edition: `CORE`, `PRO`, or `ADVANCED`. Serverless
+	// pipelines require `ADVANCED`.
 	Edition string `json:"edition,omitempty"`
 	// Environment specification for this pipeline used to install dependencies.
 	Environment *PipelinesEnvironment `json:"environment,omitempty"`
@@ -185,7 +289,9 @@ type ClonePipelineRequest struct {
 	Notifications []Notifications `json:"notifications,omitempty"`
 	// Path of the pipeline parent folder in workspace file tree.
 	//
-	// If absent, the pipeline doesn't have a workspace object.
+	// If absent, the pipeline doesn't have a parent folder.
+	//
+	// Example: /Workspace/Projects/my_project
 	ParentPath string `json:"parent_path,omitempty"`
 	// Whether Photon is enabled for this pipeline.
 	Photon bool `json:"photon,omitempty"`
@@ -205,7 +311,8 @@ type ClonePipelineRequest struct {
 	// uses classic compute configured through the `clusters` field. When
 	// `true`, omit `clusters`; Photon is always enabled.
 	Serverless bool `json:"serverless,omitempty"`
-	// Serverless compute ID specified by the user for serverless pipelines.
+	// Serverless compute ID specified by the user for serverless pipelines. Use
+	// compute_policy_id instead. Only one of these fields may be set.
 	ServerlessComputeId string `json:"serverless_compute_id,omitempty"`
 	// DBFS root directory for storing checkpoints and tables.
 	Storage string `json:"storage,omitempty"`
@@ -218,6 +325,8 @@ type ClonePipelineRequest struct {
 	// also specify `catalog`. This legacy field is deprecated for pipeline
 	// creation in favor of the `schema` field.
 	Target string `json:"target,omitempty"`
+	// Test configuration for this pipeline. Used only by test-only updates.
+	Testing *PipelineTesting `json:"testing,omitempty"`
 	// Which pipeline trigger to use. Deprecated: Use `continuous` instead.
 	Trigger *PipelineTrigger `json:"trigger,omitempty"`
 	// Usage policy of this pipeline.
@@ -295,13 +404,15 @@ func (s ConnectionParameters) MarshalJSON() ([]byte, error) {
 // Wrapper message for source-specific options to support multiple connector
 // types
 type ConnectorOptions struct {
+	AdobeAnalyticsOptions *AdobeAnalyticsOptions `json:"adobe_analytics_options,omitempty"`
 	// Connector-specific options for API Source connectors.
 	ApiSourceConnectorOptions *ApiSourceConnectorOptions `json:"api_source_connector_options,omitempty"`
 
 	ConfluenceOptions *ConfluenceConnectorOptions `json:"confluence_options,omitempty"`
 
 	GdriveOptions *GoogleDriveOptions `json:"gdrive_options,omitempty"`
-
+	// Google Ads options for this object, such as the lookback window, sync
+	// start date and custom report definition.
 	GoogleAdsOptions *GoogleAdsOptions `json:"google_ads_options,omitempty"`
 
 	JiraOptions *JiraConnectorOptions `json:"jira_options,omitempty"`
@@ -313,6 +424,8 @@ type ConnectorOptions struct {
 	MarketoOptions *MarketoOptions `json:"marketo_options,omitempty"`
 
 	MetaAdsOptions *MetaMarketingOptions `json:"meta_ads_options,omitempty"`
+
+	OnedriveOptions *OneDriveOptions `json:"onedrive_options,omitempty"`
 
 	OutlookOptions *OutlookOptions `json:"outlook_options,omitempty"`
 
@@ -377,16 +490,23 @@ func (f *ConnectorType) Type() string {
 type CreatePipeline struct {
 	// If false, deployment will fail if name conflicts with that of another
 	// pipeline.
+	//
+	// Ignored when `parent_path` is set. A pipeline in a workspace folder must
+	// have a name that is unique within that folder, and creation fails if the
+	// folder already contains an object with the same name.
 	AllowDuplicateNames bool `json:"allow_duplicate_names,omitempty"`
-	// Budget policy of this pipeline.
+	// ID (UUID) of the serverless budget policy applied to this pipeline. Only
+	// supported for serverless pipelines.
 	BudgetPolicyId string `json:"budget_policy_id,omitempty"`
-	// A catalog in Unity Catalog to publish data from this pipeline to. If
-	// `target` is specified, tables in this pipeline are published to a
-	// `target` schema inside `catalog` (for example,
-	// `catalog`.`target`.`table`). If `target` is not specified, no data is
-	// published to Unity Catalog.
+	// A catalog in Unity Catalog to publish data from this pipeline to. Tables
+	// are published to the schema set in `schema` (or the legacy `target`)
+	// inside this catalog, for example `catalog`.`schema`.`table`; source code
+	// can also use fully qualified names to write to other schemas and
+	// catalogs. If `catalog` is not specified, the pipeline uses the legacy
+	// Hive metastore.
 	Catalog string `json:"catalog,omitempty"`
-	// SDP Release Channel that specifies which version to use.
+	// Release channel that selects the pipeline runtime version: `CURRENT` (the
+	// default) or `PREVIEW`, which runs on the upcoming runtime release.
 	Channel string `json:"channel,omitempty"`
 	// Cluster settings for this pipeline deployment. Applies to classic
 	// (non-serverless) pipelines. Omit this field when `serverless` is `true`.
@@ -406,9 +526,12 @@ type CreatePipeline struct {
 	//
 	// Deprecated: set development mode for each update instead.
 	Development bool `json:"development,omitempty"`
-
+	// If true, no pipeline is created. The response contains the settings that
+	// would be applied, with server defaults filled in, instead of a pipeline
+	// ID.
 	DryRun bool `json:"dry_run,omitempty"`
-	// Pipeline product edition.
+	// Pipeline product edition: `CORE`, `PRO`, or `ADVANCED`. Serverless
+	// pipelines require `ADVANCED`.
 	Edition string `json:"edition,omitempty"`
 	// Environment specification for this pipeline used to install dependencies.
 	Environment *PipelinesEnvironment `json:"environment,omitempty"`
@@ -434,7 +557,9 @@ type CreatePipeline struct {
 	Parameters map[string]string `json:"parameters,omitempty"`
 	// Path of the pipeline parent folder in workspace file tree.
 	//
-	// If absent, the pipeline doesn't have a workspace object.
+	// If absent, the pipeline doesn't have a parent folder.
+	//
+	// Example: /Workspace/Projects/my_project
 	ParentPath string `json:"parent_path,omitempty"`
 	// Whether Photon is enabled for this pipeline.
 	Photon bool `json:"photon,omitempty"`
@@ -444,7 +569,8 @@ type CreatePipeline struct {
 	// editing the pipeline in the Databricks user interface and it is added to
 	// sys.path when executing Python sources during pipeline execution.
 	RootPath string `json:"root_path,omitempty"`
-
+	// The user or service principal that the pipeline runs as. If not
+	// specified, the pipeline runs as the user who created the pipeline.
 	RunAs *RunAs `json:"run_as,omitempty"`
 	// The default schema (database) where tables are read from or published to.
 	Schema string `json:"schema,omitempty"`
@@ -454,7 +580,8 @@ type CreatePipeline struct {
 	// uses classic compute configured through the `clusters` field. When
 	// `true`, omit `clusters`; Photon is always enabled.
 	Serverless bool `json:"serverless,omitempty"`
-	// Serverless compute ID specified by the user for serverless pipelines.
+	// Serverless compute ID specified by the user for serverless pipelines. Use
+	// compute_policy_id instead. Only one of these fields may be set.
 	ServerlessComputeId string `json:"serverless_compute_id,omitempty"`
 	// DBFS root directory for storing checkpoints and tables.
 	Storage string `json:"storage,omitempty"`
@@ -467,6 +594,8 @@ type CreatePipeline struct {
 	// also specify `catalog`. This legacy field is deprecated for pipeline
 	// creation in favor of the `schema` field.
 	Target string `json:"target,omitempty"`
+	// Test configuration for this pipeline. Used only by test-only updates.
+	Testing *PipelineTesting `json:"testing,omitempty"`
 	// Which pipeline trigger to use. Deprecated: Use `continuous` instead.
 	Trigger *PipelineTrigger `json:"trigger,omitempty"`
 	// Usage policy of this pipeline.
@@ -561,6 +690,77 @@ func (s DataStagingOptions) MarshalJSON() ([]byte, error) {
 	return marshal.Marshal(s)
 }
 
+// A dataset defined by the pipeline.
+type Dataset struct {
+	// The type of the dataset. TABLE is deprecated and never returned.
+	DatasetType DatasetType `json:"dataset_type,omitempty"`
+	// The flows that write to this dataset.
+	InputFlows []string `json:"input_flows,omitempty"`
+	// Whether the dataset is private to the pipeline, i.e. not published to the
+	// catalog.
+	IsPrivate bool `json:"is_private,omitempty"`
+
+	ForceSendFields []string `json:"-" url:"-"`
+}
+
+func (s *Dataset) UnmarshalJSON(b []byte) error {
+	return marshal.Unmarshal(b, s)
+}
+
+func (s Dataset) MarshalJSON() ([]byte, error) {
+	return marshal.Marshal(s)
+}
+
+// The type of a pipeline dataset.
+type DatasetType string
+
+const DatasetTypeDatasetTypeUnknown DatasetType = `DATASET_TYPE_UNKNOWN`
+
+const DatasetTypeManagedTable DatasetType = `MANAGED_TABLE`
+
+const DatasetTypeMaterializedView DatasetType = `MATERIALIZED_VIEW`
+
+const DatasetTypeStreamingTable DatasetType = `STREAMING_TABLE`
+
+const DatasetTypeTable DatasetType = `TABLE`
+
+const DatasetTypeView DatasetType = `VIEW`
+
+// String representation for [fmt.Print]
+func (f *DatasetType) String() string {
+	return string(*f)
+}
+
+// Set raw string value and validate it against allowed values
+func (f *DatasetType) Set(v string) error {
+	switch v {
+	case `DATASET_TYPE_UNKNOWN`, `MANAGED_TABLE`, `MATERIALIZED_VIEW`, `STREAMING_TABLE`, `TABLE`, `VIEW`:
+		*f = DatasetType(v)
+		return nil
+	default:
+		return fmt.Errorf(`value "%s" is not one of "DATASET_TYPE_UNKNOWN", "MANAGED_TABLE", "MATERIALIZED_VIEW", "STREAMING_TABLE", "TABLE", "VIEW"`, v)
+	}
+}
+
+// Values returns all possible values for DatasetType.
+//
+// There is no guarantee on the order of the values in the slice.
+func (f *DatasetType) Values() []DatasetType {
+	return []DatasetType{
+		DatasetTypeDatasetTypeUnknown,
+		DatasetTypeManagedTable,
+		DatasetTypeMaterializedView,
+		DatasetTypeStreamingTable,
+		DatasetTypeTable,
+		DatasetTypeView,
+	}
+}
+
+// Type always returns DatasetType to satisfy [pflag.Value] interface
+func (f *DatasetType) Type() string {
+	return "DatasetType"
+}
+
 // Days of week in which the window is allowed to happen. If not specified all
 // days of the week will be used.
 type DayOfWeek string
@@ -623,7 +823,7 @@ type DeletePipelineRequest struct {
 	// If true, deletion will proceed even if resource cleanup fails. By
 	// default, deletion will fail if resources cleanup is required but fails.
 	Force bool `json:"-" url:"force,omitempty"`
-
+	// The ID of the pipeline to delete.
 	PipelineId string `json:"-" url:"-"`
 
 	ForceSendFields []string `json:"-" url:"-"`
@@ -674,18 +874,25 @@ func (f *DeploymentKind) Type() string {
 }
 
 type EditPipeline struct {
-	// If false, deployment will fail if name has changed and conflicts the name
-	// of another pipeline.
+	// If false, deployment will fail if name has changed and conflicts with the
+	// name of another pipeline.
+	//
+	// Ignored when the pipeline is in a workspace folder or the request sets
+	// `parent_path`. Renaming or moving such a pipeline fails if the target
+	// folder already contains an object with the same name.
 	AllowDuplicateNames bool `json:"allow_duplicate_names,omitempty"`
-	// Budget policy of this pipeline.
+	// ID (UUID) of the serverless budget policy applied to this pipeline. Only
+	// supported for serverless pipelines.
 	BudgetPolicyId string `json:"budget_policy_id,omitempty"`
-	// A catalog in Unity Catalog to publish data from this pipeline to. If
-	// `target` is specified, tables in this pipeline are published to a
-	// `target` schema inside `catalog` (for example,
-	// `catalog`.`target`.`table`). If `target` is not specified, no data is
-	// published to Unity Catalog.
+	// A catalog in Unity Catalog to publish data from this pipeline to. Tables
+	// are published to the schema set in `schema` (or the legacy `target`)
+	// inside this catalog, for example `catalog`.`schema`.`table`; source code
+	// can also use fully qualified names to write to other schemas and
+	// catalogs. If `catalog` is not specified, the pipeline uses the legacy
+	// Hive metastore.
 	Catalog string `json:"catalog,omitempty"`
-	// SDP Release Channel that specifies which version to use.
+	// Release channel that selects the pipeline runtime version: `CURRENT` (the
+	// default) or `PREVIEW`, which runs on the upcoming runtime release.
 	Channel string `json:"channel,omitempty"`
 	// Cluster settings for this pipeline deployment. Applies to classic
 	// (non-serverless) pipelines. Omit this field when `serverless` is `true`.
@@ -705,7 +912,8 @@ type EditPipeline struct {
 	//
 	// Deprecated: set development mode for each update instead.
 	Development bool `json:"development,omitempty"`
-	// Pipeline product edition.
+	// Pipeline product edition: `CORE`, `PRO`, or `ADVANCED`. Serverless
+	// pipelines require `ADVANCED`.
 	Edition string `json:"edition,omitempty"`
 	// Environment specification for this pipeline used to install dependencies.
 	Environment *PipelinesEnvironment `json:"environment,omitempty"`
@@ -735,7 +943,9 @@ type EditPipeline struct {
 	Parameters map[string]string `json:"parameters,omitempty"`
 	// Path of the pipeline parent folder in workspace file tree.
 	//
-	// If absent, the pipeline doesn't have a workspace object.
+	// If absent, the pipeline doesn't have a parent folder.
+	//
+	// Example: /Workspace/Projects/my_project
 	ParentPath string `json:"parent_path,omitempty"`
 	// Whether Photon is enabled for this pipeline.
 	Photon bool `json:"photon,omitempty"`
@@ -747,7 +957,7 @@ type EditPipeline struct {
 	// editing the pipeline in the Databricks user interface and it is added to
 	// sys.path when executing Python sources during pipeline execution.
 	RootPath string `json:"root_path,omitempty"`
-
+	// The user or service principal that the pipeline runs as.
 	RunAs *RunAs `json:"run_as,omitempty"`
 	// The default schema (database) where tables are read from or published to.
 	Schema string `json:"schema,omitempty"`
@@ -757,7 +967,8 @@ type EditPipeline struct {
 	// uses classic compute configured through the `clusters` field. When
 	// `true`, omit `clusters`; Photon is always enabled.
 	Serverless bool `json:"serverless,omitempty"`
-	// Serverless compute ID specified by the user for serverless pipelines.
+	// Serverless compute ID specified by the user for serverless pipelines. Use
+	// compute_policy_id instead. Only one of these fields may be set.
 	ServerlessComputeId string `json:"serverless_compute_id,omitempty"`
 	// DBFS root directory for storing checkpoints and tables.
 	Storage string `json:"storage,omitempty"`
@@ -770,6 +981,8 @@ type EditPipeline struct {
 	// also specify `catalog`. This legacy field is deprecated for pipeline
 	// creation in favor of the `schema` field.
 	Target string `json:"target,omitempty"`
+	// Test configuration for this pipeline. Used only by test-only updates.
+	Testing *PipelineTesting `json:"testing,omitempty"`
 	// Which pipeline trigger to use. Deprecated: Use `continuous` instead.
 	Trigger *PipelineTrigger `json:"trigger,omitempty"`
 	// Usage policy of this pipeline.
@@ -1058,6 +1271,90 @@ func (s *Filters) UnmarshalJSON(b []byte) error {
 	return marshal.Unmarshal(b, s)
 }
 
+// A flow defined by the pipeline.
+type Flow struct {
+	// The type of the flow. INCREMENTAL is deprecated and never returned.
+	FlowType FlowType `json:"flow_type,omitempty"`
+	// The datasets of this pipeline this flow reads. Reads outside the pipeline
+	// are not represented.
+	InputDatasets []string `json:"input_datasets,omitempty"`
+	// The dataset this flow writes.
+	OutputDataset string `json:"output_dataset,omitempty"`
+	// The sink this flow writes.
+	OutputSink string `json:"output_sink,omitempty"`
+
+	ForceSendFields []string `json:"-" url:"-"`
+}
+
+func (s *Flow) UnmarshalJSON(b []byte) error {
+	return marshal.Unmarshal(b, s)
+}
+
+func (s Flow) MarshalJSON() ([]byte, error) {
+	return marshal.Marshal(s)
+}
+
+type FlowType string
+
+const FlowTypeAppend FlowType = `APPEND`
+
+const FlowTypeChange FlowType = `CHANGE`
+
+const FlowTypeComplete FlowType = `COMPLETE`
+
+const FlowTypeIncremental FlowType = `INCREMENTAL`
+
+const FlowTypeMaterializedView FlowType = `MATERIALIZED_VIEW`
+
+const FlowTypeReplaceWhere FlowType = `REPLACE_WHERE`
+
+const FlowTypeSnapshotChange FlowType = `SNAPSHOT_CHANGE`
+
+const FlowTypeUnknown FlowType = `UNKNOWN`
+
+const FlowTypeUpdate FlowType = `UPDATE`
+
+const FlowTypeView FlowType = `VIEW`
+
+// String representation for [fmt.Print]
+func (f *FlowType) String() string {
+	return string(*f)
+}
+
+// Set raw string value and validate it against allowed values
+func (f *FlowType) Set(v string) error {
+	switch v {
+	case `APPEND`, `CHANGE`, `COMPLETE`, `INCREMENTAL`, `MATERIALIZED_VIEW`, `REPLACE_WHERE`, `SNAPSHOT_CHANGE`, `UNKNOWN`, `UPDATE`, `VIEW`:
+		*f = FlowType(v)
+		return nil
+	default:
+		return fmt.Errorf(`value "%s" is not one of "APPEND", "CHANGE", "COMPLETE", "INCREMENTAL", "MATERIALIZED_VIEW", "REPLACE_WHERE", "SNAPSHOT_CHANGE", "UNKNOWN", "UPDATE", "VIEW"`, v)
+	}
+}
+
+// Values returns all possible values for FlowType.
+//
+// There is no guarantee on the order of the values in the slice.
+func (f *FlowType) Values() []FlowType {
+	return []FlowType{
+		FlowTypeAppend,
+		FlowTypeChange,
+		FlowTypeComplete,
+		FlowTypeIncremental,
+		FlowTypeMaterializedView,
+		FlowTypeReplaceWhere,
+		FlowTypeSnapshotChange,
+		FlowTypeUnknown,
+		FlowTypeUpdate,
+		FlowTypeView,
+	}
+}
+
+// Type always returns FlowType to satisfy [pflag.Value] interface
+func (f *FlowType) Type() string {
+	return "FlowType"
+}
+
 type GetPipelinePermissionLevelsRequest struct {
 	// The pipeline for which to get or manage permissions.
 	PipelineId string `json:"-" url:"-"`
@@ -1086,6 +1383,7 @@ func (s *GetPipelinePermissionsRequest) UnmarshalJSON(b []byte) error {
 }
 
 type GetPipelineRequest struct {
+	// The ID of the pipeline.
 	PipelineId string `json:"-" url:"-"`
 }
 
@@ -1104,7 +1402,8 @@ type GetPipelineResponse struct {
 	EffectiveBudgetPolicyId string `json:"effective_budget_policy_id,omitempty"`
 	// Publishing mode of the pipeline
 	EffectivePublishingMode PublishingMode `json:"effective_publishing_mode,omitempty"`
-	// Serverless compute ID resolved for the pipeline.
+	// Serverless compute ID resolved for the pipeline. For the equivalent
+	// compute policy ID, use effective_compute_policy_id.
 	EffectiveServerlessComputeId string `json:"effective_serverless_compute_id,omitempty"`
 	// The health of a pipeline.
 	Health GetPipelineResponseHealth `json:"health,omitempty"`
@@ -1346,6 +1645,34 @@ func (f *GoogleDriveOptionsGoogleDriveEntityType) Type() string {
 	return "GoogleDriveOptionsGoogleDriveEntityType"
 }
 
+// One element of a pipeline update's graph: a dataset, sink or flow.
+type GraphElement struct {
+	// Set when the element is a dataset defined by the pipeline; see
+	// Dataset.dataset_type.
+	Dataset *Dataset `json:"dataset,omitempty"`
+	// Set when the element is a flow: a query that reads data and writes to one
+	// dataset or sink. Every flow is returned as an element, including the flow
+	// that defines a materialized view or view.
+	Flow *Flow `json:"flow,omitempty"`
+	// Always set. Fully qualified and unquoted, e.g. `main.sales.orders`, when
+	// the pipeline qualifies the element. Unique among elements of the same
+	// kind.
+	Identifier string `json:"identifier,omitempty"`
+	// Set when the element is a sink: an external destination written by the
+	// pipeline, such as a Kafka topic or Delta table.
+	Sink *Sink `json:"sink,omitempty"`
+
+	ForceSendFields []string `json:"-" url:"-"`
+}
+
+func (s *GraphElement) UnmarshalJSON(b []byte) error {
+	return marshal.Unmarshal(b, s)
+}
+
+func (s GraphElement) MarshalJSON() ([]byte, error) {
+	return marshal.Marshal(s)
+}
+
 type IngestionConfig struct {
 	// Select a specific source report.
 	Report *ReportSpec `json:"report,omitempty"`
@@ -1570,6 +1897,8 @@ func (s IngestionPipelineDefinitionWorkdayReportParametersQueryKeyValue) Marshal
 // Type of source system that a managed ingestion pipeline reads from.
 type IngestionSourceType string
 
+const IngestionSourceTypeAdobeAnalytics IngestionSourceType = `ADOBE_ANALYTICS`
+
 const IngestionSourceTypeBigquery IngestionSourceType = `BIGQUERY`
 
 const IngestionSourceTypeConfluence IngestionSourceType = `CONFLUENCE`
@@ -1579,6 +1908,8 @@ const IngestionSourceTypeDynamics365 IngestionSourceType = `DYNAMICS365`
 const IngestionSourceTypeForeignCatalog IngestionSourceType = `FOREIGN_CATALOG`
 
 const IngestionSourceTypeGa4RawData IngestionSourceType = `GA4_RAW_DATA`
+
+const IngestionSourceTypeGoogleAds IngestionSourceType = `GOOGLE_ADS`
 
 const IngestionSourceTypeGoogleDrive IngestionSourceType = `GOOGLE_DRIVE`
 
@@ -1592,7 +1923,11 @@ const IngestionSourceTypeMysql IngestionSourceType = `MYSQL`
 
 const IngestionSourceTypeNetsuite IngestionSourceType = `NETSUITE`
 
+const IngestionSourceTypeOnedrive IngestionSourceType = `ONEDRIVE`
+
 const IngestionSourceTypeOracle IngestionSourceType = `ORACLE`
+
+const IngestionSourceTypeOutlook IngestionSourceType = `OUTLOOK`
 
 const IngestionSourceTypePostgresql IngestionSourceType = `POSTGRESQL`
 
@@ -1624,11 +1959,11 @@ func (f *IngestionSourceType) String() string {
 // Set raw string value and validate it against allowed values
 func (f *IngestionSourceType) Set(v string) error {
 	switch v {
-	case `BIGQUERY`, `CONFLUENCE`, `DYNAMICS365`, `FOREIGN_CATALOG`, `GA4_RAW_DATA`, `GOOGLE_DRIVE`, `JIRA`, `MANAGED_POSTGRESQL`, `META_MARKETING`, `MYSQL`, `NETSUITE`, `ORACLE`, `POSTGRESQL`, `RABBITMQ`, `SALESFORCE`, `SERVICENOW`, `SHAREPOINT`, `SMARTSHEET`, `SQLSERVER`, `TERADATA`, `TIKTOK_ADS`, `WORKDAY_RAAS`, `ZENDESK`:
+	case `ADOBE_ANALYTICS`, `BIGQUERY`, `CONFLUENCE`, `DYNAMICS365`, `FOREIGN_CATALOG`, `GA4_RAW_DATA`, `GOOGLE_ADS`, `GOOGLE_DRIVE`, `JIRA`, `MANAGED_POSTGRESQL`, `META_MARKETING`, `MYSQL`, `NETSUITE`, `ONEDRIVE`, `ORACLE`, `OUTLOOK`, `POSTGRESQL`, `RABBITMQ`, `SALESFORCE`, `SERVICENOW`, `SHAREPOINT`, `SMARTSHEET`, `SQLSERVER`, `TERADATA`, `TIKTOK_ADS`, `WORKDAY_RAAS`, `ZENDESK`:
 		*f = IngestionSourceType(v)
 		return nil
 	default:
-		return fmt.Errorf(`value "%s" is not one of "BIGQUERY", "CONFLUENCE", "DYNAMICS365", "FOREIGN_CATALOG", "GA4_RAW_DATA", "GOOGLE_DRIVE", "JIRA", "MANAGED_POSTGRESQL", "META_MARKETING", "MYSQL", "NETSUITE", "ORACLE", "POSTGRESQL", "RABBITMQ", "SALESFORCE", "SERVICENOW", "SHAREPOINT", "SMARTSHEET", "SQLSERVER", "TERADATA", "TIKTOK_ADS", "WORKDAY_RAAS", "ZENDESK"`, v)
+		return fmt.Errorf(`value "%s" is not one of "ADOBE_ANALYTICS", "BIGQUERY", "CONFLUENCE", "DYNAMICS365", "FOREIGN_CATALOG", "GA4_RAW_DATA", "GOOGLE_ADS", "GOOGLE_DRIVE", "JIRA", "MANAGED_POSTGRESQL", "META_MARKETING", "MYSQL", "NETSUITE", "ONEDRIVE", "ORACLE", "OUTLOOK", "POSTGRESQL", "RABBITMQ", "SALESFORCE", "SERVICENOW", "SHAREPOINT", "SMARTSHEET", "SQLSERVER", "TERADATA", "TIKTOK_ADS", "WORKDAY_RAAS", "ZENDESK"`, v)
 	}
 }
 
@@ -1637,18 +1972,22 @@ func (f *IngestionSourceType) Set(v string) error {
 // There is no guarantee on the order of the values in the slice.
 func (f *IngestionSourceType) Values() []IngestionSourceType {
 	return []IngestionSourceType{
+		IngestionSourceTypeAdobeAnalytics,
 		IngestionSourceTypeBigquery,
 		IngestionSourceTypeConfluence,
 		IngestionSourceTypeDynamics365,
 		IngestionSourceTypeForeignCatalog,
 		IngestionSourceTypeGa4RawData,
+		IngestionSourceTypeGoogleAds,
 		IngestionSourceTypeGoogleDrive,
 		IngestionSourceTypeJira,
 		IngestionSourceTypeManagedPostgresql,
 		IngestionSourceTypeMetaMarketing,
 		IngestionSourceTypeMysql,
 		IngestionSourceTypeNetsuite,
+		IngestionSourceTypeOnedrive,
 		IngestionSourceTypeOracle,
+		IngestionSourceTypeOutlook,
 		IngestionSourceTypePostgresql,
 		IngestionSourceTypeRabbitmq,
 		IngestionSourceTypeSalesforce,
@@ -1921,6 +2260,49 @@ func (f *LinkedInAdsOptionsLinkedInAdsCustomReportOptionsLinkedInAdsTimeGranular
 	return "LinkedInAdsOptionsLinkedInAdsCustomReportOptionsLinkedInAdsTimeGranularity"
 }
 
+type ListGraphElementsRequest struct {
+	// Maximum number of elements to return in one page. The server picks a
+	// default when unset and caps larger values.
+	PageSize int `json:"-" url:"page_size,omitempty"`
+	// Page token from a previous response's next_page_token. pipeline_id and
+	// update_id must match the request that returned the token.
+	PageToken string `json:"-" url:"page_token,omitempty"`
+	// ID of the pipeline.
+	PipelineId string `json:"-" url:"-"`
+	// ID of the pipeline update. The update must have completed.
+	UpdateId string `json:"-" url:"-"`
+
+	ForceSendFields []string `json:"-" url:"-"`
+}
+
+func (s *ListGraphElementsRequest) UnmarshalJSON(b []byte) error {
+	return marshal.Unmarshal(b, s)
+}
+
+func (s ListGraphElementsRequest) MarshalJSON() ([]byte, error) {
+	return marshal.Marshal(s)
+}
+
+// Response of ListGraphElements.
+type ListGraphElementsResponse struct {
+	// The graph elements. Across the pages of one request, each element is
+	// returned exactly once. An element's inputs can reference elements on any
+	// page.
+	GraphElements []GraphElement `json:"graph_elements,omitempty"`
+	// Token to retrieve the next page of elements. Unset on the last page.
+	NextPageToken string `json:"next_page_token,omitempty"`
+
+	ForceSendFields []string `json:"-" url:"-"`
+}
+
+func (s *ListGraphElementsResponse) UnmarshalJSON(b []byte) error {
+	return marshal.Unmarshal(b, s)
+}
+
+func (s ListGraphElementsResponse) MarshalJSON() ([]byte, error) {
+	return marshal.Marshal(s)
+}
+
 type ListPipelineEventsRequest struct {
 	// Criteria to select a subset of results, expressed using a SQL-like
 	// syntax. The supported filters are: 1. level='INFO' (or WARN or ERROR) 2.
@@ -2055,7 +2437,7 @@ type ListUpdatesResponse struct {
 	// If present, then this token can be used in a subsequent request to fetch
 	// the previous page.
 	PrevPageToken string `json:"prev_page_token,omitempty"`
-
+	// The updates for the pipeline, ordered with the newest update first.
 	Updates []UpdateInfo `json:"updates,omitempty"`
 
 	ForceSendFields []string `json:"-" url:"-"`
@@ -2243,6 +2625,64 @@ type Notifications struct {
 
 func (s *Notifications) UnmarshalJSON(b []byte) error {
 	return marshal.Unmarshal(b, s)
+}
+
+type OneDriveOptions struct {
+	// (Optional) The type of OneDrive entity to ingest. If not specified,
+	// defaults to FILE.
+	EntityType OneDriveOptionsOneDriveEntityType `json:"entity_type,omitempty"`
+	// (Optional) File ingestion options for processing files.
+	FileIngestionOptions *FileIngestionOptions `json:"file_ingestion_options,omitempty"`
+	// Required. The OneDrive URL.
+	Url string `json:"url,omitempty"`
+
+	ForceSendFields []string `json:"-" url:"-"`
+}
+
+func (s *OneDriveOptions) UnmarshalJSON(b []byte) error {
+	return marshal.Unmarshal(b, s)
+}
+
+func (s OneDriveOptions) MarshalJSON() ([]byte, error) {
+	return marshal.Marshal(s)
+}
+
+// The type of OneDrive entity to ingest.
+type OneDriveOptionsOneDriveEntityType string
+
+const OneDriveOptionsOneDriveEntityTypeFile OneDriveOptionsOneDriveEntityType = `FILE`
+
+const OneDriveOptionsOneDriveEntityTypeFileMetadata OneDriveOptionsOneDriveEntityType = `FILE_METADATA`
+
+// String representation for [fmt.Print]
+func (f *OneDriveOptionsOneDriveEntityType) String() string {
+	return string(*f)
+}
+
+// Set raw string value and validate it against allowed values
+func (f *OneDriveOptionsOneDriveEntityType) Set(v string) error {
+	switch v {
+	case `FILE`, `FILE_METADATA`:
+		*f = OneDriveOptionsOneDriveEntityType(v)
+		return nil
+	default:
+		return fmt.Errorf(`value "%s" is not one of "FILE", "FILE_METADATA"`, v)
+	}
+}
+
+// Values returns all possible values for OneDriveOptionsOneDriveEntityType.
+//
+// There is no guarantee on the order of the values in the slice.
+func (f *OneDriveOptionsOneDriveEntityType) Values() []OneDriveOptionsOneDriveEntityType {
+	return []OneDriveOptionsOneDriveEntityType{
+		OneDriveOptionsOneDriveEntityTypeFile,
+		OneDriveOptionsOneDriveEntityTypeFileMetadata,
+	}
+}
+
+// Type always returns OneDriveOptionsOneDriveEntityType to satisfy [pflag.Value] interface
+func (f *OneDriveOptionsOneDriveEntityType) Type() string {
+	return "OneDriveOptionsOneDriveEntityType"
 }
 
 // Proto representing a window
@@ -2843,8 +3283,11 @@ func (s PipelinePermission) MarshalJSON() ([]byte, error) {
 	return marshal.Marshal(s)
 }
 
-// Permission level
+// Permission level. `CAN_EDIT` is supported only for pipelines stored in
+// folders.
 type PipelinePermissionLevel string
+
+const PipelinePermissionLevelCanEdit PipelinePermissionLevel = `CAN_EDIT`
 
 const PipelinePermissionLevelCanManage PipelinePermissionLevel = `CAN_MANAGE`
 
@@ -2862,11 +3305,11 @@ func (f *PipelinePermissionLevel) String() string {
 // Set raw string value and validate it against allowed values
 func (f *PipelinePermissionLevel) Set(v string) error {
 	switch v {
-	case `CAN_MANAGE`, `CAN_RUN`, `CAN_VIEW`, `IS_OWNER`:
+	case `CAN_EDIT`, `CAN_MANAGE`, `CAN_RUN`, `CAN_VIEW`, `IS_OWNER`:
 		*f = PipelinePermissionLevel(v)
 		return nil
 	default:
-		return fmt.Errorf(`value "%s" is not one of "CAN_MANAGE", "CAN_RUN", "CAN_VIEW", "IS_OWNER"`, v)
+		return fmt.Errorf(`value "%s" is not one of "CAN_EDIT", "CAN_MANAGE", "CAN_RUN", "CAN_VIEW", "IS_OWNER"`, v)
 	}
 }
 
@@ -2875,6 +3318,7 @@ func (f *PipelinePermissionLevel) Set(v string) error {
 // There is no guarantee on the order of the values in the slice.
 func (f *PipelinePermissionLevel) Values() []PipelinePermissionLevel {
 	return []PipelinePermissionLevel{
+		PipelinePermissionLevelCanEdit,
 		PipelinePermissionLevelCanManage,
 		PipelinePermissionLevelCanRun,
 		PipelinePermissionLevelCanView,
@@ -2932,15 +3376,18 @@ func (s *PipelinePermissionsRequest) UnmarshalJSON(b []byte) error {
 }
 
 type PipelineSpec struct {
-	// Budget policy of this pipeline.
+	// ID (UUID) of the serverless budget policy applied to this pipeline. Only
+	// supported for serverless pipelines.
 	BudgetPolicyId string `json:"budget_policy_id,omitempty"`
-	// A catalog in Unity Catalog to publish data from this pipeline to. If
-	// `target` is specified, tables in this pipeline are published to a
-	// `target` schema inside `catalog` (for example,
-	// `catalog`.`target`.`table`). If `target` is not specified, no data is
-	// published to Unity Catalog.
+	// A catalog in Unity Catalog to publish data from this pipeline to. Tables
+	// are published to the schema set in `schema` (or the legacy `target`)
+	// inside this catalog, for example `catalog`.`schema`.`table`; source code
+	// can also use fully qualified names to write to other schemas and
+	// catalogs. If `catalog` is not specified, the pipeline uses the legacy
+	// Hive metastore.
 	Catalog string `json:"catalog,omitempty"`
-	// SDP Release Channel that specifies which version to use.
+	// Release channel that selects the pipeline runtime version: `CURRENT` (the
+	// default) or `PREVIEW`, which runs on the upcoming runtime release.
 	Channel string `json:"channel,omitempty"`
 	// Cluster settings for this pipeline deployment. Applies to classic
 	// (non-serverless) pipelines. Omit this field when `serverless` is `true`.
@@ -2960,7 +3407,8 @@ type PipelineSpec struct {
 	//
 	// Deprecated: set development mode for each update instead.
 	Development bool `json:"development,omitempty"`
-	// Pipeline product edition.
+	// Pipeline product edition: `CORE`, `PRO`, or `ADVANCED`. Serverless
+	// pipelines require `ADVANCED`.
 	Edition string `json:"edition,omitempty"`
 	// Environment specification for this pipeline used to install dependencies.
 	Environment *PipelinesEnvironment `json:"environment,omitempty"`
@@ -2983,7 +3431,9 @@ type PipelineSpec struct {
 	Notifications []Notifications `json:"notifications,omitempty"`
 	// Path of the pipeline parent folder in workspace file tree.
 	//
-	// If absent, the pipeline doesn't have a workspace object.
+	// If absent, the pipeline doesn't have a parent folder.
+	//
+	// Example: /Workspace/Projects/my_project
 	ParentPath string `json:"parent_path,omitempty"`
 	// Whether Photon is enabled for this pipeline.
 	Photon bool `json:"photon,omitempty"`
@@ -3001,7 +3451,8 @@ type PipelineSpec struct {
 	// uses classic compute configured through the `clusters` field. When
 	// `true`, omit `clusters`; Photon is always enabled.
 	Serverless bool `json:"serverless,omitempty"`
-	// Serverless compute ID specified by the user for serverless pipelines.
+	// Serverless compute ID specified by the user for serverless pipelines. Use
+	// compute_policy_id instead. Only one of these fields may be set.
 	ServerlessComputeId string `json:"serverless_compute_id,omitempty"`
 	// DBFS root directory for storing checkpoints and tables.
 	Storage string `json:"storage,omitempty"`
@@ -3014,6 +3465,8 @@ type PipelineSpec struct {
 	// also specify `catalog`. This legacy field is deprecated for pipeline
 	// creation in favor of the `schema` field.
 	Target string `json:"target,omitempty"`
+	// Test configuration for this pipeline. Used only by test-only updates.
+	Testing *PipelineTesting `json:"testing,omitempty"`
 	// Which pipeline trigger to use. Deprecated: Use `continuous` instead.
 	Trigger *PipelineTrigger `json:"trigger,omitempty"`
 	// Usage policy of this pipeline.
@@ -3106,7 +3559,7 @@ type PipelineStateInfo struct {
 	// The username that the pipeline runs as. This is a read only value derived
 	// from the pipeline owner.
 	RunAsUserName string `json:"run_as_user_name,omitempty"`
-
+	// The current state of the pipeline.
 	State PipelineState `json:"state,omitempty"`
 
 	ForceSendFields []string `json:"-" url:"-"`
@@ -3156,6 +3609,68 @@ func (f *PipelineStateInfoHealth) Values() []PipelineStateInfoHealth {
 // Type always returns PipelineStateInfoHealth to satisfy [pflag.Value] interface
 func (f *PipelineStateInfoHealth) Type() string {
 	return "PipelineStateInfoHealth"
+}
+
+// The packages that a pipeline's tests need in addition to the pipeline's
+// environment.
+type PipelineTestEnvironment struct {
+	// A list of files that declare the packages the tests need, each an
+	// absolute path that starts with `/Workspace/` or `/Volumes/`: a project
+	// folder, a wheel, or a requirements file after `-r`, for example `-r
+	// /Workspace/Users/someone@example.com/orders/requirements-test.txt`. A
+	// project folder can take `--editable` and an extra, for example
+	// `--editable /Workspace/Users/someone@example.com/orders[test]`. Package
+	// names, such as `faker==33.0`, URLs, and other pip options are rejected.
+	Dependencies []string `json:"dependencies,omitempty"`
+}
+
+func (s *PipelineTestEnvironment) UnmarshalJSON(b []byte) error {
+	return marshal.Unmarshal(b, s)
+}
+
+// Options for selecting the tests that a test-only update runs.
+type PipelineTestOptions struct {
+	// A list of arguments to pass to pytest, for example `["-k", "backfill"]`.
+	// Only `-k` and `-m` are accepted, each followed by its value. Other
+	// arguments are rejected.
+	PytestArgs []string `json:"pytest_args,omitempty"`
+	// A list of test files or folders to run, as absolute workspace paths
+	// inside the pipeline's test sources. A path outside the test sources is
+	// rejected. To run one test, append `::` and the test name to a file path,
+	// for example `/Workspace/orders/tests/test_orders.py::test_backfill`. When
+	// empty, pytest collects tests from all declared test sources (still
+	// filtered by `pytest_args` if set). The list supports at most 200 entries,
+	// each up to 4096 characters.
+	TestSelection []string `json:"test_selection,omitempty"`
+}
+
+func (s *PipelineTestOptions) UnmarshalJSON(b []byte) error {
+	return marshal.Unmarshal(b, s)
+}
+
+// A workspace location that holds pipeline tests.
+type PipelineTestSource struct {
+	// An absolute workspace path to a `.py` test file, or to a folder followed
+	// by `/**`.
+	Glob *PathPattern `json:"glob,omitempty"`
+}
+
+func (s *PipelineTestSource) UnmarshalJSON(b []byte) error {
+	return marshal.Unmarshal(b, s)
+}
+
+// Test configuration for a pipeline.
+type PipelineTesting struct {
+	// Packages that only the tests need. Test-only updates install them in
+	// addition to the pipeline's `environment`. Other updates do not.
+	Environment *PipelineTestEnvironment `json:"environment,omitempty"`
+	// The workspace files and folders that hold the pipeline's tests. They must
+	// not overlap the pipeline's `libraries`.
+	Sources []PipelineTestSource `json:"sources,omitempty"`
+}
+
+func (s *PipelineTesting) UnmarshalJSON(b []byte) error {
+	return marshal.Unmarshal(b, s)
 }
 
 type PipelineTrigger struct {
@@ -3354,6 +3869,64 @@ func (s *RedditAdsOptionsRedditAdsCustomReportOptions) UnmarshalJSON(b []byte) e
 	return marshal.Unmarshal(b, s)
 }
 
+// Action to be executed for repairing a broken destination table.
+type RepairAction string
+
+const RepairActionReconcileCompleteSnapshot RepairAction = `RECONCILE_COMPLETE_SNAPSHOT`
+
+const RepairActionReconcileCompleteSnapshotAndRepositionCursor RepairAction = `RECONCILE_COMPLETE_SNAPSHOT_AND_REPOSITION_CURSOR`
+
+const RepairActionRepositionCursor RepairAction = `REPOSITION_CURSOR`
+
+// String representation for [fmt.Print]
+func (f *RepairAction) String() string {
+	return string(*f)
+}
+
+// Set raw string value and validate it against allowed values
+func (f *RepairAction) Set(v string) error {
+	switch v {
+	case `RECONCILE_COMPLETE_SNAPSHOT`, `RECONCILE_COMPLETE_SNAPSHOT_AND_REPOSITION_CURSOR`, `REPOSITION_CURSOR`:
+		*f = RepairAction(v)
+		return nil
+	default:
+		return fmt.Errorf(`value "%s" is not one of "RECONCILE_COMPLETE_SNAPSHOT", "RECONCILE_COMPLETE_SNAPSHOT_AND_REPOSITION_CURSOR", "REPOSITION_CURSOR"`, v)
+	}
+}
+
+// Values returns all possible values for RepairAction.
+//
+// There is no guarantee on the order of the values in the slice.
+func (f *RepairAction) Values() []RepairAction {
+	return []RepairAction{
+		RepairActionReconcileCompleteSnapshot,
+		RepairActionReconcileCompleteSnapshotAndRepositionCursor,
+		RepairActionRepositionCursor,
+	}
+}
+
+// Type always returns RepairAction to satisfy [pflag.Value] interface
+func (f *RepairAction) Type() string {
+	return "RepairAction"
+}
+
+// A repair request where every destination table in tables_to_repair is
+// repaired using the same action defined by action and params.
+type RepairRequest struct {
+	// Action to be executed for repairing a broken destination table.
+	Action RepairAction `json:"action"`
+	// Params for the REPOSITION_CURSOR or
+	// RECONCILE_COMPLETE_SNAPSHOT_AND_REPOSITION_CURSOR action.
+	RepositionCursorParams *RepositionCursorParams `json:"reposition_cursor_params,omitempty"`
+	// List of destination tables for repair, must be non-empty. Use the "*"
+	// wildcard to repair all tables. Use the same format as refresh_selection.
+	TablesToRepair []string `json:"tables_to_repair,omitempty"`
+}
+
+func (s *RepairRequest) UnmarshalJSON(b []byte) error {
+	return marshal.Unmarshal(b, s)
+}
+
 // Specifies a replace_where predicate override for a replace where flow.
 type ReplaceWhereOverride struct {
 	// Name of the flow to apply this override to.
@@ -3397,6 +3970,52 @@ func (s *ReportSpec) UnmarshalJSON(b []byte) error {
 
 func (s ReportSpec) MarshalJSON() ([]byte, error) {
 	return marshal.Marshal(s)
+}
+
+// Params required for the REPOSITION_CURSOR and
+// RECONCILE_COMPLETE_SNAPSHOT_AND_REPOSITION_CURSOR action.
+type RepositionCursorParams struct {
+	// Strategy for choosing new CDC cursor after reposition.
+	Strategy RepositionCursorParamsRepositionCursorStrategy `json:"strategy"`
+}
+
+func (s *RepositionCursorParams) UnmarshalJSON(b []byte) error {
+	return marshal.Unmarshal(b, s)
+}
+
+// Strategy for choosing the new CDC cursor position.
+type RepositionCursorParamsRepositionCursorStrategy string
+
+const RepositionCursorParamsRepositionCursorStrategyLatestAvailable RepositionCursorParamsRepositionCursorStrategy = `LATEST_AVAILABLE`
+
+// String representation for [fmt.Print]
+func (f *RepositionCursorParamsRepositionCursorStrategy) String() string {
+	return string(*f)
+}
+
+// Set raw string value and validate it against allowed values
+func (f *RepositionCursorParamsRepositionCursorStrategy) Set(v string) error {
+	switch v {
+	case `LATEST_AVAILABLE`:
+		*f = RepositionCursorParamsRepositionCursorStrategy(v)
+		return nil
+	default:
+		return fmt.Errorf(`value "%s" is not one of "LATEST_AVAILABLE"`, v)
+	}
+}
+
+// Values returns all possible values for RepositionCursorParamsRepositionCursorStrategy.
+//
+// There is no guarantee on the order of the values in the slice.
+func (f *RepositionCursorParamsRepositionCursorStrategy) Values() []RepositionCursorParamsRepositionCursorStrategy {
+	return []RepositionCursorParamsRepositionCursorStrategy{
+		RepositionCursorParamsRepositionCursorStrategyLatestAvailable,
+	}
+}
+
+// Type always returns RepositionCursorParamsRepositionCursorStrategy to satisfy [pflag.Value] interface
+func (f *RepositionCursorParamsRepositionCursorStrategy) Type() string {
+	return "RepositionCursorParamsRepositionCursorStrategy"
 }
 
 type RestartWindow struct {
@@ -3529,7 +4148,7 @@ type SchemaSpec struct {
 	DestinationCatalog string `json:"destination_catalog"`
 	// Required. Destination schema to store tables in. Tables with the same
 	// name as the source tables are created in this destination schema. The
-	// pipeline fails If a table with the same name already exists.
+	// pipeline fails if a table with the same name already exists.
 	DestinationSchema string `json:"destination_schema"`
 	// Fanout options for multi-table routing from streaming sources. When set,
 	// records are routed to destination tables based on a per-record routing
@@ -3659,6 +4278,24 @@ func (f *SharepointOptionsSharepointEntityType) Type() string {
 	return "SharepointOptionsSharepointEntityType"
 }
 
+// A sink defined by the pipeline.
+type Sink struct {
+	// The format of the sink, e.g. "delta" or "kafka".
+	Format string `json:"format,omitempty"`
+	// The flows that write to this sink.
+	InputFlows []string `json:"input_flows,omitempty"`
+
+	ForceSendFields []string `json:"-" url:"-"`
+}
+
+func (s *Sink) UnmarshalJSON(b []byte) error {
+	return marshal.Unmarshal(b, s)
+}
+
+func (s Sink) MarshalJSON() ([]byte, error) {
+	return marshal.Marshal(s)
+}
+
 // Smartsheet specific options for ingestion
 type SmartsheetOptions struct {
 	// (Optional) When true, maps each column to its Smartsheet-declared type
@@ -3703,7 +4340,9 @@ type SourceConfig struct {
 	ApiSourceConnectorConfig *ApiSourceConnectorConfig `json:"api_source_connector_config,omitempty"`
 	// Catalog-level source configuration parameters
 	Catalog *SourceCatalogConfig `json:"catalog,omitempty"`
-
+	// Pipeline-level Google Ads configuration, such as the manager account used
+	// to list customer accounts during source selection. Object-level
+	// google_ads_options override it.
 	GoogleAdsConfig *GoogleAdsConfig `json:"google_ads_config,omitempty"`
 }
 
@@ -3733,6 +4372,8 @@ func (s StackFrame) MarshalJSON() ([]byte, error) {
 }
 
 type StartUpdate struct {
+	// What triggered this update, as recorded in the update's `cause`. Defaults
+	// to `API_CALL`.
 	Cause StartUpdateCause `json:"cause,omitempty"`
 	// Whether the update is started in the development mode. This is
 	// recommended for interactive development and testing. Reuses compute for
@@ -3746,15 +4387,28 @@ type StartUpdate struct {
 	// Refresh on a table means that the states of the table will be reset
 	// before the refresh.
 	FullRefreshSelection []string `json:"full_refresh_selection,omitempty"`
+	// A list of file paths that identify the tables to update with a full
+	// refresh.
+	FullRefreshSelectionByPath []string `json:"full_refresh_selection_by_path,omitempty"`
 	// Key/value map of parameters to pass to the pipeline execution
 	Parameters map[string]string `json:"parameters,omitempty"`
-
+	// The ID of the pipeline to start an update for.
 	PipelineId string `json:"-" url:"-"`
 	// A list of tables to update without fullRefresh. If both refresh_selection
 	// and full_refresh_selection are empty, this is a full graph update. Full
 	// Refresh on a table means that the states of the table will be reset
 	// before the refresh.
 	RefreshSelection []string `json:"refresh_selection,omitempty"`
+	// A list of file paths that identify the tables to update.
+	RefreshSelectionByPath []string `json:"refresh_selection_by_path,omitempty"`
+	// A list of repair requests to fix broken destination tables in a CDC
+	// managed ingestion pipeline. Each request specifies a repair action and
+	// the tables it applies to. When repair requests are specified,
+	// `full_refresh` must be false and `full_refresh_selection` must be empty.
+	// `refresh_selection` can name tables to refresh or use `"*"` to refresh
+	// all tables. Other selection fields must be empty. A table listed in both
+	// `refresh_selection` and `tables_to_repair` receives the requested repair.
+	RepairRequests []RepairRequest `json:"repair_requests,omitempty"`
 	// A list of predicate overrides for replace_where flows in this update.
 	// Only replace_where flows may be specified. Flows not listed use their
 	// original predicate.
@@ -3767,6 +4421,20 @@ type StartUpdate struct {
 	// The information about the requested rewind operation. If specified this
 	// is a rewind mode update.
 	RewindSpec *RewindSpec `json:"rewind_spec,omitempty"`
+	// If true, this is a test-only update: it runs the pipeline's tests and
+	// does not update the pipeline's datasets. Requires a triggered pipeline
+	// with `testing.sources` declared. A failing test does not stop the other
+	// tests. The update is `COMPLETED` if at least one test is collected and no
+	// test fails or errors (skipped tests count as collected). Otherwise the
+	// update is `FAILED`, including when no tests are collected. Cannot be
+	// combined with `full_refresh`, `refresh_selection`,
+	// `full_refresh_selection`, `validate_only`, or `explore_only`. Use
+	// `test_options.test_selection` to select tests rather than pipeline
+	// tables.
+	TestOnly bool `json:"test_only,omitempty"`
+	// Options for selecting the tests that this test-only update runs. Requires
+	// `test_only`. When absent, every test in the pipeline's test sources runs.
+	TestOptions *PipelineTestOptions `json:"test_options,omitempty"`
 	// If true, this update only validates the correctness of pipeline source
 	// code but does not materialize or publish any datasets.
 	ValidateOnly bool `json:"validate_only,omitempty"`
@@ -3836,6 +4504,7 @@ func (f *StartUpdateCause) Type() string {
 }
 
 type StartUpdateResponse struct {
+	// The ID of the update that was started.
 	UpdateId string `json:"update_id,omitempty"`
 
 	ForceSendFields []string `json:"-" url:"-"`
@@ -3850,6 +4519,7 @@ func (s StartUpdateResponse) MarshalJSON() ([]byte, error) {
 }
 
 type StopRequest struct {
+	// The ID of the pipeline to stop.
 	PipelineId string `json:"-" url:"-"`
 }
 
@@ -4174,10 +4844,11 @@ func (f *TikTokAdsOptionsTikTokReportType) Type() string {
 	return "TikTokAdsOptionsTikTokReportType"
 }
 
-// Specifies how to transform binary data into structured data.
+// One step that transforms a column: either decodes data into structured data
+// (`format`) or reshapes an already-decoded column (`operation`).
 type Transformer struct {
 	AvroOptions *AvroTransformerOptions `json:"avro_options,omitempty"`
-	// Required: the wire format of the data.
+	// The format to decode the input column from.
 	Format TransformerFormat `json:"format,omitempty"`
 	// Optional input column to transform. When set, the transformer reads from
 	// this column instead of the default source column.
@@ -4289,6 +4960,9 @@ type UpdateInfo struct {
 	// Refresh on a table means that the states of the table will be reset
 	// before the refresh.
 	FullRefreshSelection []string `json:"full_refresh_selection,omitempty"`
+	// A list of file paths that identify the tables to update with a full
+	// refresh.
+	FullRefreshSelectionByPath []string `json:"full_refresh_selection_by_path,omitempty"`
 	// Indicates whether the update is either part of a continuous job run, or
 	// running in legacy continuous pipeline mode. Returned only for GetUpdate;
 	// not populated in ListUpdates responses.
@@ -4302,8 +4976,13 @@ type UpdateInfo struct {
 	// Refresh on a table means that the states of the table will be reset
 	// before the refresh.
 	RefreshSelection []string `json:"refresh_selection,omitempty"`
+	// A list of file paths that identify the tables to update.
+	RefreshSelectionByPath []string `json:"refresh_selection_by_path,omitempty"`
 	// The update state.
 	State UpdateInfoState `json:"state,omitempty"`
+	// If true, this update is a test-only update. False or absent for other
+	// updates.
+	TestOnly bool `json:"test_only,omitempty"`
 	// The ID of this update.
 	UpdateId string `json:"update_id,omitempty"`
 	// If true, this update only validates the correctness of pipeline source
@@ -4477,10 +5156,11 @@ func (f *UpdateMode) Type() string {
 }
 
 type UpdateStateInfo struct {
+	// The time when the update was created, in ISO 8601 format.
 	CreationTime string `json:"creation_time,omitempty"`
-
+	// The state of the update.
 	State UpdateStateInfoState `json:"state,omitempty"`
-
+	// The ID of the update.
 	UpdateId string `json:"update_id,omitempty"`
 
 	ForceSendFields []string `json:"-" url:"-"`

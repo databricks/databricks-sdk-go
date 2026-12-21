@@ -24,20 +24,29 @@ type AppsService interface {
 	// GetAppUpdate method.
 	CreateUpdate(ctx context.Context, request AsyncUpdateAppRequest) (*AppUpdate, error)
 
-	// Deletes an app.
+	// Deletes an app and the dedicated service principal created for it.
 	Delete(ctx context.Context, request DeleteAppRequest) (*App, error)
 
-	// Deletes the thumbnail for an app.
+	// Deletes the thumbnail for an app. Requires the CAN MANAGE permission on
+	// the app.
 	DeleteAppThumbnail(ctx context.Context, request DeleteAppThumbnailRequest) error
 
-	// Deletes an app space.
+	// Deletes the app space with the supplied name. Spaces are identified by
+	// name, not by id. The workspace's default space can't be deleted.
 	DeleteSpace(ctx context.Context, request DeleteSpaceRequest) (*Operation, error)
 
-	// Creates an app deployment for the app with the supplied name.
+	// Creates an app deployment for the app with the supplied name. The call
+	// returns while the deployment is still `IN_PROGRESS`; poll the deployment
+	// until it reaches a terminal state. The request fails with
+	// RESOURCE_CONFLICT if another deployment of the same app is still pending
+	// and has not timed out.
 	Deploy(ctx context.Context, request CreateAppDeploymentRequest) (*AppDeployment, error)
 
 	// Retrieves information for the app with the supplied name.
 	Get(ctx context.Context, request GetAppRequest) (*App, error)
+
+	// Retrieves a single security scan finding for an app deployment.
+	GetAppDeploymentScanFinding(ctx context.Context, request GetAppDeploymentScanFindingRequest) (*AppDeploymentScanFinding, error)
 
 	// Retrieves information for the app deployment with the supplied name and
 	// deployment id.
@@ -50,7 +59,8 @@ type AppsService interface {
 	// root object.
 	GetPermissions(ctx context.Context, request GetAppPermissionsRequest) (*AppPermissions, error)
 
-	// Retrieves information for the app space with the supplied name.
+	// Retrieves information for the app space with the supplied name. Spaces
+	// are identified by name, not by id.
 	GetSpace(ctx context.Context, request GetSpaceRequest) (*Space, error)
 
 	// Gets the status of an app space update operation.
@@ -62,11 +72,21 @@ type AppsService interface {
 	// Lists all apps in the workspace.
 	List(ctx context.Context, request ListAppsRequest) (*ListAppsResponse, error)
 
-	// Lists all app deployments for the app with the supplied name.
+	// Lists the security scan findings for an app deployment.
+	ListAppDeploymentScanFindings(ctx context.Context, request ListAppDeploymentScanFindingsRequest) (*ListAppDeploymentScanFindingsResponse, error)
+
+	// Lists all app deployments for the app with the supplied name. The history
+	// holds only the app's most recent deployments.
 	ListDeployments(ctx context.Context, request ListAppDeploymentsRequest) (*ListAppDeploymentsResponse, error)
 
 	// Lists all app spaces in the workspace.
 	ListSpaces(ctx context.Context, request ListSpacesRequest) (*ListSpacesResponse, error)
+
+	// Rolls back an app to a previously succeeded deployment. For
+	// scalable/container apps this relaunches the image the target deployment
+	// already built, skipping the source download and build phases, so a
+	// rollback is significantly faster than a fresh deployment.
+	Rollback(ctx context.Context, request RollbackAppDeploymentRequest) (*AppDeployment, error)
 
 	// Sets permissions on an object, replacing existing permissions if they
 	// exist. Deletes all direct permissions if none are specified. Objects can
@@ -79,19 +99,33 @@ type AppsService interface {
 	// Stops the active deployment of the app in the workspace.
 	Stop(ctx context.Context, request StopAppRequest) (*App, error)
 
-	// Updates the app with the supplied name. This is a full replacement:
-	// fields omitted from the request are cleared, so send the complete app.
+	// Updates the app with the supplied name. Omitted `description`,
+	// `resources`, `user_api_scopes`, `telemetry_export_destinations`, and
+	// `git_repository` are cleared. Include their current values to preserve
+	// them. Clearing `git_repository` also resets the default git source and
+	// source code path, and the request is rejected when git-backed apps are
+	// enforced for the workspace. Omission behavior for other fields is
+	// field-specific. For partial updates, use the Create an app update API
+	// (`POST /api/2.0/apps/{app_name}/update`) with an explicit `update_mask`.
 	Update(ctx context.Context, request UpdateAppRequest) (*App, error)
 
-	// Updates the thumbnail for an app.
+	// Updates the triage status (resolved / ignored / in-progress) of a single
+	// scan finding.
+	UpdateAppDeploymentScanFinding(ctx context.Context, request UpdateAppDeploymentScanFindingRequest) (*AppDeploymentScanFinding, error)
+
+	// Sets or replaces the thumbnail for an app. Requires the CAN MANAGE
+	// permission on the app. The response is an empty object and does not
+	// include the stored image.
 	UpdateAppThumbnail(ctx context.Context, request UpdateAppThumbnailRequest) (*AppThumbnail, error)
 
 	// Updates the permissions on an app. Apps can inherit permissions from
 	// their root object.
 	UpdatePermissions(ctx context.Context, request AppPermissionsRequest) (*AppPermissions, error)
 
-	// Updates an app space. The update process is asynchronous and the status
-	// of the update can be checked with the GetSpaceOperation method.
+	// Updates the app space with the supplied name. Spaces are identified by
+	// name, not by id. The workspace's default space can't be updated. The
+	// update process is asynchronous and the status of the update can be
+	// checked with the GetSpaceOperation method.
 	UpdateSpace(ctx context.Context, request UpdateSpaceRequest) (*Operation, error)
 }
 

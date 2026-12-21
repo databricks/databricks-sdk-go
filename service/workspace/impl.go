@@ -192,8 +192,10 @@ func (a *reposImpl) GetPermissions(ctx context.Context, request GetRepoPermissio
 //
 // Deprecated: This operation does not return a complete list of the repos in
 // the workspace, because repos with the Git CLI enabled are not included in its
-// results. Instead, use the Repos and Workspace APIs to find repos and their
-// associated metadata in the workspace.
+// results. Instead, find Git folders with `GET /api/2.0/workspace/get-status`
+// (for one path) or `GET /api/2.0/workspace/list` (keep objects with
+// `object_type == "REPO"` or `directory_info.is_git_folder == true`), then call
+// `GET /api/2.0/repos/{object_id}` for Git metadata.
 func (a *reposImpl) List(ctx context.Context, request ListReposRequest) listing.Iterator[RepoInfo] {
 
 	getNextPage := func(ctx context.Context, req ListReposRequest) (*ListReposResponse, error) {
@@ -223,8 +225,10 @@ func (a *reposImpl) List(ctx context.Context, request ListReposRequest) listing.
 //
 // Deprecated: This operation does not return a complete list of the repos in
 // the workspace, because repos with the Git CLI enabled are not included in its
-// results. Instead, use the Repos and Workspace APIs to find repos and their
-// associated metadata in the workspace.
+// results. Instead, find Git folders with `GET /api/2.0/workspace/get-status`
+// (for one path) or `GET /api/2.0/workspace/list` (keep objects with
+// `object_type == "REPO"` or `directory_info.is_git_folder == true`), then call
+// `GET /api/2.0/repos/{object_id}` for Git metadata.
 func (a *reposImpl) ListAll(ctx context.Context, request ListReposRequest) ([]RepoInfo, error) {
 	iterator := a.List(ctx, request)
 	return listing.ToSlice[RepoInfo](ctx, iterator)
@@ -378,13 +382,6 @@ func (a *secretsImpl) GetSecret(ctx context.Context, request GetSecretRequest) (
 //
 // Users must have the “MANAGE“ permission to invoke this API.
 //
-// Example response:
-//
-// .. code::
-//
-// { "acls": [{ "principal": "admins", "permission": "MANAGE" },{ "principal":
-// "data-scientists", "permission": "READ" }] }
-//
 // Throws “RESOURCE_DOES_NOT_EXIST“ if no such secret scope exists. Throws
 // “PERMISSION_DENIED“ if the user does not have permission to make this API
 // call.
@@ -410,13 +407,6 @@ func (a *secretsImpl) ListAcls(ctx context.Context, request ListAclsRequest) lis
 //
 // Users must have the “MANAGE“ permission to invoke this API.
 //
-// Example response:
-//
-// .. code::
-//
-// { "acls": [{ "principal": "admins", "permission": "MANAGE" },{ "principal":
-// "data-scientists", "permission": "READ" }] }
-//
 // Throws “RESOURCE_DOES_NOT_EXIST“ if no such secret scope exists. Throws
 // “PERMISSION_DENIED“ if the user does not have permission to make this API
 // call.
@@ -441,13 +431,6 @@ func (a *secretsImpl) internalListAcls(ctx context.Context, request ListAclsRequ
 
 // Lists all secret scopes available in the workspace.
 //
-// Example response:
-//
-// .. code::
-//
-// { "scopes": [{ "name": "my-databricks-scope", "backend_type": "DATABRICKS"
-// },{ "name": "mount-points", "backend_type": "DATABRICKS" }] }
-//
 // Throws “PERMISSION_DENIED“ if the user does not have permission to make
 // this API call.
 func (a *secretsImpl) ListScopes(ctx context.Context) listing.Iterator[SecretScope] {
@@ -470,13 +453,6 @@ func (a *secretsImpl) ListScopes(ctx context.Context) listing.Iterator[SecretSco
 }
 
 // Lists all secret scopes available in the workspace.
-//
-// Example response:
-//
-// .. code::
-//
-// { "scopes": [{ "name": "my-databricks-scope", "backend_type": "DATABRICKS"
-// },{ "name": "mount-points", "backend_type": "DATABRICKS" }] }
 //
 // Throws “PERMISSION_DENIED“ if the user does not have permission to make
 // this API call.
@@ -503,16 +479,6 @@ func (a *secretsImpl) internalListScopes(ctx context.Context) (*ListScopesRespon
 // operation; secret data cannot be retrieved using this API. Users need the
 // READ permission to make this call.
 //
-// Example response:
-//
-// .. code::
-//
-// { "secrets": [ { "key": "my-string-key"", "last_updated_timestamp":
-// "1520467595000" }, { "key": "my-byte-key", "last_updated_timestamp":
-// "1520467595000" }, ] }
-//
-// The lastUpdatedTimestamp returned is in milliseconds since epoch.
-//
 // Throws “RESOURCE_DOES_NOT_EXIST“ if no such secret scope exists. Throws
 // “PERMISSION_DENIED“ if the user does not have permission to make this API
 // call.
@@ -537,16 +503,6 @@ func (a *secretsImpl) ListSecrets(ctx context.Context, request ListSecretsReques
 // Lists the secret keys that are stored at this scope. This is a metadata-only
 // operation; secret data cannot be retrieved using this API. Users need the
 // READ permission to make this call.
-//
-// Example response:
-//
-// .. code::
-//
-// { "secrets": [ { "key": "my-string-key"", "last_updated_timestamp":
-// "1520467595000" }, { "key": "my-byte-key", "last_updated_timestamp":
-// "1520467595000" }, ] }
-//
-// The lastUpdatedTimestamp returned is in milliseconds since epoch.
 //
 // Throws “RESOURCE_DOES_NOT_EXIST“ if no such secret scope exists. Throws
 // “PERMISSION_DENIED“ if the user does not have permission to make this API

@@ -12,6 +12,217 @@ import (
 	"github.com/databricks/databricks-sdk-go/marshal"
 )
 
+// Request to acknowledge assessment warnings.
+type AcknowledgeAssessmentWarningsRequest struct {
+	// Required. The assessment resource name, in the format
+	// `migrations/{migration}/assessments/{assessment}`.
+	Name string `json:"-" url:"-"`
+}
+
+func (s *AcknowledgeAssessmentWarningsRequest) UnmarshalJSON(b []byte) error {
+	return marshal.Unmarshal(b, s)
+}
+
+// Response produced after assessment warnings are acknowledged.
+type AcknowledgeAssessmentWarningsResponse struct {
+	// The assessment after its warnings are acknowledged.
+	Assessment *Assessment `json:"assessment,omitempty"`
+}
+
+func (s *AcknowledgeAssessmentWarningsResponse) UnmarshalJSON(b []byte) error {
+	return marshal.Unmarshal(b, s)
+}
+
+// Request to assess a migration.
+type AssessMigrationRequest struct {
+	// Required. The migration resource name, in the format
+	// `migrations/{migration}`.
+	Name string `json:"-" url:"-"`
+}
+
+func (s *AssessMigrationRequest) UnmarshalJSON(b []byte) error {
+	return marshal.Unmarshal(b, s)
+}
+
+// Response produced after an assessment run is created.
+type AssessMigrationResponse struct {
+	// The assessment run created for the migration.
+	Assessment *Assessment `json:"assessment,omitempty"`
+}
+
+func (s *AssessMigrationResponse) UnmarshalJSON(b []byte) error {
+	return marshal.Unmarshal(b, s)
+}
+
+// A server-managed assessment of a migration's source configuration. Completed
+// check results are immutable.
+type Assessment struct {
+	// Output-only. Results of the checks performed by this assessment.
+	Checks []AssessmentCheck `json:"checks,omitempty"`
+	// Output-only. The time when the assessment completed.
+	CompleteTime *time.Time `json:"complete_time,omitempty"`
+	// Output-only. The time when the assessment started.
+	CreateTime *time.Time `json:"create_time,omitempty"`
+	// Output-only. The time when the assessment expires.
+	ExpireTime *time.Time `json:"expire_time,omitempty"`
+	// The assessment resource name, in the format
+	// `migrations/{migration}/assessments/{assessment}`.
+	Name string `json:"name,omitempty"`
+	// Output-only. The aggregate assessment state.
+	State AssessmentState `json:"state,omitempty"`
+
+	ForceSendFields []string `json:"-" url:"-"`
+}
+
+func (s *Assessment) UnmarshalJSON(b []byte) error {
+	return marshal.Unmarshal(b, s)
+}
+
+func (s Assessment) MarshalJSON() ([]byte, error) {
+	return marshal.Marshal(s)
+}
+
+// The result of one assessment check.
+type AssessmentCheck struct {
+	// Output-only. Whether this result blocks migration from starting.
+	BlocksMigration bool `json:"blocks_migration,omitempty"`
+	// Output-only. Stable identifier of the check.
+	CheckId string `json:"check_id,omitempty"`
+	// Output-only. The source database the check evaluated. Unset for checks
+	// that assess the whole source server rather than a single database.
+	Database string `json:"database,omitempty"`
+	// Output-only. Measurements observed by this check. Absent when
+	// unavailable.
+	Details *AssessmentCheckDetails `json:"details,omitempty"`
+	// Output-only. Explanation of the result.
+	Reason string `json:"reason,omitempty"`
+	// Output-only. The check verdict.
+	Verdict AssessmentCheckVerdict `json:"verdict,omitempty"`
+
+	ForceSendFields []string `json:"-" url:"-"`
+}
+
+func (s *AssessmentCheck) UnmarshalJSON(b []byte) error {
+	return marshal.Unmarshal(b, s)
+}
+
+func (s AssessmentCheck) MarshalJSON() ([]byte, error) {
+	return marshal.Marshal(s)
+}
+
+// Measurements observed when an assessment check ran. Unset for older
+// assessments.
+type AssessmentCheckDetails struct {
+	// Output-only. Physical size of the source database observed by this check.
+	DatabaseSize *DatabaseSizeDetails `json:"database_size,omitempty"`
+	// Output-only. Age of the oldest source transaction observed by this check.
+	LongTransaction *LongTransactionDetails `json:"long_transaction,omitempty"`
+}
+
+func (s *AssessmentCheckDetails) UnmarshalJSON(b []byte) error {
+	return marshal.Unmarshal(b, s)
+}
+
+// The verdict of a single assessment check.
+type AssessmentCheckVerdict string
+
+const AssessmentCheckVerdictAssessmentCheckVerdictActionRequired AssessmentCheckVerdict = `ASSESSMENT_CHECK_VERDICT_ACTION_REQUIRED`
+
+const AssessmentCheckVerdictAssessmentCheckVerdictError AssessmentCheckVerdict = `ASSESSMENT_CHECK_VERDICT_ERROR`
+
+const AssessmentCheckVerdictAssessmentCheckVerdictPass AssessmentCheckVerdict = `ASSESSMENT_CHECK_VERDICT_PASS`
+
+const AssessmentCheckVerdictAssessmentCheckVerdictUnsupported AssessmentCheckVerdict = `ASSESSMENT_CHECK_VERDICT_UNSUPPORTED`
+
+const AssessmentCheckVerdictAssessmentCheckVerdictWarning AssessmentCheckVerdict = `ASSESSMENT_CHECK_VERDICT_WARNING`
+
+// String representation for [fmt.Print]
+func (f *AssessmentCheckVerdict) String() string {
+	return string(*f)
+}
+
+// Set raw string value and validate it against allowed values
+func (f *AssessmentCheckVerdict) Set(v string) error {
+	switch v {
+	case `ASSESSMENT_CHECK_VERDICT_ACTION_REQUIRED`, `ASSESSMENT_CHECK_VERDICT_ERROR`, `ASSESSMENT_CHECK_VERDICT_PASS`, `ASSESSMENT_CHECK_VERDICT_UNSUPPORTED`, `ASSESSMENT_CHECK_VERDICT_WARNING`:
+		*f = AssessmentCheckVerdict(v)
+		return nil
+	default:
+		return fmt.Errorf(`value "%s" is not one of "ASSESSMENT_CHECK_VERDICT_ACTION_REQUIRED", "ASSESSMENT_CHECK_VERDICT_ERROR", "ASSESSMENT_CHECK_VERDICT_PASS", "ASSESSMENT_CHECK_VERDICT_UNSUPPORTED", "ASSESSMENT_CHECK_VERDICT_WARNING"`, v)
+	}
+}
+
+// Values returns all possible values for AssessmentCheckVerdict.
+//
+// There is no guarantee on the order of the values in the slice.
+func (f *AssessmentCheckVerdict) Values() []AssessmentCheckVerdict {
+	return []AssessmentCheckVerdict{
+		AssessmentCheckVerdictAssessmentCheckVerdictActionRequired,
+		AssessmentCheckVerdictAssessmentCheckVerdictError,
+		AssessmentCheckVerdictAssessmentCheckVerdictPass,
+		AssessmentCheckVerdictAssessmentCheckVerdictUnsupported,
+		AssessmentCheckVerdictAssessmentCheckVerdictWarning,
+	}
+}
+
+// Type always returns AssessmentCheckVerdict to satisfy [pflag.Value] interface
+func (f *AssessmentCheckVerdict) Type() string {
+	return "AssessmentCheckVerdict"
+}
+
+// The aggregate state of an assessment run.
+type AssessmentState string
+
+const AssessmentStateAssessmentStateAssessing AssessmentState = `ASSESSMENT_STATE_ASSESSING`
+
+const AssessmentStateAssessmentStateAwaitingAck AssessmentState = `ASSESSMENT_STATE_AWAITING_ACK`
+
+const AssessmentStateAssessmentStateBlocked AssessmentState = `ASSESSMENT_STATE_BLOCKED`
+
+const AssessmentStateAssessmentStateExpired AssessmentState = `ASSESSMENT_STATE_EXPIRED`
+
+const AssessmentStateAssessmentStateFailed AssessmentState = `ASSESSMENT_STATE_FAILED`
+
+const AssessmentStateAssessmentStateNeedsAction AssessmentState = `ASSESSMENT_STATE_NEEDS_ACTION`
+
+const AssessmentStateAssessmentStateReady AssessmentState = `ASSESSMENT_STATE_READY`
+
+// String representation for [fmt.Print]
+func (f *AssessmentState) String() string {
+	return string(*f)
+}
+
+// Set raw string value and validate it against allowed values
+func (f *AssessmentState) Set(v string) error {
+	switch v {
+	case `ASSESSMENT_STATE_ASSESSING`, `ASSESSMENT_STATE_AWAITING_ACK`, `ASSESSMENT_STATE_BLOCKED`, `ASSESSMENT_STATE_EXPIRED`, `ASSESSMENT_STATE_FAILED`, `ASSESSMENT_STATE_NEEDS_ACTION`, `ASSESSMENT_STATE_READY`:
+		*f = AssessmentState(v)
+		return nil
+	default:
+		return fmt.Errorf(`value "%s" is not one of "ASSESSMENT_STATE_ASSESSING", "ASSESSMENT_STATE_AWAITING_ACK", "ASSESSMENT_STATE_BLOCKED", "ASSESSMENT_STATE_EXPIRED", "ASSESSMENT_STATE_FAILED", "ASSESSMENT_STATE_NEEDS_ACTION", "ASSESSMENT_STATE_READY"`, v)
+	}
+}
+
+// Values returns all possible values for AssessmentState.
+//
+// There is no guarantee on the order of the values in the slice.
+func (f *AssessmentState) Values() []AssessmentState {
+	return []AssessmentState{
+		AssessmentStateAssessmentStateAssessing,
+		AssessmentStateAssessmentStateAwaitingAck,
+		AssessmentStateAssessmentStateBlocked,
+		AssessmentStateAssessmentStateExpired,
+		AssessmentStateAssessmentStateFailed,
+		AssessmentStateAssessmentStateNeedsAction,
+		AssessmentStateAssessmentStateReady,
+	}
+}
+
+// Type always returns AssessmentState to satisfy [pflag.Value] interface
+func (f *AssessmentState) Type() string {
+	return "AssessmentState"
+}
+
 type Branch struct {
 	// The part of the name, chosen by the user when the resource was created.
 	BranchId string `json:"branch_id,omitempty"`
@@ -28,6 +239,10 @@ type Branch struct {
 	// `status.source_branch`.
 	Parent string `json:"parent,omitempty"`
 	// The spec contains the branch configuration.
+	//
+	// Read the resource's current values from `status`, rather than `spec`.
+	// `spec` tracks field ownership for infrastructure-as-code tools and may
+	// omit unmanaged fields.
 	Spec *BranchSpec `json:"spec,omitempty"`
 	// The current status of a Branch.
 	Status *BranchStatus `json:"status,omitempty"`
@@ -199,7 +414,8 @@ func (f *BranchStatusState) Type() string {
 }
 
 type Catalog struct {
-	// The part of the name, chosen by the user when the resource was created.
+	// The ID chosen when the catalog was created, which is also its name in
+	// Unity Catalog. It is the last segment of the name field.
 	CatalogId string `json:"catalog_id,omitempty"`
 	// A timestamp indicating when the catalog was created.
 	CreateTime *time.Time `json:"create_time,omitempty"`
@@ -207,11 +423,13 @@ type Catalog struct {
 	//
 	// Format: "catalogs/{catalog_id}".
 	Name string `json:"name,omitempty"`
-	// The desired state of the Catalog.
+	// The desired state of the Catalog. The catalog has no update method, so
+	// the spec is fixed when the catalog is created.
 	Spec *CatalogCatalogSpec `json:"spec,omitempty"`
 	// The observed state of the Catalog.
 	Status *CatalogCatalogStatus `json:"status,omitempty"`
-	// System-generated unique identifier for the catalog.
+	// The immutable UUID that identifies the catalog, assigned when the catalog
+	// is created.
 	Uid string `json:"uid,omitempty"`
 	// A timestamp indicating when the catalog was last updated.
 	UpdateTime *time.Time `json:"update_time,omitempty"`
@@ -229,7 +447,8 @@ func (s Catalog) MarshalJSON() ([]byte, error) {
 
 // The desired state of the Catalog.
 type CatalogCatalogSpec struct {
-	// The resource path of the branch associated with the catalog.
+	// The resource path of the branch that holds the Postgres database. The
+	// branch must have a read-write compute endpoint.
 	//
 	// Format: projects/{project_id}/branches/{branch_id}.
 	Branch string `json:"branch,omitempty"`
@@ -244,7 +463,8 @@ type CatalogCatalogSpec struct {
 	// The name of the Postgres database inside the specified Lakebase project
 	// and branch to be associated with the UC catalog. This database must
 	// already exist, unless create_database_if_missing is set to true on
-	// creation.
+	// creation. The system databases postgres, databricks_system, template0 and
+	// template1 cannot be registered.
 	//
 	// A database can only be registered with one UC catalog at a time. To
 	// re-register a database with a different catalog, the existing catalog
@@ -325,6 +545,14 @@ type CdfConfig struct {
 	// The Unity Catalog schema that replicated tables are written into. Set at
 	// creation; the CdfConfig is immutable.
 	Schema string `json:"schema"`
+	// The service principal (application id) whose identity authorizes this
+	// change data feed's ongoing writes to Unity Catalog. When unset, writes
+	// are authorized as the creating identity. Changing it requires a new
+	// CdfConfig, which writes to new Delta tables. Create rejects this field
+	// unless run-as is enabled for Lakebase CDF in the workspace, and rejects
+	// the caller's own identity. The caller also needs the Service Principal
+	// User role on the service principal.
+	ServicePrincipal string `json:"service_principal,omitempty"`
 
 	ForceSendFields []string `json:"-" url:"-"`
 }
@@ -396,9 +624,11 @@ func (f *CdfState) Type() string {
 type CdfStatus struct {
 	// The high-watermark Log Sequence Number (LSN) committed to Delta Lake.
 	CommittedLsn string `json:"committed_lsn,omitempty"`
-	// When replication for this table was first established.
+	// When replication for this table was first established. Omitted when no
+	// Unity Catalog mapping is available to the caller.
 	CreateTime *time.Time `json:"create_time,omitempty"`
-	// The last time changes for this table were written to Delta Lake.
+	// The last time changes for this table were written to Delta Lake. Omitted
+	// until the table has a recorded write.
 	LastSyncTime *time.Time `json:"last_sync_time,omitempty"`
 	// Output only. The full resource name of the CdfStatus. Format:
 	// projects/{project}/branches/{branch}/databases/{database}/cdf-configs/{cdf_config}/cdf-statuses/{cdf_status}
@@ -411,7 +641,8 @@ type CdfStatus struct {
 	// Human-readable detail for the current state (e.g. the skip/error reason).
 	// Empty for healthy states.
 	StatusDetail string `json:"status_detail,omitempty"`
-	// The Unity Catalog table receiving replicated data.
+	// The Unity Catalog table receiving replicated data. Omitted when no Unity
+	// Catalog mapping is available to the caller.
 	UcTable string `json:"uc_table,omitempty"`
 
 	ForceSendFields []string `json:"-" url:"-"`
@@ -454,8 +685,9 @@ func (s CreateBranchRequest) MarshalJSON() ([]byte, error) {
 
 type CreateCatalogRequest struct {
 	Catalog Catalog `json:"catalog"`
-	// The ID in the Unity Catalog. It becomes the full resource name, for
-	// example "my_catalog" becomes "catalogs/my_catalog".
+	// The ID of the catalog to create, which is also its name in Unity Catalog.
+	// It becomes the last segment of the catalog's resource name,
+	// catalogs/{catalog_id}.
 	CatalogId string `json:"-" url:"catalog_id"`
 }
 
@@ -502,12 +734,12 @@ func (s *CreateDataApiRequest) UnmarshalJSON(b []byte) error {
 type CreateDatabaseRequest struct {
 	// The desired specification of a Database.
 	Database Database `json:"database"`
-	// The ID to use for the Database, which will become the final component of
-	// the database's resource name. This ID becomes the database name in
-	// postgres.
+	// The ID used to identify and manage the Database resource through the API.
+	// The Postgres database name is specified in `spec.postgres_database`.
 	//
-	// This value should be 4-63 characters, and only use characters available
-	// in DNS names, as defined by RFC-1123
+	// This value should be 3-63 characters, start with a lowercase letter, end
+	// with a lowercase letter or digit, and contain only lowercase letters,
+	// digits, and hyphens.
 	//
 	// If database_id is not specified in the request, it is generated
 	// automatically.
@@ -516,7 +748,9 @@ type CreateDatabaseRequest struct {
 	// projects/{project_id}/branches/{branch_id}
 	Parent string `json:"-" url:"-"`
 	// If true, update the database if it already exists instead of returning an
-	// error.
+	// error. This requires `database_id` to be set. Without `database_id`, the
+	// request follows the normal create path and fails if the database name
+	// already exists.
 	ReplaceExisting bool `json:"-" url:"replace_existing,omitempty"`
 
 	ForceSendFields []string `json:"-" url:"-"`
@@ -531,19 +765,24 @@ func (s CreateDatabaseRequest) MarshalJSON() ([]byte, error) {
 }
 
 type CreateEndpointRequest struct {
-	// The Endpoint to create.
+	// The endpoint to create. Only `spec` is read from this message; the system
+	// sets the other fields.
 	Endpoint Endpoint `json:"endpoint"`
-	// The ID to use for the Endpoint. This becomes the final component of the
-	// endpoint's resource name. The ID is required and must be 1-63 characters
-	// long, start with a lowercase letter, and contain only lowercase letters,
-	// numbers, and hyphens. For example, `primary` becomes
-	// `projects/my-app/branches/development/endpoints/primary`.
+	// The ID to use for the endpoint. It becomes the final segment of the
+	// endpoint's resource name,
+	// `projects/{project_id}/branches/{branch_id}/endpoints/{endpoint_id}`. The
+	// ID must be 3 to 63 characters long, start with a lowercase letter, end
+	// with a lowercase letter or digit, and contain only lowercase letters,
+	// digits, and hyphens.
 	EndpointId string `json:"-" url:"endpoint_id"`
 	// The Branch where this Endpoint will be created. Format:
 	// projects/{project_id}/branches/{branch_id}
 	Parent string `json:"-" url:"-"`
 	// If true, update the endpoint if it already exists instead of returning an
-	// error.
+	// error. The request's `spec.endpoint_type` must match the existing
+	// endpoint's type, and the other `spec` fields are applied as an update.
+	// Use this to configure the read-write endpoint that was created together
+	// with the branch.
 	ReplaceExisting bool `json:"-" url:"replace_existing,omitempty"`
 
 	ForceSendFields []string `json:"-" url:"-"`
@@ -557,13 +796,29 @@ func (s CreateEndpointRequest) MarshalJSON() ([]byte, error) {
 	return marshal.Marshal(s)
 }
 
+type CreateMigrationRequest struct {
+	// Required. The migration to create.
+	Migration Migration `json:"migration"`
+	// Required. The ID to use for the migration. It becomes the final component
+	// of the resource name (`migrations/{migration_id}`). It must be 1-63
+	// characters long, start with a lowercase letter, and contain only
+	// lowercase letters, numbers, and hyphens.
+	MigrationId string `json:"-" url:"migration_id"`
+}
+
+func (s *CreateMigrationRequest) UnmarshalJSON(b []byte) error {
+	return marshal.Unmarshal(b, s)
+}
+
 type CreateProjectRequest struct {
 	// The Project to create.
 	Project Project `json:"project"`
-	// The ID to use for the Project. This becomes the final component of the
-	// project's resource name. The ID is required and must be 1-63 characters
-	// long, start with a lowercase letter, and contain only lowercase letters,
-	// numbers, and hyphens. For example, `my-app` becomes `projects/my-app`.
+	// The ID to use for the project. It becomes the final segment of the
+	// project's resource name, `projects/{project_id}`. The ID must be 3 to 63
+	// characters long, start with a lowercase letter, end with a lowercase
+	// letter or digit, and contain only lowercase letters, digits, and hyphens.
+	// The ID of a soft-deleted project stays reserved until that project is
+	// permanently deleted.
 	ProjectId string `json:"-" url:"project_id"`
 }
 
@@ -576,21 +831,28 @@ type CreateRoleRequest struct {
 	// projects/{project_id}/branches/{branch_id}
 	Parent string `json:"-" url:"-"`
 	// If true, update the role if it already exists instead of returning an
-	// error.
+	// error. This requires `role_id` to be set. Without `role_id`, the request
+	// follows the normal create path and fails if the role name already exists.
 	//
-	// When the role already exists, the provided `role` spec fully replaces the
-	// existing one: `membership_roles` is overwritten, not merged. Leaving
+	// When the role already exists, only mutable fields are updated. Attributes
+	// omitted from the request retain their current values. Set an attribute
+	// explicitly to false to disable it. `identity_type`, `auth_method`, and
+	// `postgres_role` retain their existing values. Omit these fields or supply
+	// their current values. A differing supplied value returns
+	// INVALID_PARAMETER_VALUE and rejects the entire request, including changes
+	// to mutable fields. `membership_roles` is overwritten, not merged. Leaving
 	// `membership_roles` empty clears all of the role's existing memberships,
 	// including `DATABRICKS_SUPERUSER`. Always send the complete desired list
 	// of memberships when using this field.
 	ReplaceExisting bool `json:"-" url:"replace_existing,omitempty"`
 	// The desired specification of a Role.
 	Role Role `json:"role"`
-	// The ID to use for the Role, which will become the final component of the
-	// role's resource name. This ID becomes the role in Postgres.
+	// The ID used to identify and manage the Role resource through the API. The
+	// Postgres role name is specified in `spec.postgres_role`.
 	//
-	// This value should be 4-63 characters, and valid characters are lowercase
-	// letters, numbers, and hyphens, as defined by RFC 1123.
+	// This value should be 3-63 characters, start with a lowercase letter, end
+	// with a lowercase letter or digit, and contain only lowercase letters,
+	// digits, and hyphens.
 	//
 	// If role_id is not specified in the request, it is generated
 	// automatically.
@@ -611,10 +873,14 @@ type CreateSnapshotRequest struct {
 	// The project in which to create the snapshot. Format:
 	// projects/{project_id}
 	Parent string `json:"-" url:"-"`
-	// The snapshot to create.
+	// The snapshot to create. Only `spec` is read from this message; the system
+	// sets the other fields.
 	Snapshot Snapshot `json:"snapshot"`
 	// Client-chosen ID for the snapshot. It becomes the final segment of the
-	// snapshot resource name and cannot be changed after creation.
+	// snapshot resource name and cannot be changed after creation. The ID must
+	// be 3 to 63 characters long, start with a lowercase letter, end with a
+	// lowercase letter or digit, and contain only lowercase letters, digits,
+	// and hyphens.
 	SnapshotId string `json:"-" url:"snapshot_id"`
 }
 
@@ -623,6 +889,8 @@ func (s *CreateSnapshotRequest) UnmarshalJSON(b []byte) error {
 }
 
 type CreateSyncedTableRequest struct {
+	// The synced table to create. Its configuration is read from spec, and its
+	// name comes from synced_table_id.
 	SyncedTable SyncedTable `json:"synced_table"`
 	// The ID to use for the Synced Table. This becomes the final component of
 	// the SyncedTable's resource name. ID is required and is the synced table
@@ -784,6 +1052,10 @@ type Database struct {
 	// projects/{project_id}/branches/{branch_id}
 	Parent string `json:"parent,omitempty"`
 	// The desired state of the Database.
+	//
+	// Read the resource's current values from `status`, rather than `spec`.
+	// `spec` tracks field ownership for infrastructure-as-code tools and may
+	// omit unmanaged fields.
 	Spec *DatabaseDatabaseSpec `json:"spec,omitempty"`
 	// The observed state of the Database.
 	Status *DatabaseDatabaseStatus `json:"status,omitempty"`
@@ -831,10 +1103,10 @@ type DatabaseDatabaseSpec struct {
 	// The name of the role that owns the database. Format:
 	// projects/{project_id}/branches/{branch_id}/roles/{role_id}
 	//
-	// To change the owner, pass valid existing Role name when updating the
-	// Database
+	// The role must be in the same branch as the database. To change the owner,
+	// pass valid existing Role name when updating the Database
 	//
-	// A database always has an owner.
+	// Required when creating the Database.
 	Role string `json:"role"`
 
 	ForceSendFields []string `json:"-" url:"-"`
@@ -868,11 +1140,51 @@ func (s DatabaseDatabaseStatus) MarshalJSON() ([]byte, error) {
 	return marshal.Marshal(s)
 }
 
+// A mapping between one source and target database.
+type DatabaseMapping struct {
+	// Output-only. The resolved target PostgreSQL database name. Equal to
+	// `target_database` when provided; otherwise equal to `source_database`.
+	EffectiveTargetDatabase string `json:"effective_target_database,omitempty"`
+	// Required. The exact PostgreSQL database name on the source server.
+	SourceDatabase string `json:"source_database"`
+	// The PostgreSQL database name to create on the target branch. When
+	// omitted, the source database name is preserved.
+	TargetDatabase string `json:"target_database,omitempty"`
+
+	ForceSendFields []string `json:"-" url:"-"`
+}
+
+func (s *DatabaseMapping) UnmarshalJSON(b []byte) error {
+	return marshal.Unmarshal(b, s)
+}
+
+func (s DatabaseMapping) MarshalJSON() ([]byte, error) {
+	return marshal.Marshal(s)
+}
+
 type DatabaseOperationMetadata struct {
 }
 
 func (s *DatabaseOperationMetadata) UnmarshalJSON(b []byte) error {
 	return marshal.Unmarshal(b, s)
+}
+
+// Physical database size, including indexes and bloat; not a dump archive size
+// estimate.
+type DatabaseSizeDetails struct {
+	// Size reported by pg_database_size, in bytes. Zero is a measured empty
+	// size.
+	SizeBytes int64 `json:"size_bytes,omitempty"`
+
+	ForceSendFields []string `json:"-" url:"-"`
+}
+
+func (s *DatabaseSizeDetails) UnmarshalJSON(b []byte) error {
+	return marshal.Unmarshal(b, s)
+}
+
+func (s DatabaseSizeDetails) MarshalJSON() ([]byte, error) {
+	return marshal.Marshal(s)
 }
 
 // Databricks Error that is returned by all Databricks APIs.
@@ -1028,12 +1340,27 @@ func (s *DeleteEndpointRequest) UnmarshalJSON(b []byte) error {
 	return marshal.Unmarshal(b, s)
 }
 
+type DeleteMigrationRequest struct {
+	// Required. The migration resource name, in the format
+	// `migrations/{migration}`.
+	Name string `json:"-" url:"-"`
+}
+
+func (s *DeleteMigrationRequest) UnmarshalJSON(b []byte) error {
+	return marshal.Unmarshal(b, s)
+}
+
 type DeleteProjectRequest struct {
 	// The full resource path of the project to delete. Format:
 	// projects/{project_id}
 	Name string `json:"-" url:"-"`
-	// If true, permanently deletes the project (hard delete). If false or
-	// unset, performs a soft delete.
+	// If true, permanently deletes the project and all of its data immediately.
+	// If false or unset, the project is soft-deleted: it stops accepting
+	// connections and is retained for 7 days, during which it can be restored
+	// with Undelete, and is then permanently deleted. Deleting an already
+	// soft-deleted project with `purge` set to true removes it immediately. See
+	// https://docs.databricks.com/aws/en/oltp/projects/manage-projects for
+	// details.
 	Purge bool `json:"-" url:"purge,omitempty"`
 
 	ForceSendFields []string `json:"-" url:"-"`
@@ -1052,7 +1379,8 @@ type DeleteRoleRequest struct {
 	// projects/{project_id}/branches/{branch_id}/roles/{role_id}
 	Name string `json:"-" url:"-"`
 	// Reassign objects. If this is set, all objects owned by the role are
-	// reassigned to the role specified in this parameter.
+	// reassigned to the role specified in this parameter. The role must already
+	// exist. Format: projects/{project_id}/branches/{branch_id}/roles/{role_id}
 	//
 	// NOTE: setting this requires spinning up a compute to succeed, since it
 	// involves running SQL queries.
@@ -1109,10 +1437,15 @@ func (s DeltaTableSyncInfo) MarshalJSON() ([]byte, error) {
 	return marshal.Marshal(s)
 }
 
+// A compute endpoint of a Lakebase Postgres branch. An endpoint provides the
+// compute that runs Postgres for the branch's data and the hostnames that
+// clients connect to. Each branch has one read-write endpoint, created together
+// with the branch, and can have additional read-only endpoints (read replicas).
 type Endpoint struct {
 	// A timestamp indicating when the compute endpoint was created.
 	CreateTime *time.Time `json:"create_time,omitempty"`
-	// The part of the name, chosen by the user when the resource was created.
+	// The endpoint ID chosen when the endpoint was created. It is the final
+	// segment of `name`.
 	EndpointId string `json:"endpoint_id,omitempty"`
 	// Output only. The full resource path of the endpoint. Format:
 	// projects/{project_id}/branches/{branch_id}/endpoints/{endpoint_id}
@@ -1120,12 +1453,20 @@ type Endpoint struct {
 	// The branch containing this endpoint (API resource hierarchy). Format:
 	// projects/{project_id}/branches/{branch_id}
 	Parent string `json:"parent,omitempty"`
-	// The spec contains the compute endpoint configuration, including
-	// autoscaling limits, suspend timeout, and disabled state.
+	// The desired configuration of the endpoint. Every field under `spec`
+	// except `endpoint_type` can be changed after creation. See `status` for
+	// the configuration that is currently in effect.
+	//
+	// Read the resource's current values from `status`, rather than `spec`.
+	// `spec` tracks field ownership for infrastructure-as-code tools and may
+	// omit unmanaged fields.
 	Spec *EndpointSpec `json:"spec,omitempty"`
-	// Current operational status of the compute endpoint.
+	// The configuration and state of the endpoint that are currently in effect,
+	// as reported by the system, including the hostnames to connect to.
 	Status *EndpointStatus `json:"status,omitempty"`
-	// System-generated unique ID for the endpoint.
+	// A system-generated ID that identifies the endpoint. Unlike `name`, it is
+	// not derived from the user-chosen endpoint ID. The endpoint's connection
+	// hostnames are based on this ID.
 	Uid string `json:"uid,omitempty"`
 	// A timestamp indicating when the compute endpoint was last updated.
 	UpdateTime *time.Time `json:"update_time,omitempty"`
@@ -1143,7 +1484,8 @@ func (s Endpoint) MarshalJSON() ([]byte, error) {
 
 type EndpointGroupSpec struct {
 	// Whether to allow read-only connections to read-write endpoints. Only
-	// relevant for read-write endpoints where size.max > 1.
+	// relevant for read-write endpoints where `max` is greater than 1. When
+	// enabled, the endpoint also reports a read-only host in `status.hosts`.
 	EnableReadableSecondaries bool `json:"enable_readable_secondaries,omitempty"`
 	// The maximum number of computes in the endpoint group. Currently, this
 	// must be equal to min. Set to 1 for single compute endpoints, to disable
@@ -1167,7 +1509,8 @@ func (s EndpointGroupSpec) MarshalJSON() ([]byte, error) {
 
 type EndpointGroupStatus struct {
 	// Whether read-only connections to read-write endpoints are allowed. Only
-	// relevant if read replicas are configured by specifying size.max > 1.
+	// relevant if the endpoint has more than one compute (`max` greater than
+	// 1).
 	EnableReadableSecondaries bool `json:"enable_readable_secondaries,omitempty"`
 	// The maximum number of computes in the endpoint group. Currently, this
 	// must be equal to min. Set to 1 for single compute endpoints, to disable
@@ -1231,7 +1574,8 @@ func (s *EndpointOperationMetadata) UnmarshalJSON(b []byte) error {
 
 // A collection of settings for a compute endpoint.
 type EndpointSettings struct {
-	// A raw representation of Postgres settings.
+	// Postgres server parameters to set on the compute endpoint, keyed by
+	// parameter name. Each value is given as a string.
 	PgSettings map[string]string `json:"pg_settings,omitempty"`
 }
 
@@ -1242,29 +1586,40 @@ func (s *EndpointSettings) UnmarshalJSON(b []byte) error {
 type EndpointSpec struct {
 	// The maximum number of Compute Units. The maximum value is 64. The
 	// difference between the minimum and maximum Compute Units (max - min) must
-	// not exceed 16.
+	// not exceed 16. Set it equal to `autoscaling_limit_min_cu` for a
+	// fixed-size compute. When omitted at creation, the project's default
+	// endpoint settings apply.
 	AutoscalingLimitMaxCu float64 `json:"autoscaling_limit_max_cu,omitempty"`
-	// The minimum number of Compute Units. Minimum value is 0.5.
+	// The minimum number of Compute Units. Minimum value is 0.5, and it must
+	// not exceed `autoscaling_limit_max_cu`. When omitted at creation, the
+	// project's default endpoint settings apply.
 	AutoscalingLimitMinCu float64 `json:"autoscaling_limit_min_cu,omitempty"`
 	// Whether to restrict connections to the compute endpoint. Enabling this
 	// option schedules a suspend compute operation. A disabled compute endpoint
-	// cannot be enabled by a connection or console action.
+	// cannot be enabled by a connection or console action. To accept
+	// connections again, set this field back to false.
 	Disabled bool `json:"disabled,omitempty"`
 	// The endpoint type. A branch can only have one READ_WRITE endpoint.
 	EndpointType EndpointType `json:"endpoint_type"`
 	// Settings for optional HA configuration of the endpoint. If unspecified,
 	// the endpoint defaults to non HA settings, with a single compute backing
 	// the endpoint (and no readable secondaries for Read/Write endpoints).
+	// Automatic suspension is not available for an endpoint with more than one
+	// compute, so set `no_suspension` to true when configuring one.
 	Group *EndpointGroupSpec `json:"group,omitempty"`
 	// When set to true, explicitly disables automatic suspension (never
-	// suspend). Should be set to true when provided. Mutually exclusive with
+	// suspend). The value must be true when provided. Mutually exclusive with
 	// `suspend_timeout_duration`.
 	NoSuspension bool `json:"no_suspension,omitempty"`
-
+	// Postgres server parameters for the compute endpoint. On update, an empty
+	// `pg_settings` map leaves the current parameters unchanged.
 	Settings *EndpointSettings `json:"settings,omitempty"`
 	// Duration of inactivity after which the compute endpoint is automatically
-	// suspended. If specified should be between 60s and 604800s (1 minute to 1
-	// week). Mutually exclusive with `no_suspension`.
+	// suspended. If specified, the value must be between 60s and 604800s (1
+	// minute to 1 week). A suspended endpoint keeps its hostnames and
+	// configuration, and the next connection attempt restarts it. When neither
+	// this field nor `no_suspension` is set at creation, the project's default
+	// endpoint settings apply. Mutually exclusive with `no_suspension`.
 	SuspendTimeoutDuration *duration.Duration `json:"suspend_timeout_duration,omitempty"`
 
 	ForceSendFields []string `json:"-" url:"-"`
@@ -1285,13 +1640,14 @@ type EndpointStatus struct {
 	AutoscalingLimitMaxCu float64 `json:"autoscaling_limit_max_cu,omitempty"`
 	// The minimum number of Compute Units.
 	AutoscalingLimitMinCu float64 `json:"autoscaling_limit_min_cu,omitempty"`
-
+	// The state the compute endpoint is in now.
 	CurrentState EndpointStatusState `json:"current_state,omitempty"`
 	// Whether to restrict connections to the compute endpoint. Enabling this
 	// option schedules a suspend compute operation. A disabled compute endpoint
 	// cannot be enabled by a connection or console action.
 	Disabled bool `json:"disabled,omitempty"`
-	// Part of the resource name.
+	// The endpoint ID, which is the final segment of the endpoint's resource
+	// name.
 	EndpointId string `json:"endpoint_id,omitempty"`
 	// The endpoint type. A branch can only have one READ_WRITE endpoint.
 	EndpointType EndpointType `json:"endpoint_type,omitempty"`
@@ -1301,12 +1657,13 @@ type EndpointStatus struct {
 	Hosts *EndpointHosts `json:"hosts,omitempty"`
 	// A timestamp indicating when the compute endpoint was last active.
 	LastActiveTime *time.Time `json:"last_active_time,omitempty"`
-
+	// The state the compute endpoint is transitioning to, if a transition is in
+	// progress.
 	PendingState EndpointStatusState `json:"pending_state,omitempty"`
-
+	// The Postgres server parameters currently set on the compute endpoint.
 	Settings *EndpointSettings `json:"settings,omitempty"`
 	// Duration of inactivity after which the compute endpoint is automatically
-	// suspended.
+	// suspended. Absent when automatic suspension is disabled.
 	SuspendTimeoutDuration *duration.Duration `json:"suspend_timeout_duration,omitempty"`
 
 	ForceSendFields []string `json:"-" url:"-"`
@@ -1680,15 +2037,24 @@ func (f *ErrorCode) Type() string {
 
 type GenerateDatabaseCredentialRequest struct {
 	// The returned token will be scoped to UC tables with the specified
-	// permissions.
+	// permissions. A token that carries claims cannot connect through the
+	// built-in connection pooler, so it needs a direct connection to the
+	// endpoint.
 	Claims []RequestedClaims `json:"claims,omitempty"`
 	// The endpoint resource name for which this credential will be generated.
 	// Format:
-	// projects/{project_id}/branches/{branch_id}/endpoints/{endpoint_id}
+	// projects/{project_id}/branches/{branch_id}/endpoints/{endpoint_id} The
+	// endpoint must exist in the caller's workspace.
 	Endpoint string `json:"endpoint"`
 	// Timestamp in UTC of when this credential should expire. Must be at least
 	// 300 seconds (5 minutes) and at most 1 hour from the current time.
 	ExpireTime *time.Time `json:"expire_time,omitempty"`
+	// The display name of a `Databricks` workspace group. When set, the
+	// returned credential is scoped to this group, so the caller connects
+	// directly as the group's Postgres role. The caller must be a member of the
+	// group. When omitted, the credential is scoped to the caller's own
+	// identity.
+	GroupName string `json:"group_name,omitempty"`
 	// The requested time-to-live for the generated credential token. Must be at
 	// least 300 seconds (5 minutes) and at most 3600 seconds (1 hour).
 	Ttl *duration.Duration `json:"ttl,omitempty"`
@@ -1702,6 +2068,16 @@ func (s *GenerateDatabaseCredentialRequest) UnmarshalJSON(b []byte) error {
 
 func (s GenerateDatabaseCredentialRequest) MarshalJSON() ([]byte, error) {
 	return marshal.Marshal(s)
+}
+
+type GetAssessmentRequest struct {
+	// Required. The assessment resource name, in the format
+	// `migrations/{migration}/assessments/{assessment}`.
+	Name string `json:"-" url:"-"`
+}
+
+func (s *GetAssessmentRequest) UnmarshalJSON(b []byte) error {
+	return marshal.Unmarshal(b, s)
 }
 
 type GetBranchRequest struct {
@@ -1772,6 +2148,16 @@ type GetEndpointRequest struct {
 }
 
 func (s *GetEndpointRequest) UnmarshalJSON(b []byte) error {
+	return marshal.Unmarshal(b, s)
+}
+
+type GetMigrationRequest struct {
+	// Required. The migration resource name, in the format
+	// `migrations/{migration}`.
+	Name string `json:"-" url:"-"`
+}
+
+func (s *GetMigrationRequest) UnmarshalJSON(b []byte) error {
 	return marshal.Unmarshal(b, s)
 }
 
@@ -1854,9 +2240,11 @@ func (s InitialBranchSpec) MarshalJSON() ([]byte, error) {
 // Configuration for the initial Read/Write endpoint created during project
 // creation.
 type InitialEndpointSpec struct {
-	// The maximum number of Compute Units for the initial endpoint.
+	// The maximum number of Compute Units for the initial endpoint. Minimum
+	// value is 0.5.
 	AutoscalingLimitMaxCu float64 `json:"autoscaling_limit_max_cu,omitempty"`
-	// The minimum number of Compute Units for the initial endpoint.
+	// The minimum number of Compute Units for the initial endpoint. Minimum
+	// value is 0.5, and it must not exceed autoscaling_limit_max_cu.
 	AutoscalingLimitMinCu float64 `json:"autoscaling_limit_min_cu,omitempty"`
 	// Settings for HA configuration of the endpoint.
 	Group *EndpointGroupSpec `json:"group,omitempty"`
@@ -1877,6 +2265,46 @@ func (s *InitialEndpointSpec) UnmarshalJSON(b []byte) error {
 }
 
 func (s InitialEndpointSpec) MarshalJSON() ([]byte, error) {
+	return marshal.Marshal(s)
+}
+
+type ListAssessmentsRequest struct {
+	// The maximum number of assessments to return. The server default is 100;
+	// values above 1000 are capped to 1000.
+	PageSize int `json:"-" url:"page_size,omitempty"`
+	// A page token from a previous call.
+	PageToken string `json:"-" url:"page_token,omitempty"`
+	// Required. The parent migration resource name, in the format
+	// `migrations/{migration}`.
+	Parent string `json:"-" url:"-"`
+
+	ForceSendFields []string `json:"-" url:"-"`
+}
+
+func (s *ListAssessmentsRequest) UnmarshalJSON(b []byte) error {
+	return marshal.Unmarshal(b, s)
+}
+
+func (s ListAssessmentsRequest) MarshalJSON() ([]byte, error) {
+	return marshal.Marshal(s)
+}
+
+// Response to list assessments.
+type ListAssessmentsResponse struct {
+	// Assessment runs ordered from newest to oldest.
+	Assessments []Assessment `json:"assessments,omitempty"`
+	// A token for retrieving the next page. Empty when there are no more
+	// results.
+	NextPageToken string `json:"next_page_token,omitempty"`
+
+	ForceSendFields []string `json:"-" url:"-"`
+}
+
+func (s *ListAssessmentsResponse) UnmarshalJSON(b []byte) error {
+	return marshal.Unmarshal(b, s)
+}
+
+func (s ListAssessmentsResponse) MarshalJSON() ([]byte, error) {
 	return marshal.Marshal(s)
 }
 
@@ -1923,7 +2351,8 @@ func (s ListBranchesResponse) MarshalJSON() ([]byte, error) {
 }
 
 type ListCdfConfigsRequest struct {
-	// Maximum number of CdfConfigs to return.
+	// Maximum number of CdfConfigs to return. Defaults to 50 when unset or
+	// zero, and larger values are capped at 50. Negative values are rejected.
 	PageSize int `json:"-" url:"page_size,omitempty"`
 	// Pagination token returned by a previous ListCdfConfigs call. Empty on the
 	// first page.
@@ -1963,7 +2392,9 @@ func (s ListCdfConfigsResponse) MarshalJSON() ([]byte, error) {
 }
 
 type ListCdfStatusesRequest struct {
-	// Maximum number of CdfStatuses to return.
+	// Maximum number of CdfStatuses to return. Defaults to 100 when unset or
+	// zero, and larger values are capped at the server's maximum page size.
+	// Negative values are rejected.
 	PageSize int `json:"-" url:"page_size,omitempty"`
 	// Pagination token returned by a previous ListCdfStatuses call. Empty on
 	// the first page.
@@ -2041,7 +2472,8 @@ func (s ListDatabasesResponse) MarshalJSON() ([]byte, error) {
 }
 
 type ListEndpointsRequest struct {
-	// Upper bound for items returned. Cannot be negative.
+	// Upper bound for the number of endpoints returned. If set, the value must
+	// be at least 10.
 	PageSize int `json:"-" url:"page_size,omitempty"`
 	// Page token from a previous response. If not provided, returns the first
 	// page.
@@ -2078,9 +2510,53 @@ func (s ListEndpointsResponse) MarshalJSON() ([]byte, error) {
 	return marshal.Marshal(s)
 }
 
+type ListMigrationsRequest struct {
+	// The maximum number of migrations to return. The server default is 100;
+	// values above 1000 are capped to 1000.
+	PageSize int `json:"-" url:"page_size,omitempty"`
+	// A page token from a previous call.
+	PageToken string `json:"-" url:"page_token,omitempty"`
+	// Whether to include soft-deleted migrations in the response. Hard-deleted
+	// and already-purged migrations are never returned.
+	ShowDeleted bool `json:"-" url:"show_deleted,omitempty"`
+
+	ForceSendFields []string `json:"-" url:"-"`
+}
+
+func (s *ListMigrationsRequest) UnmarshalJSON(b []byte) error {
+	return marshal.Unmarshal(b, s)
+}
+
+func (s ListMigrationsRequest) MarshalJSON() ([]byte, error) {
+	return marshal.Marshal(s)
+}
+
+// Response to list migrations.
+type ListMigrationsResponse struct {
+	// Migrations visible to the caller.
+	Migrations []Migration `json:"migrations,omitempty"`
+	// A token for retrieving the next page. Empty when there are no more
+	// results.
+	NextPageToken string `json:"next_page_token,omitempty"`
+
+	ForceSendFields []string `json:"-" url:"-"`
+}
+
+func (s *ListMigrationsResponse) UnmarshalJSON(b []byte) error {
+	return marshal.Unmarshal(b, s)
+}
+
+func (s ListMigrationsResponse) MarshalJSON() ([]byte, error) {
+	return marshal.Marshal(s)
+}
+
 type ListProjectsRequest struct {
-	// Upper bound for items returned. Cannot be negative. The maximum value is
-	// 100.
+	// The requested number of projects in one page. Cannot be negative. If not
+	// set or 0, the default is 10. A value above 100 is lowered to 100 without
+	// an error. A page can contain fewer projects, or none, while
+	// `next_page_token` is set; keep reading pages until `next_page_token` is
+	// empty. A page can contain more projects than this number when several
+	// projects were created at the same time.
 	PageSize int `json:"-" url:"page_size,omitempty"`
 	// Page token from a previous response. If not provided, returns the first
 	// page.
@@ -2191,6 +2667,185 @@ func (s *ListSnapshotsResponse) UnmarshalJSON(b []byte) error {
 
 func (s ListSnapshotsResponse) MarshalJSON() ([]byte, error) {
 	return marshal.Marshal(s)
+}
+
+// Oldest active source transaction at assessment time.
+type LongTransactionDetails struct {
+	// Age of the oldest active transaction when assessed. Zero when none is
+	// active.
+	OldestTransactionAge *duration.Duration `json:"oldest_transaction_age,omitempty"`
+
+	ForceSendFields []string `json:"-" url:"-"`
+}
+
+func (s *LongTransactionDetails) UnmarshalJSON(b []byte) error {
+	return marshal.Unmarshal(b, s)
+}
+
+func (s LongTransactionDetails) MarshalJSON() ([]byte, error) {
+	return marshal.Marshal(s)
+}
+
+// A managed migration of PostgreSQL databases into a Lakebase branch.
+type Migration struct {
+	// Output-only. The time when the migration was created.
+	CreateTime *time.Time `json:"create_time,omitempty"`
+	// Required. Mappings from source databases to target databases.
+	DatabaseMappings []DatabaseMapping `json:"database_mappings"`
+	// Output-only. The time when the migration was soft-deleted. Empty if the
+	// migration is active.
+	DeleteTime *time.Time `json:"delete_time,omitempty"`
+	// Output-only. The current error preventing migration progress, if any.
+	Error *MigrationError `json:"error,omitempty"`
+	// Required. Immutable. The intended migration mode, selected when the
+	// migration is created.
+	MigrationType MigrationType `json:"migration_type"`
+	// The migration resource name, in the format `migrations/{migration}`.
+	Name string `json:"name,omitempty"`
+	// Output-only. The time when the soft-deleted migration is scheduled for
+	// permanent deletion. Empty if the migration is active or permanent
+	// deletion is not scheduled.
+	PurgeTime *time.Time `json:"purge_time,omitempty"`
+	// Required. The name of the Unity Catalog connection (a UC securable name,
+	// such as `my_postgres_connection`) used to connect to the source
+	// PostgreSQL server.
+	SourceConnection string `json:"source_connection"`
+	// Output-only. The authoritative migration lifecycle state.
+	State MigrationState `json:"state,omitempty"`
+	// The Lakebase branch receiving the migrated databases, in the format
+	// `projects/{project_id}/branches/{branch_id}`. May be omitted during
+	// assessment, but must be set before the migration starts, and may be
+	// changed until then.
+	TargetBranch string `json:"target_branch,omitempty"`
+	// Output-only. The time when the migration was last updated.
+	UpdateTime *time.Time `json:"update_time,omitempty"`
+
+	ForceSendFields []string `json:"-" url:"-"`
+}
+
+func (s *Migration) UnmarshalJSON(b []byte) error {
+	return marshal.Unmarshal(b, s)
+}
+
+func (s Migration) MarshalJSON() ([]byte, error) {
+	return marshal.Marshal(s)
+}
+
+// An error that prevents migration progress.
+type MigrationError struct {
+	// A stable machine-readable error code.
+	Code string `json:"code,omitempty"`
+	// A concise explanation of the failure.
+	Message string `json:"message,omitempty"`
+
+	ForceSendFields []string `json:"-" url:"-"`
+}
+
+func (s *MigrationError) UnmarshalJSON(b []byte) error {
+	return marshal.Unmarshal(b, s)
+}
+
+func (s MigrationError) MarshalJSON() ([]byte, error) {
+	return marshal.Marshal(s)
+}
+
+// Metadata for a long-running operation that applies an action to a migration.
+type MigrationOperationMetadata struct {
+}
+
+func (s *MigrationOperationMetadata) UnmarshalJSON(b []byte) error {
+	return marshal.Unmarshal(b, s)
+}
+
+// The lifecycle state of a migration.
+type MigrationState string
+
+const MigrationStateMigrationStateAssessing MigrationState = `MIGRATION_STATE_ASSESSING`
+
+const MigrationStateMigrationStateAssessmentNeedsAction MigrationState = `MIGRATION_STATE_ASSESSMENT_NEEDS_ACTION`
+
+const MigrationStateMigrationStateCompleted MigrationState = `MIGRATION_STATE_COMPLETED`
+
+const MigrationStateMigrationStateDraft MigrationState = `MIGRATION_STATE_DRAFT`
+
+const MigrationStateMigrationStateFailed MigrationState = `MIGRATION_STATE_FAILED`
+
+const MigrationStateMigrationStateInitialDataLoad MigrationState = `MIGRATION_STATE_INITIAL_DATA_LOAD`
+
+const MigrationStateMigrationStateReadyToStart MigrationState = `MIGRATION_STATE_READY_TO_START`
+
+const MigrationStateMigrationStateSchemaLoad MigrationState = `MIGRATION_STATE_SCHEMA_LOAD`
+
+// String representation for [fmt.Print]
+func (f *MigrationState) String() string {
+	return string(*f)
+}
+
+// Set raw string value and validate it against allowed values
+func (f *MigrationState) Set(v string) error {
+	switch v {
+	case `MIGRATION_STATE_ASSESSING`, `MIGRATION_STATE_ASSESSMENT_NEEDS_ACTION`, `MIGRATION_STATE_COMPLETED`, `MIGRATION_STATE_DRAFT`, `MIGRATION_STATE_FAILED`, `MIGRATION_STATE_INITIAL_DATA_LOAD`, `MIGRATION_STATE_READY_TO_START`, `MIGRATION_STATE_SCHEMA_LOAD`:
+		*f = MigrationState(v)
+		return nil
+	default:
+		return fmt.Errorf(`value "%s" is not one of "MIGRATION_STATE_ASSESSING", "MIGRATION_STATE_ASSESSMENT_NEEDS_ACTION", "MIGRATION_STATE_COMPLETED", "MIGRATION_STATE_DRAFT", "MIGRATION_STATE_FAILED", "MIGRATION_STATE_INITIAL_DATA_LOAD", "MIGRATION_STATE_READY_TO_START", "MIGRATION_STATE_SCHEMA_LOAD"`, v)
+	}
+}
+
+// Values returns all possible values for MigrationState.
+//
+// There is no guarantee on the order of the values in the slice.
+func (f *MigrationState) Values() []MigrationState {
+	return []MigrationState{
+		MigrationStateMigrationStateAssessing,
+		MigrationStateMigrationStateAssessmentNeedsAction,
+		MigrationStateMigrationStateCompleted,
+		MigrationStateMigrationStateDraft,
+		MigrationStateMigrationStateFailed,
+		MigrationStateMigrationStateInitialDataLoad,
+		MigrationStateMigrationStateReadyToStart,
+		MigrationStateMigrationStateSchemaLoad,
+	}
+}
+
+// Type always returns MigrationState to satisfy [pflag.Value] interface
+func (f *MigrationState) Type() string {
+	return "MigrationState"
+}
+
+// The intended data transfer mode of a migration.
+type MigrationType string
+
+const MigrationTypeMigrationTypeOneTimeCopy MigrationType = `MIGRATION_TYPE_ONE_TIME_COPY`
+
+// String representation for [fmt.Print]
+func (f *MigrationType) String() string {
+	return string(*f)
+}
+
+// Set raw string value and validate it against allowed values
+func (f *MigrationType) Set(v string) error {
+	switch v {
+	case `MIGRATION_TYPE_ONE_TIME_COPY`:
+		*f = MigrationType(v)
+		return nil
+	default:
+		return fmt.Errorf(`value "%s" is not one of "MIGRATION_TYPE_ONE_TIME_COPY"`, v)
+	}
+}
+
+// Values returns all possible values for MigrationType.
+//
+// There is no guarantee on the order of the values in the slice.
+func (f *MigrationType) Values() []MigrationType {
+	return []MigrationType{
+		MigrationTypeMigrationTypeOneTimeCopy,
+	}
+}
+
+// Type always returns MigrationType to satisfy [pflag.Value] interface
+func (f *MigrationType) Type() string {
+	return "MigrationType"
 }
 
 // Take a snapshot once per month, on the configured day at the configured hour.
@@ -2375,19 +3030,27 @@ type Project struct {
 	// Output only. The full resource path of the project. Format:
 	// projects/{project_id}
 	Name string `json:"name,omitempty"`
-	// The part of the name, chosen by the user when the resource was created.
+	// The project ID chosen when the project was created. It is the final
+	// segment of `name`.
 	ProjectId string `json:"project_id,omitempty"`
 	// A timestamp indicating when the project is scheduled for permanent
 	// deletion. Empty if the project is not deleted, otherwise set to a
 	// timestamp in the future.
 	PurgeTime *time.Time `json:"purge_time,omitempty"`
-	// The spec contains the project configuration, including display_name,
-	// pg_version (Postgres version), history_retention_duration, and
-	// default_endpoint_settings.
+	// The desired configuration of the project. The fields under `spec` are the
+	// ones that can be changed after creation, except `pg_version`, which is
+	// fixed when the project is created. See `status` for the configuration
+	// that is currently in effect.
+	//
+	// Read the resource's current values from `status`, rather than `spec`.
+	// `spec` tracks field ownership for infrastructure-as-code tools and may
+	// omit unmanaged fields.
 	Spec *ProjectSpec `json:"spec,omitempty"`
-	// The current status of a Project.
+	// The configuration and state of the project that are currently in effect,
+	// as reported by the system.
 	Status *ProjectStatus `json:"status,omitempty"`
-	// System-generated unique ID for the project.
+	// A system-generated UUID that identifies the project. Unlike `name`, it is
+	// not derived from the user-chosen project ID.
 	Uid string `json:"uid,omitempty"`
 	// A timestamp indicating when the project was last updated.
 	UpdateTime *time.Time `json:"update_time,omitempty"`
@@ -2460,17 +3123,22 @@ type ProjectSpec struct {
 	// status.budget_policy_id for the policy that is actually applied to the
 	// project.
 	BudgetPolicyId string `json:"budget_policy_id,omitempty"`
-	// Custom tags to associate with the project. Forwarded to LBM for billing
-	// and cost tracking. To update tags, provide the new tag list and include
+	// Custom tags to associate with the project, used for billing and cost
+	// tracking. To update tags, provide the new tag list and include
 	// "spec.custom_tags" in the update_mask. To clear all tags, provide an
 	// empty list and include "spec.custom_tags" in the update_mask. To preserve
 	// existing tags, omit this field from the update_mask (or use wildcard "*"
 	// which auto-excludes empty tags).
 	CustomTags []ProjectCustomTag `json:"custom_tags,omitempty"`
-	// The full resource path for the default branch of the project Format:
-	// projects/{project_id}/branches/{branch_id}
+	// The full resource path of the default branch of the project. Format:
+	// projects/{project_id}/branches/{branch_id} At creation time, the branch
+	// ID in this path names the initial branch, which is called `production`
+	// when the field is omitted. On update, the path must name an existing
+	// branch of this project, which then becomes the default branch.
 	DefaultBranch string `json:"default_branch,omitempty"`
-
+	// Settings applied by default to compute endpoints created in this project.
+	// The initial endpoint also takes these values for any setting that
+	// initial_endpoint_spec does not provide.
 	DefaultEndpointSettings *ProjectDefaultEndpointSettings `json:"default_endpoint_settings,omitempty"`
 	// Human-readable project name. Length should be between 1 and 256
 	// characters.
@@ -2480,10 +3148,11 @@ type ProjectSpec struct {
 	EnablePgNativeLogin bool `json:"enable_pg_native_login,omitempty"`
 	// The number of seconds to retain the shared history for point in time
 	// recovery for all branches in this project. Value should be between
-	// 172800s (2 days) and 3024000s (35 days).
+	// 172800s (2 days) and 3024000s (35 days). Defaults to 604800s (7 days)
+	// when omitted.
 	HistoryRetentionDuration *duration.Duration `json:"history_retention_duration,omitempty"`
-	// The major Postgres version number. The set of supported versions may
-	// vary; consult the API documentation for currently accepted values.
+	// The major Postgres version number. Defaults to 17 when omitted. The set
+	// of versions that new projects can use may change over time.
 	PgVersion int `json:"pg_version,omitempty"`
 
 	ForceSendFields []string `json:"-" url:"-"`
@@ -2504,9 +3173,11 @@ type ProjectStatus struct {
 	BudgetPolicyId string `json:"budget_policy_id,omitempty"`
 	// The most recent time when any endpoint of this project was active.
 	ComputeLastActiveTime *time.Time `json:"compute_last_active_time,omitempty"`
+	// The compute policy that is applied to the project.
+	ComputePolicyId string `json:"compute_policy_id,omitempty"`
 	// The effective custom tags associated with the project.
 	CustomTags []ProjectCustomTag `json:"custom_tags,omitempty"`
-	// The full resource path of the default branch of the project
+	// The full resource path of the default branch of the project.
 	DefaultBranch string `json:"default_branch,omitempty"`
 	// The effective default endpoint settings.
 	DefaultEndpointSettings *ProjectDefaultEndpointSettings `json:"default_endpoint_settings,omitempty"`
@@ -2522,7 +3193,8 @@ type ProjectStatus struct {
 	Owner string `json:"owner,omitempty"`
 	// The effective major Postgres version number.
 	PgVersion int `json:"pg_version,omitempty"`
-	// Part of the resource name.
+	// The project ID, which is the final segment of the project's resource
+	// name.
 	ProjectId string `json:"project_id,omitempty"`
 	// The current space occupied by the project in storage.
 	SyntheticStorageSizeBytes int64 `json:"synthetic_storage_size_bytes,omitempty"`
@@ -2629,8 +3301,11 @@ func (f *ProvisioningPhase) Type() string {
 }
 
 type RequestedClaims struct {
+	// The level of access that the credential grants on the listed resources.
+	// READ_ONLY covers SELECT on each table, along with USE SCHEMA on its
+	// schema and USE CATALOG on its catalog.
 	PermissionSet RequestedClaimsPermissionSet `json:"permission_set,omitempty"`
-
+	// The Unity Catalog tables that the permission set applies to.
 	Resources []RequestedResource `json:"resources,omitempty"`
 }
 
@@ -2673,7 +3348,8 @@ func (f *RequestedClaimsPermissionSet) Type() string {
 }
 
 type RequestedResource struct {
-	// The full Unity Catalog table name.
+	// The full three-level Unity Catalog name of the table, in the form
+	// catalog.schema.table.
 	TableName string `json:"table_name,omitempty"`
 
 	ForceSendFields []string `json:"-" url:"-"`
@@ -2717,6 +3393,7 @@ func (s RevealRolePasswordResponse) MarshalJSON() ([]byte, error) {
 
 // Role represents a Postgres role within a Branch.
 type Role struct {
+	// A timestamp indicating when the role was created.
 	CreateTime *time.Time `json:"create_time,omitempty"`
 	// Output only. The full resource path of the role. Format:
 	// projects/{project_id}/branches/{branch_id}/roles/{role_id}
@@ -2728,11 +3405,15 @@ type Role struct {
 	RoleId string `json:"role_id,omitempty"`
 	// The spec contains the role configuration, including identity type,
 	// authentication method, and role attributes.
+	//
+	// Read the resource's current values from `status`, rather than `spec`.
+	// `spec` tracks field ownership for infrastructure-as-code tools and may
+	// omit unmanaged fields.
 	Spec *RoleRoleSpec `json:"spec,omitempty"`
 	// Current status of the role, including its identity type, authentication
 	// method, and role attributes.
 	Status *RoleRoleStatus `json:"status,omitempty"`
-
+	// A timestamp indicating when the role was last updated.
 	UpdateTime *time.Time `json:"update_time,omitempty"`
 
 	ForceSendFields []string `json:"-" url:"-"`
@@ -2752,10 +3433,13 @@ func (s Role) MarshalJSON() ([]byte, error) {
 // Postgres keyword naming e.g. CREATEDB, BYPASSRLS, etc. which is why they
 // don't include typical underscores between words.
 type RoleAttributes struct {
+	// Whether the role bypasses every row-level security policy (the Postgres
+	// BYPASSRLS attribute).
 	Bypassrls bool `json:"bypassrls,omitempty"`
-
+	// Whether the role can create databases (the Postgres CREATEDB attribute).
 	Createdb bool `json:"createdb,omitempty"`
-
+	// Whether the role can create, alter and drop other roles (the Postgres
+	// CREATEROLE attribute).
 	Createrole bool `json:"createrole,omitempty"`
 
 	ForceSendFields []string `json:"-" url:"-"`
@@ -2896,8 +3580,7 @@ func (s *RoleOperationMetadata) UnmarshalJSON(b []byte) error {
 }
 
 type RoleRoleSpec struct {
-	// The desired API-exposed Postgres role attribute to associate with the
-	// role. Optional.
+	// The Postgres role attributes to grant to the role.
 	Attributes *RoleAttributes `json:"attributes,omitempty"`
 	// Controls how the Postgres role authenticates when a client opens a
 	// database connection. Supported values:
@@ -2908,10 +3591,9 @@ type RoleRoleSpec struct {
 	// `postgres_role`). No static password exists for roles using this method.
 	// * PG_PASSWORD_SCRAM_SHA_256: the role authenticates with a Postgres
 	// password verified server-side using the SCRAM-SHA-256 mechanism. Lakebase
-	// generates a password for the role. * NO_LOGIN: the role cannot open a
-	// Postgres session at all. Useful for roles that exist only to own objects
-	// or to aggregate privileges that are then granted to other, loginable
-	// roles.
+	// generates a password for the role.
+	//
+	// NO_LOGIN is not currently supported for Role creation.
 	//
 	// If auth_method is left unspecified, a meaningful authentication method is
 	// derived from the identity_type: * For the managed identities, OAUTH is
@@ -2920,14 +3602,23 @@ type RoleRoleSpec struct {
 	//
 	// NOTE: for the Databricks identity type GROUP, LAKEBASE_OAUTH_V1 is the
 	// default auth method (group can login as well).
+	//
+	// This value cannot be changed after creation.
 	AuthMethod RoleAuthMethod `json:"auth_method,omitempty"`
-	// The type of role. When specifying a managed-identity, the chosen role_id
+	// The type of Databricks identity that backs the role. Leave unset to
+	// create a native Postgres role that is not associated with a Databricks
+	// identity. When specifying a managed-identity, the chosen postgres_role
 	// must be a valid:
 	//
 	// * application ID for SERVICE_PRINCIPAL * user email for USER * group name
 	// for GROUP
+	//
+	// This value cannot be changed after creation.
 	IdentityType RoleIdentityType `json:"identity_type,omitempty"`
-	// An enum value for a standard role that this role is a member of.
+	// An enum value for a standard role that this role is a member of. When
+	// selected in update_mask, this field replaces all existing memberships. An
+	// empty or omitted list clears all memberships, including
+	// DATABRICKS_SUPERUSER.
 	MembershipRoles []RoleMembershipRole `json:"membership_roles,omitempty"`
 	// The name of the Postgres role.
 	//
@@ -2940,7 +3631,9 @@ type RoleRoleSpec struct {
 	// identity, then postgres_role must be one of the following:
 	//
 	// 1. user email for IdentityType.USER 2. app ID for
-	// IdentityType.SERVICE_PRINCIPAL 2. group name for IdentityType.GROUP
+	// IdentityType.SERVICE_PRINCIPAL 3. group name for IdentityType.GROUP
+	//
+	// This value cannot be changed after creation.
 	PostgresRole string `json:"postgres_role,omitempty"`
 
 	ForceSendFields []string `json:"-" url:"-"`
@@ -2955,13 +3648,13 @@ func (s RoleRoleSpec) MarshalJSON() ([]byte, error) {
 }
 
 type RoleRoleStatus struct {
-	// The PG role attributes associated with the role.
+	// The Postgres role attributes currently granted to the role.
 	Attributes *RoleAttributes `json:"attributes,omitempty"`
-
+	// How the role authenticates when it connects to Postgres.
 	AuthMethod RoleAuthMethod `json:"auth_method,omitempty"`
-	// The type of the role.
+	// The type of Databricks identity that backs the role, if any.
 	IdentityType RoleIdentityType `json:"identity_type,omitempty"`
-	// An enum value for a standard role that this role is a member of.
+	// The standard roles that the role is currently a member of.
 	MembershipRoles []RoleMembershipRole `json:"membership_roles,omitempty"`
 	// The name of the Postgres role.
 	PostgresRole string `json:"postgres_role,omitempty"`
@@ -2986,8 +3679,9 @@ type ScheduleCadence struct {
 	// Take a snapshot once per month.
 	MonthlySchedule *MonthlySchedule `json:"monthly_schedule,omitempty"`
 	// How long snapshots from this cadence are kept before automatic deletion.
-	// Must be at least 1 hour. Applied when a snapshot is taken; not
-	// retroactive, so changing it affects only later snapshots.
+	// The retention must be between 1 hour and 35 days. It is applied when a
+	// snapshot is taken and is not retroactive, so changing it affects only
+	// later snapshots.
 	Retention duration.Duration `json:"retention"`
 	// Take a snapshot once per week.
 	WeeklySchedule *WeeklySchedule `json:"weekly_schedule,omitempty"`
@@ -2998,7 +3692,10 @@ func (s *ScheduleCadence) UnmarshalJSON(b []byte) error {
 }
 
 // An immutable, point-in-time copy of a branch's data within a project. It
-// remains available after the source branch is deleted.
+// remains available after the source branch is deleted. To restore a snapshot,
+// create a new branch with `spec.source_snapshot` set to the snapshot's
+// resource name. For an overview, see
+// https://docs.databricks.com/aws/en/oltp/projects/snapshots.
 type Snapshot struct {
 	// When the snapshot was created.
 	CreateTime *time.Time `json:"create_time,omitempty"`
@@ -3007,7 +3704,8 @@ type Snapshot struct {
 	Name string `json:"name,omitempty"`
 	// The user-chosen ID; the final segment of `name`.
 	SnapshotId string `json:"snapshot_id,omitempty"`
-	// Client-provided configuration of the snapshot.
+	// Client-provided configuration of the snapshot. When you create a
+	// snapshot, set exactly one of `expire_time`, `ttl`, or `no_expiry`.
 	Spec *SnapshotSpec `json:"spec,omitempty"`
 	// Server-observed state of the snapshot.
 	Status *SnapshotStatus `json:"status,omitempty"`
@@ -3068,23 +3766,28 @@ func (s *SnapshotScheduleOperationMetadata) UnmarshalJSON(b []byte) error {
 
 // Client-provided configuration of the snapshot.
 type SnapshotSpec struct {
-	// Absolute time at which the snapshot is deleted. Mutually exclusive with
-	// `ttl` and `no_expiry`.
+	// Absolute time at which the snapshot is deleted. It must not be in the
+	// past. Mutually exclusive with `ttl` and `no_expiry`.
 	ExpireTime *time.Time `json:"expire_time,omitempty"`
-	// If true, the snapshot never expires. Mutually exclusive with `ttl` and
+	// If true, the snapshot never expires. The value `false` is rejected; set
+	// `expire_time` or `ttl` instead. Mutually exclusive with `ttl` and
 	// `expire_time`.
 	NoExpiry bool `json:"no_expiry,omitempty"`
-	// The source branch to snapshot. Format:
-	// projects/{project_id}/branches/{branch_id}
+	// The source branch to snapshot. The branch must belong to the same project
+	// as the snapshot. Format: projects/{project_id}/branches/{branch_id}
 	SourceBranch string `json:"source_branch"`
-	// LSN to snapshot from, e.g. `16/B374D848`. Mutually exclusive with
-	// `source_branch_time`.
+	// Postgres log sequence number (LSN) to snapshot from. It must fall within
+	// the project's history retention window. If neither this field nor
+	// `source_branch_time` is set, the snapshot captures the current head of
+	// the source branch. Mutually exclusive with `source_branch_time`.
 	SourceBranchLsn string `json:"source_branch_lsn,omitempty"`
-	// Timestamp to snapshot from. Mutually exclusive with `source_branch_lsn`.
+	// Timestamp to snapshot from. It must fall within the project's history
+	// retention window. Mutually exclusive with `source_branch_lsn`.
 	SourceBranchTime *time.Time `json:"source_branch_time,omitempty"`
-	// Time-to-live. The snapshot expires this long after it is created.
-	// Mutually exclusive with `expire_time` and `no_expiry`. Reads report the
-	// resolved absolute `expire_time` instead.
+	// Time-to-live, as a positive duration in seconds with an `s` suffix. The
+	// snapshot expires this long after it is created. Mutually exclusive with
+	// `expire_time` and `no_expiry`. Reads report the resolved absolute
+	// `expire_time` instead.
 	Ttl *duration.Duration `json:"ttl,omitempty"`
 
 	ForceSendFields []string `json:"-" url:"-"`
@@ -3124,23 +3827,50 @@ func (s SnapshotStatus) MarshalJSON() ([]byte, error) {
 	return marshal.Marshal(s)
 }
 
+// Request to start a migration.
+type StartMigrationRequest struct {
+	// Required. The migration resource name, in the format
+	// `migrations/{migration}`.
+	Name string `json:"-" url:"-"`
+}
+
+func (s *StartMigrationRequest) UnmarshalJSON(b []byte) error {
+	return marshal.Unmarshal(b, s)
+}
+
+// Response produced after migration preparation has started.
+type StartMigrationResponse struct {
+	// The migration after the start action is applied.
+	Migration *Migration `json:"migration,omitempty"`
+}
+
+func (s *StartMigrationResponse) UnmarshalJSON(b []byte) error {
+	return marshal.Unmarshal(b, s)
+}
+
+// A synced table is a read-only Postgres table that Databricks keeps up to date
+// from a Unity Catalog source table through a managed pipeline. It is also
+// registered in Unity Catalog under its three-part name. See
+// https://docs.databricks.com/aws/en/oltp/projects/sync-tables.
 type SyncedTable struct {
+	// The time when the synced table was created.
 	CreateTime *time.Time `json:"create_time,omitempty"`
-	// Output only. The Full resource name of the synced table in Postgres where
-	// (catalog, schema, table) are the UC entity names.
+	// The full resource name of the synced table, where (catalog, schema,
+	// table) are the Unity Catalog names of the synced table.
 	//
-	// Format "synced_tables/{catalog}.{schema}.{table}"
+	// Format: "synced_tables/{catalog}.{schema}.{table}".
 	//
-	// For the corresponding source table in the Unity catalog look for the
+	// For the corresponding source table in Unity Catalog, look for the
 	// "source_table_full_name" attribute.
 	Name string `json:"name,omitempty"`
 	// Configuration details of the synced table, such as the source table,
-	// scheduling policy, etc. This attribute is specified at creation time and
-	// most fields are returned as is on subsequent queries.
+	// scheduling policy, etc.
 	Spec *SyncedTableSyncedTableSpec `json:"spec,omitempty"`
 	// Synced Table data synchronization status.
 	Status *SyncedTableSyncedTableStatus `json:"status,omitempty"`
-	// The part of the name, chosen by the user when the resource was created.
+	// The three-part Unity Catalog name of the synced table, in the format
+	// "{catalog}.{schema}.{table}". It is the synced_table_id that was used to
+	// create the synced table and the last component of name.
 	SyncedTableId string `json:"synced_table_id,omitempty"`
 	// The Unity Catalog table ID for this synced table.
 	Uid string `json:"uid,omitempty"`
@@ -3191,6 +3921,7 @@ func (s SyncedTablePipelineProgress) MarshalJSON() ([]byte, error) {
 }
 
 type SyncedTablePosition struct {
+	// The source Delta table version that the last successful sync read.
 	DeltaTableSyncInfo *DeltaTableSyncInfo `json:"delta_table_sync_info,omitempty"`
 	// The end timestamp of the most recent successful synchronization. This is
 	// the time when the data is available in the synced table.
@@ -3282,9 +4013,13 @@ type SyncedTableSyncedTableSpec struct {
 	// significantly improves performance for large tables. Requires
 	// workspace-level enablement through Lakebase Accelerated Sync preview.
 	AcceleratedSync bool `json:"accelerated_sync,omitempty"`
-	// The full resource name the branch associated with the table.
+	// The full resource name of the branch that contains the synced table.
 	//
 	// Format: "projects/{project_id}/branches/{branch_id}".
+	//
+	// A value must be specified when creating a synced table inside a standard
+	// catalog. Inside a Lakebase catalog it can be omitted, and if specified it
+	// must match the branch of that catalog.
 	Branch string `json:"branch,omitempty"`
 	// If true, the synced table's logical database and schema resources in PG
 	// will be created if they do not already exist. The request will fail if
@@ -3292,33 +4027,32 @@ type SyncedTableSyncedTableSpec struct {
 	//
 	// Defaults to true if omitted.
 	CreateDatabaseObjectsIfMissing bool `json:"create_database_objects_if_missing,omitempty"`
-	// ID of an existing pipeline to bin-pack this synced table into. At most
-	// one of existing_pipeline_id and new_pipeline_spec should be defined.
+	// ID of an existing pipeline to bin-pack this synced table into. The
+	// pipeline must be a synced table pipeline that runs continuously if and
+	// only if scheduling_policy is CONTINUOUS. At most one of
+	// existing_pipeline_id and new_pipeline_spec should be defined.
 	//
-	// The pipeline used for the synced table is returned via the top level
-	// pipeline_id attribute.
+	// The pipeline used for the synced table is returned in status.pipeline_id.
 	ExistingPipelineId string `json:"existing_pipeline_id,omitempty"`
 	// Extra PostgreSQL-only columns to add to the synced table.
 	ExtraColumns []SyncedTableSyncedTableSpecExtraColumn `json:"extra_columns,omitempty"`
 	// Specification for creating a new pipeline. At most one of
 	// existing_pipeline_id and new_pipeline_spec should be defined.
 	//
-	// The pipeline used for the synced table is returned via the top level
-	// pipeline_id attribute.
+	// The pipeline used for the synced table is returned in status.pipeline_id.
 	NewPipelineSpec *NewPipelineSpec `json:"new_pipeline_spec,omitempty"`
-	// The Postgres database name where the synced table will be created in.
-	//
-	// If this synced table is created inside a Lakebase Catalog, this attribute
-	// can be omitted on creation and is inferred from the postgres_database
-	// associated with the Lakebase Catalog. If specified when inside a Lakebase
-	// Catalog, the value must match.
-	//
-	// A value must be specified when creating a synced table inside a Standard
-	// Catalog.
+	// The name of the Postgres database where the synced table is created. A
+	// value must be specified on creation. If the synced table is created
+	// inside a Lakebase catalog, the value must match the Postgres database of
+	// that catalog.
 	PostgresDatabase string `json:"postgres_database,omitempty"`
 	// Primary Key columns to be used for data insert/update in the destination.
+	// At least one column must be specified.
 	PrimaryKeyColumns []string `json:"primary_key_columns,omitempty"`
-	// Scheduling policy of the underlying pipeline.
+	// Scheduling policy of the underlying pipeline. A value must be specified
+	// on creation. See
+	// https://docs.databricks.com/aws/en/oltp/projects/sync-tables for how to
+	// choose a sync mode.
 	SchedulingPolicy SyncedTableSyncedTableSpecSyncedTableSchedulingPolicy `json:"scheduling_policy,omitempty"`
 	// Three-part (catalog, schema, table) name of the source Delta table.
 	//
@@ -3526,7 +4260,8 @@ type SyncedTableSyncedTableStatus struct {
 	LastSyncTime *time.Time `json:"last_sync_time,omitempty"`
 	// A text description of the current state of the synced table.
 	Message string `json:"message,omitempty"`
-
+	// Progress of the sync that is currently running, either the initial data
+	// load or an update of a triggered or snapshot synced table.
 	OngoingSyncProgress *SyncedTablePipelineProgress `json:"ongoing_sync_progress,omitempty"`
 	// ID of the associated pipeline.
 	PipelineId string `json:"pipeline_id,omitempty"`
@@ -3557,6 +4292,27 @@ type UndeleteBranchRequest struct {
 }
 
 func (s *UndeleteBranchRequest) UnmarshalJSON(b []byte) error {
+	return marshal.Unmarshal(b, s)
+}
+
+// Request to restore a soft-deleted migration before it is permanently purged.
+type UndeleteMigrationRequest struct {
+	// Required. The migration resource name, in the format
+	// `migrations/{migration}`.
+	Name string `json:"-" url:"-"`
+}
+
+func (s *UndeleteMigrationRequest) UnmarshalJSON(b []byte) error {
+	return marshal.Unmarshal(b, s)
+}
+
+// Response produced after a soft-deleted migration is restored.
+type UndeleteMigrationResponse struct {
+	// The restored migration.
+	Migration *Migration `json:"migration,omitempty"`
+}
+
+func (s *UndeleteMigrationResponse) UnmarshalJSON(b []byte) error {
 	return marshal.Unmarshal(b, s)
 }
 
@@ -3613,7 +4369,8 @@ type UpdateDatabaseRequest struct {
 	// The resource name of the database. Format:
 	// projects/{project_id}/branches/{branch_id}/databases/{database_id}
 	Name string `json:"-" url:"-"`
-	// The list of fields to update.
+	// The list of fields to update. The updatable fields are `spec.role` and
+	// `spec.postgres_database`.
 	UpdateMask fieldmask.FieldMask `json:"-" url:"update_mask"`
 }
 
@@ -3631,11 +4388,28 @@ type UpdateEndpointRequest struct {
 	// Output only. The full resource path of the endpoint. Format:
 	// projects/{project_id}/branches/{branch_id}/endpoints/{endpoint_id}
 	Name string `json:"-" url:"-"`
-	// The list of fields to update.
+	// The fields to update, as paths relative to the endpoint, for example
+	// `spec.autoscaling_limit_max_cu`. Pass `spec` to update every field that
+	// is set in `spec`. Only fields under `spec` can be updated. To change the
+	// suspension setting, include `spec.suspension` or the specific suspension
+	// field.
 	UpdateMask fieldmask.FieldMask `json:"-" url:"update_mask"`
 }
 
 func (s *UpdateEndpointRequest) UnmarshalJSON(b []byte) error {
+	return marshal.Unmarshal(b, s)
+}
+
+type UpdateMigrationRequest struct {
+	// Required. The migration containing the user-owned fields to update.
+	Migration Migration `json:"migration"`
+	// The migration resource name, in the format `migrations/{migration}`.
+	Name string `json:"-" url:"-"`
+	// Required. The fields to update.
+	UpdateMask fieldmask.FieldMask `json:"-" url:"update_mask"`
+}
+
+func (s *UpdateMigrationRequest) UnmarshalJSON(b []byte) error {
 	return marshal.Unmarshal(b, s)
 }
 
@@ -3648,7 +4422,9 @@ type UpdateProjectRequest struct {
 	// The project's `name` field is used to identify the project to update.
 	// Format: projects/{project_id}
 	Project Project `json:"project"`
-	// The list of fields to update.
+	// The fields to update, as paths relative to the project, for example
+	// `spec.display_name`. Pass `*` to update every field that is set in the
+	// request. Only fields under `spec` can be updated.
 	UpdateMask fieldmask.FieldMask `json:"-" url:"update_mask"`
 }
 
@@ -3665,7 +4441,19 @@ type UpdateRoleRequest struct {
 	// The role's `name` field is used to identify the role to update. Format:
 	// projects/{project_id}/branches/{branch_id}/roles/{role_id}
 	Role Role `json:"role"`
-	// The list of fields to update.
+	// The list of fields to update. Supported fields are
+	// `spec.membership_roles`, `spec.attributes.createdb`,
+	// `spec.attributes.createrole`, and `spec.attributes.bypassrls`.
+	//
+	// `spec.identity_type`, `spec.auth_method`, and `spec.postgres_role` cannot
+	// be changed. Including an immutable field as an explicit path in
+	// update_mask returns INVALID_PARAMETER_VALUE. With `*` or masks containing
+	// only mutable fields, supplied values for these immutable fields are
+	// ignored. `*` by itself selects all supported mutable fields. For this
+	// mask, all three attributes (`createdb`, `createrole`, and `bypassrls`)
+	// must be supplied; omitting any returns an INVALID_PARAMETER_VALUE error.
+	// The `*` mask replaces `membership_roles`. Omitting it or supplying an
+	// empty list clears all memberships, including `DATABRICKS_SUPERUSER`.
 	UpdateMask fieldmask.FieldMask `json:"-" url:"update_mask"`
 }
 
@@ -3686,6 +4474,26 @@ type UpdateSnapshotScheduleRequest struct {
 }
 
 func (s *UpdateSnapshotScheduleRequest) UnmarshalJSON(b []byte) error {
+	return marshal.Unmarshal(b, s)
+}
+
+type UpdateSyncedTableRequest struct {
+	// The full resource name of the synced table, where (catalog, schema,
+	// table) are the Unity Catalog names of the synced table.
+	//
+	// Format: "synced_tables/{catalog}.{schema}.{table}".
+	//
+	// For the corresponding source table in Unity Catalog, look for the
+	// "source_table_full_name" attribute.
+	Name string `json:"-" url:"-"`
+
+	SyncedTable SyncedTable `json:"synced_table"`
+	// The list of fields to update. Updatable paths include
+	// spec.accelerated_sync and *.
+	UpdateMask fieldmask.FieldMask `json:"-" url:"update_mask"`
+}
+
+func (s *UpdateSyncedTableRequest) UnmarshalJSON(b []byte) error {
 	return marshal.Unmarshal(b, s)
 }
 

@@ -22,7 +22,10 @@ type GenieInterface interface {
 
 	// Sends a new message in a chat-mode
 	// [conversation](:method:genie/startconversation). The AI response uses all
-	// previously created messages in the conversation to respond.
+	// previously created messages in the conversation to respond. The message is
+	// processed asynchronously. Poll [Get a conversation
+	// message](:method:genie/getmessage) until its `status` is `COMPLETED`,
+	// `FAILED`, or `CANCELLED`.
 	CreateMessage(ctx context.Context, genieCreateConversationMessageRequest GenieCreateConversationMessageRequest) (*WaitGetMessageGenieCompleted[GenieMessage], error)
 
 	// Calls [GenieAPIInterface.CreateMessage] and waits to reach COMPLETED state
@@ -39,10 +42,14 @@ type GenieInterface interface {
 	// Creates a Genie space from a serialized payload.
 	CreateSpace(ctx context.Context, request GenieCreateSpaceRequest) (*GenieSpace, error)
 
-	// Delete a conversation.
+	// Deletes a conversation and all of its messages. Users can delete their own
+	// conversations. Deleting another user's conversation requires at least CAN
+	// MANAGE permission on the space.
 	DeleteConversation(ctx context.Context, request GenieDeleteConversationRequest) error
 
-	// Delete a conversation.
+	// Deletes a conversation and all of its messages. Users can delete their own
+	// conversations. Deleting another user's conversation requires at least CAN
+	// MANAGE permission on the space.
 	DeleteConversationBySpaceIdAndConversationId(ctx context.Context, spaceId string, conversationId string) error
 
 	// Delete a conversation message.
@@ -89,20 +96,32 @@ type GenieInterface interface {
 	// response stops at the next agent boundary and its terminal state is returned.
 	GenieCancelResponse(ctx context.Context, request GenieCancelResponseRequest) (*GenieMessage, error)
 
-	// Creates and runs chat-mode evaluations for multiple benchmark questions in a
-	// Genie space.
+	// Starts a benchmark evaluation run that asks Genie each selected benchmark
+	// question in a Genie space and compares every response with the benchmark SQL.
+	// The run executes asynchronously: the response is the new run with its current
+	// status. If it is still running, poll with the get method until the status is
+	// terminal.
 	GenieCreateEvalRun(ctx context.Context, request GenieCreateEvalRunRequest) (*GenieEvalRunResponse, error)
 
-	// Get details for evaluation results.
+	// Gets the full result for one benchmark question in an evaluation run: its
+	// assessment and the reasons for it, Genie's response with the SQL execution
+	// result, and the expected response from the benchmark. The result must belong
+	// to the given run.
 	GenieGetEvalResultDetails(ctx context.Context, request GenieGetEvalResultDetailsRequest) (*GenieEvalResultDetails, error)
 
-	// Get evaluation run details.
+	// Gets the current status and summary counts of a benchmark evaluation run.
+	// Poll this method until `eval_run_status` is terminal: DONE,
+	// EVALUATION_CANCELLED or EVALUATION_TIMEOUT.
 	GenieGetEvalRun(ctx context.Context, request GenieGetEvalRunRequest) (*GenieEvalRunResponse, error)
 
-	// List evaluation results for a specific evaluation run.
+	// Lists the results of a benchmark evaluation run, one per benchmark question.
+	// Each entry carries the result status and a snapshot of the question and
+	// benchmark answer; the assessment and Genie's response are available through
+	// the result details method.
 	GenieListEvalResults(ctx context.Context, request GenieListEvalResultsRequest) (*GenieListEvalResultsResponse, error)
 
-	// Lists all evaluation runs in a space.
+	// Lists the benchmark evaluation runs in a Genie space with the current status
+	// and summary counts of each run.
 	GenieListEvalRuns(ctx context.Context, request GenieListEvalRunsRequest) (*GenieListEvalRunsResponse, error)
 
 	// After [Generating a Full Query Result
@@ -161,14 +180,14 @@ type GenieInterface interface {
 	// agent-mode transcript, use the List conversation items endpoint.
 	GetMessageBySpaceIdAndConversationIdAndMessageId(ctx context.Context, spaceId string, conversationId string, messageId string) (*GenieMessage, error)
 
-	// Get the result of SQL query if the message has a query attachment. This is
-	// only available if a message has a query attachment and the message status is
-	// `EXECUTING_QUERY` OR `COMPLETED`.
+	// Gets the result of the SQL query in a message's query attachment. The result
+	// is available only while the message status is `EXECUTING_QUERY` or
+	// `COMPLETED`.
 	GetMessageAttachmentQueryResult(ctx context.Context, request GenieGetMessageAttachmentQueryResultRequest) (*GenieGetMessageQueryResultResponse, error)
 
-	// Get the result of SQL query if the message has a query attachment. This is
-	// only available if a message has a query attachment and the message status is
-	// `EXECUTING_QUERY` OR `COMPLETED`.
+	// Gets the result of the SQL query in a message's query attachment. The result
+	// is available only while the message status is `EXECUTING_QUERY` or
+	// `COMPLETED`.
 	GetMessageAttachmentQueryResultBySpaceIdAndConversationIdAndMessageIdAndAttachmentId(ctx context.Context, spaceId string, conversationId string, messageId string, attachmentId string) (*GenieGetMessageQueryResultResponse, error)
 
 	// DEPRECATED: Use [Get Message Attachment Query
@@ -201,22 +220,32 @@ type GenieInterface interface {
 	// endpoint for the complete reasoning and tool-call history.
 	ListConversationMessages(ctx context.Context, request GenieListConversationMessagesRequest) (*GenieListConversationMessagesResponse, error)
 
-	// Get a list of conversations in a Genie Space.
+	// Lists the conversations in a Genie space. By default the list contains only
+	// the caller's own conversations, ordered by most recent activity. With
+	// `include_all`, it contains every user's conversations in the space, ordered
+	// by creation time with the newest first.
 	ListConversations(ctx context.Context, request GenieListConversationsRequest) (*GenieListConversationsResponse, error)
 
-	// Get a list of conversations in a Genie Space.
+	// Lists the conversations in a Genie space. By default the list contains only
+	// the caller's own conversations, ordered by most recent activity. With
+	// `include_all`, it contains every user's conversations in the space, ordered
+	// by creation time with the newest first.
 	ListConversationsBySpaceId(ctx context.Context, spaceId string) (*GenieListConversationsResponse, error)
 
 	// List comments on a specific conversation message.
 	ListMessageComments(ctx context.Context, request GenieListMessageCommentsRequest) (*GenieListMessageCommentsResponse, error)
 
-	// Get list of Genie Spaces.
+	// Lists the Genie spaces that the caller can access, most recently updated
+	// first.
 	ListSpaces(ctx context.Context, request GenieListSpacesRequest) (*GenieListSpacesResponse, error)
 
 	// Sends feedback for a message in a chat-mode or agent-mode conversation.
 	SendMessageFeedback(ctx context.Context, request GenieSendMessageFeedbackRequest) error
 
-	// Starts a new chat-mode conversation and sends its first message.
+	// Starts a new chat-mode conversation and sends its first message. The message
+	// is processed asynchronously. Poll [Get a conversation
+	// message](:method:genie/getmessage) until its `status` is `COMPLETED`,
+	// `FAILED`, or `CANCELLED`.
 	StartConversation(ctx context.Context, genieStartConversationMessageRequest GenieStartConversationMessageRequest) (*WaitGetMessageGenieCompleted[GenieStartConversationResponse], error)
 
 	// Calls [GenieAPIInterface.StartConversation] and waits to reach COMPLETED state
@@ -233,7 +262,9 @@ type GenieInterface interface {
 	// Move a Genie Space to the trash.
 	TrashSpaceBySpaceId(ctx context.Context, spaceId string) error
 
-	// Updates a Genie space with a serialized payload.
+	// Updates a Genie space. Replaces the whole configuration when
+	// `serialized_space` is set and changes the title, description, warehouse or
+	// folder when those fields are set; omitted fields keep their current values.
 	UpdateSpace(ctx context.Context, request GenieUpdateSpaceRequest) (*GenieSpace, error)
 }
 
@@ -314,7 +345,10 @@ func (w *WaitGetMessageGenieCompleted[R]) GetWithTimeout(timeout time.Duration) 
 
 // Sends a new message in a chat-mode
 // [conversation](:method:genie/startconversation). The AI response uses all
-// previously created messages in the conversation to respond.
+// previously created messages in the conversation to respond. The message is
+// processed asynchronously. Poll [Get a conversation
+// message](:method:genie/getmessage) until its `status` is `COMPLETED`,
+// `FAILED`, or `CANCELLED`.
 func (a *GenieAPI) CreateMessage(ctx context.Context, genieCreateConversationMessageRequest GenieCreateConversationMessageRequest) (*WaitGetMessageGenieCompleted[GenieMessage], error) {
 	genieMessage, err := a.genieImpl.CreateMessage(ctx, genieCreateConversationMessageRequest)
 	if err != nil {
@@ -360,7 +394,9 @@ func (a *GenieAPI) CreateMessageAndWait(ctx context.Context, genieCreateConversa
 	return wait.Get()
 }
 
-// Delete a conversation.
+// Deletes a conversation and all of its messages. Users can delete their own
+// conversations. Deleting another user's conversation requires at least CAN
+// MANAGE permission on the space.
 func (a *GenieAPI) DeleteConversationBySpaceIdAndConversationId(ctx context.Context, spaceId string, conversationId string) error {
 	return a.genieImpl.DeleteConversation(ctx, GenieDeleteConversationRequest{
 		SpaceId:        spaceId,
@@ -410,9 +446,9 @@ func (a *GenieAPI) GetMessageBySpaceIdAndConversationIdAndMessageId(ctx context.
 	})
 }
 
-// Get the result of SQL query if the message has a query attachment. This is
-// only available if a message has a query attachment and the message status is
-// `EXECUTING_QUERY` OR `COMPLETED`.
+// Gets the result of the SQL query in a message's query attachment. The result
+// is available only while the message status is `EXECUTING_QUERY` or
+// `COMPLETED`.
 func (a *GenieAPI) GetMessageAttachmentQueryResultBySpaceIdAndConversationIdAndMessageIdAndAttachmentId(ctx context.Context, spaceId string, conversationId string, messageId string, attachmentId string) (*GenieGetMessageQueryResultResponse, error) {
 	return a.genieImpl.GetMessageAttachmentQueryResult(ctx, GenieGetMessageAttachmentQueryResultRequest{
 		SpaceId:        spaceId,
@@ -450,14 +486,20 @@ func (a *GenieAPI) GetSpaceBySpaceId(ctx context.Context, spaceId string) (*Geni
 	})
 }
 
-// Get a list of conversations in a Genie Space.
+// Lists the conversations in a Genie space. By default the list contains only
+// the caller's own conversations, ordered by most recent activity. With
+// `include_all`, it contains every user's conversations in the space, ordered
+// by creation time with the newest first.
 func (a *GenieAPI) ListConversationsBySpaceId(ctx context.Context, spaceId string) (*GenieListConversationsResponse, error) {
 	return a.genieImpl.ListConversations(ctx, GenieListConversationsRequest{
 		SpaceId: spaceId,
 	})
 }
 
-// Starts a new chat-mode conversation and sends its first message.
+// Starts a new chat-mode conversation and sends its first message. The message
+// is processed asynchronously. Poll [Get a conversation
+// message](:method:genie/getmessage) until its `status` is `COMPLETED`,
+// `FAILED`, or `CANCELLED`.
 func (a *GenieAPI) StartConversation(ctx context.Context, genieStartConversationMessageRequest GenieStartConversationMessageRequest) (*WaitGetMessageGenieCompleted[GenieStartConversationResponse], error) {
 	genieStartConversationResponse, err := a.genieImpl.StartConversation(ctx, genieStartConversationMessageRequest)
 	if err != nil {
@@ -513,14 +555,10 @@ func (a *GenieAPI) TrashSpaceBySpaceId(ctx context.Context, spaceId string) erro
 type LakeviewInterface interface {
 
 	// Create a draft dashboard.
-	//
-	// Requires the [Databricks SQL access] entitlement. Grant Databricks SQL access
-	// in addition to Workspace access.
-	//
-	// [Databricks SQL access]: https://docs.databricks.com/security/auth/entitlements
 	Create(ctx context.Context, request CreateDashboardRequest) (*Dashboard, error)
 
-	// Create dashboard schedule.
+	// Creates a schedule for a dashboard. The dashboard must be published before a
+	// schedule can be created for it.
 	//
 	// Requires the [Databricks SQL access] entitlement. Grant Databricks SQL access
 	// in addition to Workspace access.
@@ -528,7 +566,13 @@ type LakeviewInterface interface {
 	// [Databricks SQL access]: https://docs.databricks.com/security/auth/entitlements
 	CreateSchedule(ctx context.Context, request CreateScheduleRequest) (*Schedule, error)
 
-	// Create schedule subscription.
+	// Create schedule subscription. Subscribes a workspace user or a notification
+	// destination to the schedule, so that it receives a snapshot of the dashboard
+	// each time the schedule runs. Subscribing yourself requires CAN VIEW
+	// permission on the dashboard; subscribing another user or a notification
+	// destination requires CAN EDIT. On dashboards published without embedded
+	// credentials, you can only subscribe yourself. If the subscriber is already
+	// subscribed to the schedule, the existing subscription is returned.
 	//
 	// The caller must be a workspace user with one of the following [entitlements]:
 	// Workspace access, Databricks SQL access, or Consumer access.
@@ -539,7 +583,7 @@ type LakeviewInterface interface {
 	// [entitlements]: https://docs.databricks.com/security/auth/entitlements
 	CreateSubscription(ctx context.Context, request CreateSubscriptionRequest) (*Subscription, error)
 
-	// Delete dashboard schedule.
+	// Deletes a schedule together with all of its subscriptions.
 	//
 	// Requires the [Databricks SQL access] entitlement. Grant Databricks SQL access
 	// in addition to Workspace access.
@@ -547,7 +591,7 @@ type LakeviewInterface interface {
 	// [Databricks SQL access]: https://docs.databricks.com/security/auth/entitlements
 	DeleteSchedule(ctx context.Context, request DeleteScheduleRequest) error
 
-	// Delete dashboard schedule.
+	// Deletes a schedule together with all of its subscriptions.
 	//
 	// Requires the [Databricks SQL access] entitlement. Grant Databricks SQL access
 	// in addition to Workspace access.
@@ -555,7 +599,10 @@ type LakeviewInterface interface {
 	// [Databricks SQL access]: https://docs.databricks.com/security/auth/entitlements
 	DeleteScheduleByDashboardIdAndScheduleId(ctx context.Context, dashboardId string, scheduleId string) error
 
-	// Delete schedule subscription.
+	// Delete schedule subscription. The subscriber receives no further snapshots
+	// from the schedule. Deleting your own subscription requires CAN VIEW
+	// permission on the dashboard; deleting another user's or a notification
+	// destination's subscription requires CAN EDIT.
 	//
 	// The caller must be a workspace user with one of the following [entitlements]:
 	// Workspace access, Databricks SQL access, or Consumer access.
@@ -566,7 +613,10 @@ type LakeviewInterface interface {
 	// [entitlements]: https://docs.databricks.com/security/auth/entitlements
 	DeleteSubscription(ctx context.Context, request DeleteSubscriptionRequest) error
 
-	// Delete schedule subscription.
+	// Delete schedule subscription. The subscriber receives no further snapshots
+	// from the schedule. Deleting your own subscription requires CAN VIEW
+	// permission on the dashboard; deleting another user's or a notification
+	// destination's subscription requires CAN EDIT.
 	//
 	// The caller must be a workspace user with one of the following [entitlements]:
 	// Workspace access, Databricks SQL access, or Consumer access.
@@ -578,22 +628,13 @@ type LakeviewInterface interface {
 	DeleteSubscriptionByDashboardIdAndScheduleIdAndSubscriptionId(ctx context.Context, dashboardId string, scheduleId string, subscriptionId string) error
 
 	// Get a draft dashboard.
-	//
-	// Requires the [Databricks SQL access] entitlement. Grant Databricks SQL access
-	// in addition to Workspace access.
-	//
-	// [Databricks SQL access]: https://docs.databricks.com/security/auth/entitlements
 	Get(ctx context.Context, request GetDashboardRequest) (*Dashboard, error)
 
 	// Get a draft dashboard.
-	//
-	// Requires the [Databricks SQL access] entitlement. Grant Databricks SQL access
-	// in addition to Workspace access.
-	//
-	// [Databricks SQL access]: https://docs.databricks.com/security/auth/entitlements
 	GetByDashboardId(ctx context.Context, dashboardId string) (*Dashboard, error)
 
-	// Get the current published dashboard.
+	// Get the current published dashboard. The request fails with NOT_FOUND if the
+	// dashboard has never been published or has been unpublished.
 	//
 	// The caller must be a workspace user with one of the following entitlements:
 	// Workspace access, Databricks SQL access, or Consumer access.
@@ -602,7 +643,8 @@ type LakeviewInterface interface {
 	// endpoint, even if the dashboard has been shared with them.
 	GetPublished(ctx context.Context, request GetPublishedDashboardRequest) (*PublishedDashboard, error)
 
-	// Get the current published dashboard.
+	// Get the current published dashboard. The request fails with NOT_FOUND if the
+	// dashboard has never been published or has been unpublished.
 	//
 	// The caller must be a workspace user with one of the following entitlements:
 	// Workspace access, Databricks SQL access, or Consumer access.
@@ -655,22 +697,14 @@ type LakeviewInterface interface {
 	// [entitlements]: https://docs.databricks.com/security/auth/entitlements
 	GetSubscriptionByDashboardIdAndScheduleIdAndSubscriptionId(ctx context.Context, dashboardId string, scheduleId string, subscriptionId string) (*Subscription, error)
 
-	// List dashboards.
-	//
-	// Requires the [Databricks SQL access] entitlement. Grant Databricks SQL access
-	// in addition to Workspace access.
-	//
-	// [Databricks SQL access]: https://docs.databricks.com/security/auth/entitlements
+	// List the dashboards that the caller can view. Each entry carries summary
+	// metadata only; use Get dashboard to retrieve a dashboard's full definition.
 	//
 	// This method is generated by Databricks SDK Code Generator.
 	List(ctx context.Context, request ListDashboardsRequest) listing.Iterator[Dashboard]
 
-	// List dashboards.
-	//
-	// Requires the [Databricks SQL access] entitlement. Grant Databricks SQL access
-	// in addition to Workspace access.
-	//
-	// [Databricks SQL access]: https://docs.databricks.com/security/auth/entitlements
+	// List the dashboards that the caller can view. Each entry carries summary
+	// metadata only; use Get dashboard to retrieve a dashboard's full definition.
 	//
 	// This method is generated by Databricks SDK Code Generator.
 	ListAll(ctx context.Context, request ListDashboardsRequest) ([]Dashboard, error)
@@ -754,62 +788,36 @@ type LakeviewInterface interface {
 	Migrate(ctx context.Context, request MigrateDashboardRequest) (*Dashboard, error)
 
 	// Publish the current draft dashboard.
-	//
-	// Requires the [Databricks SQL access] entitlement. Grant Databricks SQL access
-	// in addition to Workspace access.
-	//
-	// [Databricks SQL access]: https://docs.databricks.com/security/auth/entitlements
 	Publish(ctx context.Context, request PublishRequest) (*PublishedDashboard, error)
 
 	// Revert a dashboard's definition in draft mode to the last published version.
-	//
-	// Requires the [Databricks SQL access] entitlement. Grant Databricks SQL access
-	// in addition to Workspace access.
-	//
-	// [Databricks SQL access]: https://docs.databricks.com/security/auth/entitlements
+	// The draft's datasets, pages and widgets are replaced with those of the
+	// current published version, and the updated draft is returned. The dashboard
+	// must have been published at least once; the published version itself is not
+	// changed.
 	Revert(ctx context.Context, request RevertDashboardRequest) (*RevertDashboardResponse, error)
 
 	// Trash a dashboard.
-	//
-	// Requires the [Databricks SQL access] entitlement. Grant Databricks SQL access
-	// in addition to Workspace access.
-	//
-	// [Databricks SQL access]: https://docs.databricks.com/security/auth/entitlements
 	Trash(ctx context.Context, request TrashDashboardRequest) error
 
 	// Trash a dashboard.
-	//
-	// Requires the [Databricks SQL access] entitlement. Grant Databricks SQL access
-	// in addition to Workspace access.
-	//
-	// [Databricks SQL access]: https://docs.databricks.com/security/auth/entitlements
 	TrashByDashboardId(ctx context.Context, dashboardId string) error
 
-	// Unpublish the dashboard.
-	//
-	// Requires the [Databricks SQL access] entitlement. Grant Databricks SQL access
-	// in addition to Workspace access.
-	//
-	// [Databricks SQL access]: https://docs.databricks.com/security/auth/entitlements
+	// Unpublish the dashboard. This deletes the published version, so viewers can
+	// no longer open it, and pauses the dashboard's schedules. The draft is not
+	// changed; publish it again to make the dashboard available to viewers.
 	Unpublish(ctx context.Context, request UnpublishDashboardRequest) error
 
-	// Unpublish the dashboard.
-	//
-	// Requires the [Databricks SQL access] entitlement. Grant Databricks SQL access
-	// in addition to Workspace access.
-	//
-	// [Databricks SQL access]: https://docs.databricks.com/security/auth/entitlements
+	// Unpublish the dashboard. This deletes the published version, so viewers can
+	// no longer open it, and pauses the dashboard's schedules. The draft is not
+	// changed; publish it again to make the dashboard available to viewers.
 	UnpublishByDashboardId(ctx context.Context, dashboardId string) error
 
 	// Update a draft dashboard.
-	//
-	// Requires the [Databricks SQL access] entitlement. Grant Databricks SQL access
-	// in addition to Workspace access.
-	//
-	// [Databricks SQL access]: https://docs.databricks.com/security/auth/entitlements
 	Update(ctx context.Context, request UpdateDashboardRequest) (*Dashboard, error)
 
-	// Update dashboard schedule.
+	// Updates a schedule. The request body replaces the stored schedule, so fields
+	// omitted from the body are reset to their defaults.
 	//
 	// Requires the [Databricks SQL access] entitlement. Grant Databricks SQL access
 	// in addition to Workspace access.
@@ -833,7 +841,7 @@ type LakeviewAPI struct {
 	lakeviewImpl
 }
 
-// Delete dashboard schedule.
+// Deletes a schedule together with all of its subscriptions.
 //
 // Requires the [Databricks SQL access] entitlement. Grant Databricks SQL access
 // in addition to Workspace access.
@@ -846,7 +854,10 @@ func (a *LakeviewAPI) DeleteScheduleByDashboardIdAndScheduleId(ctx context.Conte
 	})
 }
 
-// Delete schedule subscription.
+// Delete schedule subscription. The subscriber receives no further snapshots
+// from the schedule. Deleting your own subscription requires CAN VIEW
+// permission on the dashboard; deleting another user's or a notification
+// destination's subscription requires CAN EDIT.
 //
 // The caller must be a workspace user with one of the following [entitlements]:
 // Workspace access, Databricks SQL access, or Consumer access.
@@ -864,18 +875,14 @@ func (a *LakeviewAPI) DeleteSubscriptionByDashboardIdAndScheduleIdAndSubscriptio
 }
 
 // Get a draft dashboard.
-//
-// Requires the [Databricks SQL access] entitlement. Grant Databricks SQL access
-// in addition to Workspace access.
-//
-// [Databricks SQL access]: https://docs.databricks.com/security/auth/entitlements
 func (a *LakeviewAPI) GetByDashboardId(ctx context.Context, dashboardId string) (*Dashboard, error) {
 	return a.lakeviewImpl.Get(ctx, GetDashboardRequest{
 		DashboardId: dashboardId,
 	})
 }
 
-// Get the current published dashboard.
+// Get the current published dashboard. The request fails with NOT_FOUND if the
+// dashboard has never been published or has been unpublished.
 //
 // The caller must be a workspace user with one of the following entitlements:
 // Workspace access, Databricks SQL access, or Consumer access.
@@ -953,23 +960,15 @@ func (a *LakeviewAPI) ListSubscriptionsByDashboardIdAndScheduleId(ctx context.Co
 }
 
 // Trash a dashboard.
-//
-// Requires the [Databricks SQL access] entitlement. Grant Databricks SQL access
-// in addition to Workspace access.
-//
-// [Databricks SQL access]: https://docs.databricks.com/security/auth/entitlements
 func (a *LakeviewAPI) TrashByDashboardId(ctx context.Context, dashboardId string) error {
 	return a.lakeviewImpl.Trash(ctx, TrashDashboardRequest{
 		DashboardId: dashboardId,
 	})
 }
 
-// Unpublish the dashboard.
-//
-// Requires the [Databricks SQL access] entitlement. Grant Databricks SQL access
-// in addition to Workspace access.
-//
-// [Databricks SQL access]: https://docs.databricks.com/security/auth/entitlements
+// Unpublish the dashboard. This deletes the published version, so viewers can
+// no longer open it, and pauses the dashboard's schedules. The draft is not
+// changed; publish it again to make the dashboard available to viewers.
 func (a *LakeviewAPI) UnpublishByDashboardId(ctx context.Context, dashboardId string) error {
 	return a.lakeviewImpl.Unpublish(ctx, UnpublishDashboardRequest{
 		DashboardId: dashboardId,
@@ -978,24 +977,36 @@ func (a *LakeviewAPI) UnpublishByDashboardId(ctx context.Context, dashboardId st
 
 type LakeviewEmbeddedInterface interface {
 
-	// Get a required authorization details and scopes of a published dashboard to
-	// mint an OAuth token.
+	// Get the OAuth scope and authorization details needed to mint a token that is
+	// scoped to viewing the published dashboard, for example to embed it in an
+	// external application. Pass the response fields, with `authorization_details`
+	// serialized as a JSON string, to the workspace OAuth token endpoint with the
+	// `client_credentials` grant to mint the token. See [Embedding for external
+	// users].
 	//
 	// The caller must be a workspace user with one of the following entitlements:
 	// Workspace access, Databricks SQL access, or Consumer access.
 	//
 	// Account-level users who are not members of the workspace cannot call this
 	// endpoint, even if the dashboard has been shared with them.
+	//
+	// [Embedding for external users]: https://docs.databricks.com/dashboards/share/embedding/external-embed
 	GetPublishedDashboardTokenInfo(ctx context.Context, request GetPublishedDashboardTokenInfoRequest) (*GetPublishedDashboardTokenInfoResponse, error)
 
-	// Get a required authorization details and scopes of a published dashboard to
-	// mint an OAuth token.
+	// Get the OAuth scope and authorization details needed to mint a token that is
+	// scoped to viewing the published dashboard, for example to embed it in an
+	// external application. Pass the response fields, with `authorization_details`
+	// serialized as a JSON string, to the workspace OAuth token endpoint with the
+	// `client_credentials` grant to mint the token. See [Embedding for external
+	// users].
 	//
 	// The caller must be a workspace user with one of the following entitlements:
 	// Workspace access, Databricks SQL access, or Consumer access.
 	//
 	// Account-level users who are not members of the workspace cannot call this
 	// endpoint, even if the dashboard has been shared with them.
+	//
+	// [Embedding for external users]: https://docs.databricks.com/dashboards/share/embedding/external-embed
 	GetPublishedDashboardTokenInfoByDashboardId(ctx context.Context, dashboardId string) (*GetPublishedDashboardTokenInfoResponse, error)
 }
 
@@ -1012,14 +1023,20 @@ type LakeviewEmbeddedAPI struct {
 	lakeviewEmbeddedImpl
 }
 
-// Get a required authorization details and scopes of a published dashboard to
-// mint an OAuth token.
+// Get the OAuth scope and authorization details needed to mint a token that is
+// scoped to viewing the published dashboard, for example to embed it in an
+// external application. Pass the response fields, with `authorization_details`
+// serialized as a JSON string, to the workspace OAuth token endpoint with the
+// `client_credentials` grant to mint the token. See [Embedding for external
+// users].
 //
 // The caller must be a workspace user with one of the following entitlements:
 // Workspace access, Databricks SQL access, or Consumer access.
 //
 // Account-level users who are not members of the workspace cannot call this
 // endpoint, even if the dashboard has been shared with them.
+//
+// [Embedding for external users]: https://docs.databricks.com/dashboards/share/embedding/external-embed
 func (a *LakeviewEmbeddedAPI) GetPublishedDashboardTokenInfoByDashboardId(ctx context.Context, dashboardId string) (*GetPublishedDashboardTokenInfoResponse, error) {
 	return a.lakeviewEmbeddedImpl.GetPublishedDashboardTokenInfo(ctx, GetPublishedDashboardTokenInfoRequest{
 		DashboardId: dashboardId,

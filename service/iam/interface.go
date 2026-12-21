@@ -110,10 +110,10 @@ type AccountServicePrincipalsV2Service interface {
 	// Creates a new service principal in the Databricks account.
 	Create(ctx context.Context, request CreateAccountServicePrincipalRequest) (*AccountServicePrincipal, error)
 
-	// Delete a single service principal in the Databricks account.
+	// Deletes a single service principal from the Databricks account.
 	Delete(ctx context.Context, request DeleteAccountServicePrincipalRequest) error
 
-	// Gets the details for a single service principal define in the Databricks
+	// Gets the details for a single service principal in the Databricks
 	// account.
 	Get(ctx context.Context, request GetAccountServicePrincipalRequest) (*AccountServicePrincipal, error)
 
@@ -126,7 +126,8 @@ type AccountServicePrincipalsV2Service interface {
 
 	// Updates the details of a single service principal.
 	//
-	// This action replaces the existing service principal with the same name.
+	// This action replaces the existing service principal that has the given
+	// ID.
 	Update(ctx context.Context, request UpdateAccountServicePrincipalRequest) error
 }
 
@@ -169,6 +170,28 @@ type AccountUsersV2Service interface {
 	// `userName` and `emails` attributes cannot be updated through this API;
 	// any supplied changes to them are ignored (no-op).
 	Update(ctx context.Context, request UpdateAccountUserRequest) error
+}
+
+// Manage the workspace's restricted sharing groups.
+//
+// Deprecated: Do not use this interface, it will be removed in a future version of the SDK.
+type AssumeGroupService interface {
+
+	// Adds a group to the workspace's restricted list. The workspace allows at
+	// most 100 restricted sharing groups. Requires workspace admin.
+	CreateRestrictedSharingGroup(ctx context.Context, request CreateRestrictedSharingGroupRequest) (*RestrictedSharingGroup, error)
+
+	// Removes a group from the workspace's restricted list. Requires workspace
+	// admin.
+	DeleteRestrictedSharingGroup(ctx context.Context, request DeleteRestrictedSharingGroupRequest) error
+
+	// Gets a restricted sharing group in the workspace. Use it to check whether
+	// a group is on the workspace's restricted list. Requires workspace admin.
+	GetRestrictedSharingGroup(ctx context.Context, request GetRestrictedSharingGroupRequest) (*RestrictedSharingGroup, error)
+
+	// Lists the restricted sharing groups in the workspace. Requires workspace
+	// admin.
+	ListRestrictedSharingGroups(ctx context.Context, request ListRestrictedSharingGroupsRequest) (*ListRestrictedSharingGroupsResponse, error)
 }
 
 // This API allows retrieving information about currently authenticated user or
@@ -264,13 +287,17 @@ type PermissionsService interface {
 	// Gets the permission levels that a user can have on an object.
 	GetPermissionLevels(ctx context.Context, request GetPermissionLevelsRequest) (*GetPermissionLevelsResponse, error)
 
-	// Sets permissions on an object, replacing existing permissions if they
-	// exist. Deletes all direct permissions if none are specified. Objects can
-	// inherit permissions from their parent objects or root object.
+	// Sets permissions on an object, replacing all direct permissions with the
+	// ones in the request. Principals that are not in the request lose their
+	// direct permissions on the object, and all direct permissions are deleted
+	// if none are specified. Objects can inherit permissions from their parent
+	// objects or root object.
 	Set(ctx context.Context, request SetObjectPermissions) (*ObjectPermissions, error)
 
-	// Updates the permissions on an object. Objects can inherit permissions
-	// from their parent objects or root object.
+	// Updates the permissions on an object by adding or changing the
+	// permissions of the principals in the request. Principals that are not in
+	// the request keep their existing permissions. Objects can inherit
+	// permissions from their parent objects or root object.
 	Update(ctx context.Context, request UpdateObjectPermissions) (*ObjectPermissions, error)
 }
 

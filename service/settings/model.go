@@ -41,6 +41,8 @@ func (s AccountIpAccessEnable) MarshalJSON() ([]byte, error) {
 type AccountNetworkPolicy struct {
 	// The associated account ID for this Network Policy object.
 	AccountId string `json:"account_id,omitempty"`
+	// Access between workspaces, controlled independently from internet access.
+	CrossWorkspacePolicy *CrossWorkspacePolicy `json:"cross_workspace_policy,omitempty"`
 	// The network policies applying for egress traffic.
 	Egress *NetworkPolicyEgress `json:"egress,omitempty"`
 	// The network policies applying for ingress traffic.
@@ -64,6 +66,10 @@ func (s AccountNetworkPolicy) MarshalJSON() ([]byte, error) {
 }
 
 type AibiDashboardEmbeddingAccessPolicy struct {
+	// Where AI/BI dashboards can be embedded: in any domain
+	// (ALLOW_ALL_DOMAINS), only in the approved domains configured for the
+	// workspace (ALLOW_APPROVED_DOMAINS), or nowhere (DENY_ALL_DOMAINS).
+	// Defaults to ALLOW_APPROVED_DOMAINS.
 	AccessPolicyType AibiDashboardEmbeddingAccessPolicyAccessPolicyType `json:"access_policy_type"`
 }
 
@@ -140,6 +146,9 @@ func (s AibiDashboardEmbeddingAccessPolicySetting) MarshalJSON() ([]byte, error)
 }
 
 type AibiDashboardEmbeddingApprovedDomains struct {
+	// Domains allowed to host embedded AI/BI dashboards. A leading wildcard
+	// allows every subdomain of a domain. The list applies, and can only be
+	// changed, while the embedding access policy is ALLOW_APPROVED_DOMAINS.
 	ApprovedDomains []string `json:"approved_domains,omitempty"`
 }
 
@@ -172,6 +181,71 @@ func (s *AibiDashboardEmbeddingApprovedDomainsSetting) UnmarshalJSON(b []byte) e
 }
 
 func (s AibiDashboardEmbeddingApprovedDomainsSetting) MarshalJSON() ([]byte, error) {
+	return marshal.Marshal(s)
+}
+
+// Configures an Asana destination. Each notification either creates a task in a
+// project or runs an Asana rule. Databricks authenticates with an Asana
+// personal access token, so the token's user needs access to the project, rule
+// and task.
+type AsanaConfig struct {
+	// [Input-Only] Asana personal access token used to authenticate
+	// notifications. Use a token from a dedicated Asana user that can access
+	// only the target project, rule and task.
+	PersonalAccessToken string `json:"personal_access_token,omitempty"`
+	// [Output-Only] Whether personal access token is set.
+	PersonalAccessTokenSet bool `json:"personal_access_token_set,omitempty"`
+	// Runs an existing Asana rule for each notification.
+	RuleTrigger *AsanaRuleTriggerTarget `json:"rule_trigger,omitempty"`
+	// Creates a task in an Asana project for each notification.
+	TaskCreation *AsanaTaskCreationTarget `json:"task_creation,omitempty"`
+
+	ForceSendFields []string `json:"-" url:"-"`
+}
+
+func (s *AsanaConfig) UnmarshalJSON(b []byte) error {
+	return marshal.Unmarshal(b, s)
+}
+
+func (s AsanaConfig) MarshalJSON() ([]byte, error) {
+	return marshal.Marshal(s)
+}
+
+// Asana rule that an Asana destination runs for each notification. The rule
+// must have an incoming web request trigger. Retries can run the rule again, so
+// its actions should handle repeated notifications.
+type AsanaRuleTriggerTarget struct {
+	// Numeric ID of an existing task that the rule runs against. Asana requires
+	// one even when the rule's actions don't use it.
+	AnchorTaskGid string `json:"anchor_task_gid,omitempty"`
+	// Numeric ID of the rule's incoming web request trigger.
+	RuleTriggerGid string `json:"rule_trigger_gid,omitempty"`
+
+	ForceSendFields []string `json:"-" url:"-"`
+}
+
+func (s *AsanaRuleTriggerTarget) UnmarshalJSON(b []byte) error {
+	return marshal.Unmarshal(b, s)
+}
+
+func (s AsanaRuleTriggerTarget) MarshalJSON() ([]byte, error) {
+	return marshal.Marshal(s)
+}
+
+// Asana project that an Asana destination adds a task to for each notification.
+// The task's title and notes are derived from the notification.
+type AsanaTaskCreationTarget struct {
+	// Numeric ID of the Asana project.
+	ProjectGid string `json:"project_gid,omitempty"`
+
+	ForceSendFields []string `json:"-" url:"-"`
+}
+
+func (s *AsanaTaskCreationTarget) UnmarshalJSON(b []byte) error {
+	return marshal.Unmarshal(b, s)
+}
+
+func (s AsanaTaskCreationTarget) MarshalJSON() ([]byte, error) {
 	return marshal.Marshal(s)
 }
 
@@ -218,14 +292,25 @@ func (s BooleanMessage) MarshalJSON() ([]byte, error) {
 }
 
 type ClusterAutoRestartMessage struct {
+	// Whether the workspace can change the enabled state. Databricks computes
+	// this value: it is false when the compliance security profile forces the
+	// feature on or when the workspace lacks the Enhanced Security and
+	// Compliance entitlement. A value sent in an update request has no effect.
 	CanToggle bool `json:"can_toggle,omitempty"`
-
+	// Whether automatic cluster update is enabled for the workspace. The
+	// effective value is always true while the compliance security profile is
+	// enabled on the workspace.
 	Enabled bool `json:"enabled,omitempty"`
-
+	// Why the feature is forced on or unavailable. Databricks sets these
+	// details for information only; they do not determine whether the feature
+	// is enabled.
 	EnablementDetails *ClusterAutoRestartMessageEnablementDetails `json:"enablement_details,omitempty"`
-
+	// When the maintenance window runs. When unset, it defaults to the first
+	// Sunday of every month at 01:00 UTC.
 	MaintenanceWindow *ClusterAutoRestartMessageMaintenanceWindow `json:"maintenance_window,omitempty"`
-
+	// Whether compute resources restart during every maintenance window even
+	// when no update is available. When false, they restart only when an update
+	// is available.
 	RestartEvenIfNoUpdatesAvailable bool `json:"restart_even_if_no_updates_available,omitempty"`
 
 	ForceSendFields []string `json:"-" url:"-"`
@@ -248,8 +333,8 @@ func (s ClusterAutoRestartMessage) MarshalJSON() ([]byte, error) {
 type ClusterAutoRestartMessageEnablementDetails struct {
 	// The feature is force enabled if compliance mode is active
 	ForcedForComplianceMode bool `json:"forced_for_compliance_mode,omitempty"`
-	// The feature is unavailable if the corresponding entitlement disabled (see
-	// getShieldEntitlementEnable)
+	// The feature is unavailable because the workspace does not have the
+	// Enhanced Security and Compliance entitlement.
 	UnavailableForDisabledEntitlement bool `json:"unavailable_for_disabled_entitlement,omitempty"`
 	// The feature is unavailable if the customer doesn't have enterprise tier
 	UnavailableForNonEnterpriseTier bool `json:"unavailable_for_non_enterprise_tier,omitempty"`
@@ -266,6 +351,8 @@ func (s ClusterAutoRestartMessageEnablementDetails) MarshalJSON() ([]byte, error
 }
 
 type ClusterAutoRestartMessageMaintenanceWindow struct {
+	// Schedule anchored to a day of the week, either every week or on given
+	// weeks of the month.
 	WeekDayBasedSchedule *ClusterAutoRestartMessageMaintenanceWindowWeekDayBasedSchedule `json:"week_day_based_schedule,omitempty"`
 }
 
@@ -326,10 +413,12 @@ func (f *ClusterAutoRestartMessageMaintenanceWindowDayOfWeek) Type() string {
 }
 
 type ClusterAutoRestartMessageMaintenanceWindowWeekDayBasedSchedule struct {
+	// Day of the week on which the maintenance window starts.
 	DayOfWeek ClusterAutoRestartMessageMaintenanceWindowDayOfWeek `json:"day_of_week,omitempty"`
-
+	// How often the maintenance window occurs: every week, or only on the
+	// listed occurrences of the day of the week within each month.
 	Frequency ClusterAutoRestartMessageMaintenanceWindowWeekDayFrequency `json:"frequency,omitempty"`
-
+	// Time of day, in UTC, at which the maintenance window starts.
 	WindowStartTime *ClusterAutoRestartMessageMaintenanceWindowWindowStartTime `json:"window_start_time,omitempty"`
 }
 
@@ -390,8 +479,9 @@ func (f *ClusterAutoRestartMessageMaintenanceWindowWeekDayFrequency) Type() stri
 }
 
 type ClusterAutoRestartMessageMaintenanceWindowWindowStartTime struct {
+	// Hour of the day on a 24-hour clock.
 	Hours int `json:"hours,omitempty"`
-
+	// Minute of the hour.
 	Minutes int `json:"minutes,omitempty"`
 
 	ForceSendFields []string `json:"-" url:"-"`
@@ -534,19 +624,30 @@ func (f *ComplianceStandard) Type() string {
 	return "ComplianceStandard"
 }
 
+// Holds the destination-specific configuration. Exactly one of the nested
+// configs is set.
 type Config struct {
+	// Configures an Asana destination.
+	Asana *AsanaConfig `json:"asana,omitempty"`
+	// Configures a Slack channel reached through the Databricks Genie app for
+	// Slack.
 	DatabricksAppSlack *DatabricksAppSlackConfig `json:"databricks_app_slack,omitempty"`
-
+	// Configures a Microsoft Teams channel reached through the Databricks Genie
+	// app for Microsoft Teams.
 	DatabricksAppTeams *DatabricksAppTeamsConfig `json:"databricks_app_teams,omitempty"`
-
+	// Configures an email destination.
 	Email *EmailConfig `json:"email,omitempty"`
-
+	// Configures an AWS EventBridge destination.
+	EventBridge *EventBridgeConfig `json:"event_bridge,omitempty"`
+	// Configures a generic HTTPS webhook destination.
 	GenericWebhook *GenericWebhookConfig `json:"generic_webhook,omitempty"`
-
+	// Configures a Microsoft Teams incoming webhook destination.
 	MicrosoftTeams *MicrosoftTeamsConfig `json:"microsoft_teams,omitempty"`
-
+	// Configures a PagerDuty destination.
 	Pagerduty *PagerdutyConfig `json:"pagerduty,omitempty"`
-
+	// Configures a ServiceNow destination.
+	ServiceNow *ServiceNowConfig `json:"service_now,omitempty"`
+	// Configures a Slack incoming webhook destination.
 	Slack *SlackConfig `json:"slack,omitempty"`
 }
 
@@ -632,13 +733,23 @@ func (s CreateNotificationDestinationRequest) MarshalJSON() ([]byte, error) {
 type CreateOboTokenRequest struct {
 	// Application ID of the service principal.
 	ApplicationId string `json:"application_id"`
-	// Whether to enable autoscoping for this token.
+	// Deprecated: use `disable_autoscoping` instead. True enables autoscoping
+	// for this token (the inverse of `disable_autoscoping`). When both are set,
+	// `disable_autoscoping` is the one read.
 	AutoscopeEnabled bool `json:"autoscope_enabled,omitempty"`
 	// Comment that describes the purpose of the token.
 	Comment string `json:"comment,omitempty"`
+	// Whether to opt this token out of autoscoping. When false, the token
+	// collects inferred API path scopes as it is used; when unset, the
+	// workspace default applies. Setting `scopes` also disables autoscoping,
+	// whatever this field's value. When `autoscope_enabled` is also set, this
+	// field wins. Applies only in workspaces with the PAT autoscoping preview
+	// enabled and to tokens whose lifetime is at least the scope-collection
+	// period; otherwise the field is ignored and the token is not autoscoped.
+	DisableAutoscoping bool `json:"disable_autoscoping,omitempty"`
 	// The number of seconds before the token expires.
 	LifetimeSeconds int64 `json:"lifetime_seconds,omitempty"`
-
+	// Optional scopes of the token.
 	Scopes []string `json:"scopes,omitempty"`
 
 	ForceSendFields []string `json:"-" url:"-"`
@@ -654,6 +765,7 @@ func (s CreateOboTokenRequest) MarshalJSON() ([]byte, error) {
 
 // An on-behalf token was successfully created for the service principal.
 type CreateOboTokenResponse struct {
+	// Metadata of the created token. Does not include the token value.
 	TokenInfo *TokenInfo `json:"token_info,omitempty"`
 	// Value of the token.
 	TokenValue string `json:"token_value,omitempty"`
@@ -724,11 +836,20 @@ func (s *CreatePrivateEndpointRuleRequest) UnmarshalJSON(b []byte) error {
 }
 
 type CreateTokenRequest struct {
-	// Whether to enable autoscoping for this token. When true, the token will
-	// automatically collect inferred API path scopes as it is used.
+	// Deprecated: use `disable_autoscoping` instead. True enables autoscoping
+	// for this token (the inverse of `disable_autoscoping`). When both are set,
+	// `disable_autoscoping` is the one read.
 	AutoscopeEnabled bool `json:"autoscope_enabled,omitempty"`
 	// Optional description to attach to the token.
 	Comment string `json:"comment,omitempty"`
+	// Whether to opt this token out of autoscoping. When false, the token
+	// collects inferred API path scopes as it is used; when unset, the
+	// workspace default applies. Setting `scopes` also disables autoscoping,
+	// whatever this field's value. When `autoscope_enabled` is also set, this
+	// field wins. Applies only in workspaces with the PAT autoscoping preview
+	// enabled and to tokens whose lifetime is at least the scope-collection
+	// period; otherwise the field is ignored and the token is not autoscoped.
+	DisableAutoscoping bool `json:"disable_autoscoping,omitempty"`
 	// The lifetime of the token, in seconds.
 	//
 	// If the lifetime is not specified, this token remains valid for 2 years.
@@ -762,6 +883,141 @@ func (s *CreateTokenResponse) UnmarshalJSON(b []byte) error {
 
 func (s CreateTokenResponse) MarshalJSON() ([]byte, error) {
 	return marshal.Marshal(s)
+}
+
+// Cross-workspace controls for the workspaces bound to this account network
+// policy.
+type CrossWorkspacePolicy struct {
+	// Evaluated in restricted mode; compatibility permits only its backfilled
+	// egress rule.
+	AllowRules []CrossWorkspacePolicyCrossWorkspaceRule `json:"allow_rules,omitempty"`
+	// Evaluated at ingress only, before allow rules.
+	DenyRules []CrossWorkspacePolicyCrossWorkspaceRule `json:"deny_rules,omitempty"`
+	// One mode for ingress and egress. Absent or unspecified means
+	// compatibility mode.
+	RestrictionMode CrossWorkspacePolicyRestrictionMode `json:"restriction_mode,omitempty"`
+}
+
+func (s *CrossWorkspacePolicy) UnmarshalJSON(b []byte) error {
+	return marshal.Unmarshal(b, s)
+}
+
+// Matches a directed source-to-destination relationship with optional ingress
+// constraints.
+type CrossWorkspacePolicyCrossWorkspaceRule struct {
+	// Principal constraint, evaluated only at ingress.
+	Authentication *CustomerFacingIngressNetworkPolicyAuthentication `json:"authentication,omitempty"`
+	// API constraint, evaluated only at ingress.
+	DestinationScope *CustomerFacingIngressNetworkPolicyRequestDestination `json:"destination_scope,omitempty"`
+	// Destination workspaces to which the rule applies.
+	DestinationWorkspaces *CrossWorkspacePolicyDestinationWorkspaces `json:"destination_workspaces,omitempty"`
+	// Optional label identifying the rule in policy logs.
+	Label string `json:"label,omitempty"`
+	// Source workspaces to which the rule applies.
+	SourceWorkspaces *CrossWorkspacePolicySourceWorkspaces `json:"source_workspaces,omitempty"`
+
+	ForceSendFields []string `json:"-" url:"-"`
+}
+
+func (s *CrossWorkspacePolicyCrossWorkspaceRule) UnmarshalJSON(b []byte) error {
+	return marshal.Unmarshal(b, s)
+}
+
+func (s CrossWorkspacePolicyCrossWorkspaceRule) MarshalJSON() ([]byte, error) {
+	return marshal.Marshal(s)
+}
+
+// Selects the destination workspaces matched by a rule.
+type CrossWorkspacePolicyDestinationWorkspaces struct {
+	// Match all destination workspaces. Must be true when selected.
+	AllWorkspaces bool `json:"all_workspaces,omitempty"`
+	// Match workspaces currently bound to this policy. Must be true when
+	// selected.
+	AttachedWorkspaces bool `json:"attached_workspaces,omitempty"`
+	// Match an explicit list of destination workspaces.
+	SelectedWorkspaces *CrossWorkspacePolicyWorkspaceIdList `json:"selected_workspaces,omitempty"`
+
+	ForceSendFields []string `json:"-" url:"-"`
+}
+
+func (s *CrossWorkspacePolicyDestinationWorkspaces) UnmarshalJSON(b []byte) error {
+	return marshal.Unmarshal(b, s)
+}
+
+func (s CrossWorkspacePolicyDestinationWorkspaces) MarshalJSON() ([]byte, error) {
+	return marshal.Marshal(s)
+}
+
+// Controls ingress and egress together; rules apply only in restricted mode.
+type CrossWorkspacePolicyRestrictionMode string
+
+const CrossWorkspacePolicyRestrictionModeCompatibilityMode CrossWorkspacePolicyRestrictionMode = `COMPATIBILITY_MODE`
+
+const CrossWorkspacePolicyRestrictionModeFullAccess CrossWorkspacePolicyRestrictionMode = `FULL_ACCESS`
+
+const CrossWorkspacePolicyRestrictionModeRestrictedAccess CrossWorkspacePolicyRestrictionMode = `RESTRICTED_ACCESS`
+
+// String representation for [fmt.Print]
+func (f *CrossWorkspacePolicyRestrictionMode) String() string {
+	return string(*f)
+}
+
+// Set raw string value and validate it against allowed values
+func (f *CrossWorkspacePolicyRestrictionMode) Set(v string) error {
+	switch v {
+	case `COMPATIBILITY_MODE`, `FULL_ACCESS`, `RESTRICTED_ACCESS`:
+		*f = CrossWorkspacePolicyRestrictionMode(v)
+		return nil
+	default:
+		return fmt.Errorf(`value "%s" is not one of "COMPATIBILITY_MODE", "FULL_ACCESS", "RESTRICTED_ACCESS"`, v)
+	}
+}
+
+// Values returns all possible values for CrossWorkspacePolicyRestrictionMode.
+//
+// There is no guarantee on the order of the values in the slice.
+func (f *CrossWorkspacePolicyRestrictionMode) Values() []CrossWorkspacePolicyRestrictionMode {
+	return []CrossWorkspacePolicyRestrictionMode{
+		CrossWorkspacePolicyRestrictionModeCompatibilityMode,
+		CrossWorkspacePolicyRestrictionModeFullAccess,
+		CrossWorkspacePolicyRestrictionModeRestrictedAccess,
+	}
+}
+
+// Type always returns CrossWorkspacePolicyRestrictionMode to satisfy [pflag.Value] interface
+func (f *CrossWorkspacePolicyRestrictionMode) Type() string {
+	return "CrossWorkspacePolicyRestrictionMode"
+}
+
+// Selects the source workspaces matched by a rule.
+type CrossWorkspacePolicySourceWorkspaces struct {
+	// Match all source workspaces. Must be true when selected.
+	AllWorkspaces bool `json:"all_workspaces,omitempty"`
+	// Match workspaces currently bound to this policy. Must be true when
+	// selected.
+	AttachedWorkspaces bool `json:"attached_workspaces,omitempty"`
+	// Match an explicit list of source workspaces.
+	SelectedWorkspaces *CrossWorkspacePolicyWorkspaceIdList `json:"selected_workspaces,omitempty"`
+
+	ForceSendFields []string `json:"-" url:"-"`
+}
+
+func (s *CrossWorkspacePolicySourceWorkspaces) UnmarshalJSON(b []byte) error {
+	return marshal.Unmarshal(b, s)
+}
+
+func (s CrossWorkspacePolicySourceWorkspaces) MarshalJSON() ([]byte, error) {
+	return marshal.Marshal(s)
+}
+
+// An explicit list of workspace IDs selected by a rule.
+type CrossWorkspacePolicyWorkspaceIdList struct {
+	// Workspace IDs selected by this rule.
+	WorkspaceIds []int64 `json:"workspace_ids,omitempty"`
+}
+
+func (s *CrossWorkspacePolicyWorkspaceIdList) UnmarshalJSON(b []byte) error {
+	return marshal.Unmarshal(b, s)
 }
 
 // Account level policy for CSP
@@ -813,6 +1069,8 @@ func (s CspEnablementAccountSetting) MarshalJSON() ([]byte, error) {
 
 // The network policies applying for ingress traffic.
 type CustomerFacingIngressNetworkPolicy struct {
+	// The network policy restrictions for cross-workspace access: which other
+	// workspaces may access this workspace.
 	CrossWorkspaceAccess *CustomerFacingIngressNetworkPolicyCrossWorkspaceAccess `json:"cross_workspace_access,omitempty"`
 	// The network policy restrictions for private access. Configures how
 	// requests arriving over private connectivity are governed.
@@ -1173,6 +1431,32 @@ func (s CustomerFacingIngressNetworkPolicyLakebaseRuntimeDestination) MarshalJSO
 	return marshal.Marshal(s)
 }
 
+// A Databricks-managed partner platform identified by name (e.g.,
+// "databricks-slack-app", "powerbi"). Customers reference a partner by name;
+// Databricks keeps the underlying application identifiers or IP ranges current.
+type CustomerFacingIngressNetworkPolicyManagedClientApplication struct {
+	// Name of the partner platform. Examples include "databricks-slack-app" and
+	// "powerbi".
+	Name string `json:"name,omitempty"`
+	// Partner regions to allow, e.g., ["EastUS", "WestEurope"]. Only supported
+	// for partners that connect from published IP ranges; must be empty for
+	// partners that connect through a Databricks-hosted integration, such as
+	// Slack and Microsoft Teams. Each region must belong to the partner named
+	// in `name`. Region casing matches the partner's source, so values are
+	// stored verbatim, not lowercased.
+	Regions []string `json:"regions,omitempty"`
+
+	ForceSendFields []string `json:"-" url:"-"`
+}
+
+func (s *CustomerFacingIngressNetworkPolicyManagedClientApplication) UnmarshalJSON(b []byte) error {
+	return marshal.Unmarshal(b, s)
+}
+
+func (s CustomerFacingIngressNetworkPolicyManagedClientApplication) MarshalJSON() ([]byte, error) {
+	return marshal.Marshal(s)
+}
+
 // Configures how requests arriving over private connectivity, such as
 // registered endpoints, are allowed or denied access.
 type CustomerFacingIngressNetworkPolicyPrivateAccess struct {
@@ -1238,10 +1522,7 @@ func (f *CustomerFacingIngressNetworkPolicyPrivateAccessRestrictionMode) Type() 
 // — including request origin, destination, and authentication.
 type CustomerFacingIngressNetworkPolicyPrivateIngressRule struct {
 	// The authenticated identity the request must match. When unset, the rule
-	// matches all users and service principals. On the account-level network
-	// policy, scoping to specific identities is not currently supported, so
-	// this field must be unset (the rule matches all users and service
-	// principals).
+	// matches all users and service principals.
 	Authentication *CustomerFacingIngressNetworkPolicyAuthentication `json:"authentication,omitempty"`
 	// The destination the request must match — the resource being accessed,
 	// for example the workspace UI, workspace APIs, or account-level APIs. See
@@ -1266,8 +1547,9 @@ func (s CustomerFacingIngressNetworkPolicyPrivateIngressRule) MarshalJSON() ([]b
 	return marshal.Marshal(s)
 }
 
-// The origin of a private access request, identified by the endpoint through
-// which the request arrives.
+// A private access rule matches requests that arrive through a private
+// endpoint, or requests from the Databricks Slack App or Teams App that reach
+// the workspace through Databricks' own network.
 type CustomerFacingIngressNetworkPolicyPrivateRequestOrigin struct {
 	// Matches requests arriving over any private connectivity, including
 	// registered endpoints and the workspace's Azure Private Link (ui-api)
@@ -1374,6 +1656,13 @@ type CustomerFacingIngressNetworkPolicyPublicRequestOrigin struct {
 	ExcludedIpRanges *CustomerFacingIngressNetworkPolicyIpRanges `json:"excluded_ip_ranges,omitempty"`
 	// Will not allow IP ranges with private IPs.
 	IncludedIpRanges *CustomerFacingIngressNetworkPolicyIpRanges `json:"included_ip_ranges,omitempty"`
+	// A Databricks-managed partner platform (e.g., Slack, Power BI), identified
+	// by name. OAuth-based partners (e.g., Slack, Microsoft Teams) are matched
+	// by their OAuth application and are supported in workspace-attached
+	// policies only. IP-based partners are matched by their published ranges
+	// and are supported in both workspace-attached policies and the
+	// account-policy. Supported in allow rules only.
+	ManagedClientApplication *CustomerFacingIngressNetworkPolicyManagedClientApplication `json:"managed_client_application,omitempty"`
 
 	ForceSendFields []string `json:"-" url:"-"`
 }
@@ -2138,6 +2427,7 @@ func (s *DeleteNetworkPolicyRequest) UnmarshalJSON(b []byte) error {
 }
 
 type DeleteNotificationDestinationRequest struct {
+	// A UUID identifying the notification destination.
 	Id string `json:"-" url:"-"`
 }
 
@@ -2276,7 +2566,10 @@ func (s *DeleteTokenManagementRequest) UnmarshalJSON(b []byte) error {
 	return marshal.Unmarshal(b, s)
 }
 
+// The kind of destination that notifications are sent to.
 type DestinationType string
+
+const DestinationTypeAsana DestinationType = `ASANA`
 
 const DestinationTypeDatabricksAppSlack DestinationType = `DATABRICKS_APP_SLACK`
 
@@ -2284,9 +2577,13 @@ const DestinationTypeDatabricksAppTeams DestinationType = `DATABRICKS_APP_TEAMS`
 
 const DestinationTypeEmail DestinationType = `EMAIL`
 
+const DestinationTypeEventBridge DestinationType = `EVENT_BRIDGE`
+
 const DestinationTypeMicrosoftTeams DestinationType = `MICROSOFT_TEAMS`
 
 const DestinationTypePagerduty DestinationType = `PAGERDUTY`
+
+const DestinationTypeServiceNow DestinationType = `SERVICE_NOW`
 
 const DestinationTypeSlack DestinationType = `SLACK`
 
@@ -2300,11 +2597,11 @@ func (f *DestinationType) String() string {
 // Set raw string value and validate it against allowed values
 func (f *DestinationType) Set(v string) error {
 	switch v {
-	case `DATABRICKS_APP_SLACK`, `DATABRICKS_APP_TEAMS`, `EMAIL`, `MICROSOFT_TEAMS`, `PAGERDUTY`, `SLACK`, `WEBHOOK`:
+	case `ASANA`, `DATABRICKS_APP_SLACK`, `DATABRICKS_APP_TEAMS`, `EMAIL`, `EVENT_BRIDGE`, `MICROSOFT_TEAMS`, `PAGERDUTY`, `SERVICE_NOW`, `SLACK`, `WEBHOOK`:
 		*f = DestinationType(v)
 		return nil
 	default:
-		return fmt.Errorf(`value "%s" is not one of "DATABRICKS_APP_SLACK", "DATABRICKS_APP_TEAMS", "EMAIL", "MICROSOFT_TEAMS", "PAGERDUTY", "SLACK", "WEBHOOK"`, v)
+		return fmt.Errorf(`value "%s" is not one of "ASANA", "DATABRICKS_APP_SLACK", "DATABRICKS_APP_TEAMS", "EMAIL", "EVENT_BRIDGE", "MICROSOFT_TEAMS", "PAGERDUTY", "SERVICE_NOW", "SLACK", "WEBHOOK"`, v)
 	}
 }
 
@@ -2313,11 +2610,14 @@ func (f *DestinationType) Set(v string) error {
 // There is no guarantee on the order of the values in the slice.
 func (f *DestinationType) Values() []DestinationType {
 	return []DestinationType{
+		DestinationTypeAsana,
 		DestinationTypeDatabricksAppSlack,
 		DestinationTypeDatabricksAppTeams,
 		DestinationTypeEmail,
+		DestinationTypeEventBridge,
 		DestinationTypeMicrosoftTeams,
 		DestinationTypePagerduty,
+		DestinationTypeServiceNow,
 		DestinationTypeSlack,
 		DestinationTypeWebhook,
 	}
@@ -3061,8 +3361,9 @@ func (f *EgressResourceType) Type() string {
 	return "EgressResourceType"
 }
 
+// Configures an email destination.
 type EmailConfig struct {
-	// Email addresses to notify.
+	// Email addresses to notify. At least one address is required.
 	Addresses []string `json:"addresses,omitempty"`
 }
 
@@ -3218,6 +3519,28 @@ func (s EsmEnablementAccountSetting) MarshalJSON() ([]byte, error) {
 	return marshal.Marshal(s)
 }
 
+// Configures an AWS EventBridge destination. Databricks assumes the customer
+// IAM role to publish notifications to the event bus. Both ARNs must belong to
+// the same AWS account.
+type EventBridgeConfig struct {
+	// ARN of the AWS EventBridge event bus that receives notifications. The
+	// region is derived from this ARN.
+	EventBusArn string `json:"event_bus_arn,omitempty"`
+	// ARN of the customer IAM role Databricks assumes to publish to the event
+	// bus. Configure its trust policy before using the destination.
+	RoleArn string `json:"role_arn,omitempty"`
+
+	ForceSendFields []string `json:"-" url:"-"`
+}
+
+func (s *EventBridgeConfig) UnmarshalJSON(b []byte) error {
+	return marshal.Unmarshal(b, s)
+}
+
+func (s EventBridgeConfig) MarshalJSON() ([]byte, error) {
+	return marshal.Marshal(s)
+}
+
 // The exchange token is the result of the token exchange with the IdP
 type ExchangeToken struct {
 	// The requested token.
@@ -3299,16 +3622,21 @@ func (s GcpEndpoint) MarshalJSON() ([]byte, error) {
 	return marshal.Marshal(s)
 }
 
+// Configures a generic webhook destination. Notifications are delivered as
+// HTTPS POST requests to url, optionally authenticated with HTTP Basic
+// authentication.
 type GenericWebhookConfig struct {
-	// [Input-Only][Optional] Password for webhook.
+	// [Input-Only][Optional] Password for HTTP Basic authentication. Set it
+	// together with username.
 	Password string `json:"password,omitempty"`
 	// [Output-Only] Whether password is set.
 	PasswordSet bool `json:"password_set,omitempty"`
-	// [Input-Only] URL for webhook.
+	// [Input-Only] HTTPS URL that notifications are posted to.
 	Url string `json:"url,omitempty"`
 	// [Output-Only] Whether URL is set.
 	UrlSet bool `json:"url_set,omitempty"`
-	// [Input-Only][Optional] Username for webhook.
+	// [Input-Only][Optional] Username for HTTP Basic authentication. Set it
+	// together with password.
 	Username string `json:"username,omitempty"`
 	// [Output-Only] Whether username is set.
 	UsernameSet bool `json:"username_set,omitempty"`
@@ -3735,6 +4063,7 @@ func (s *GetNetworkPolicyRequest) UnmarshalJSON(b []byte) error {
 }
 
 type GetNotificationDestinationRequest struct {
+	// A UUID identifying the notification destination.
 	Id string `json:"-" url:"-"`
 }
 
@@ -3982,8 +4311,11 @@ func (s ListNetworkPoliciesResponse) MarshalJSON() ([]byte, error) {
 }
 
 type ListNotificationDestinationsRequest struct {
+	// Maximum number of notification destinations to return per page. Defaults
+	// to 20.
 	PageSize int64 `json:"-" url:"page_size,omitempty"`
-
+	// Opaque token returned as next_page_token by a previous call. Omit it to
+	// request the first page.
 	PageToken string `json:"-" url:"page_token,omitempty"`
 
 	ForceSendFields []string `json:"-" url:"-"`
@@ -3998,9 +4330,10 @@ func (s ListNotificationDestinationsRequest) MarshalJSON() ([]byte, error) {
 }
 
 type ListNotificationDestinationsResponse struct {
-	// Page token for next of results.
+	// Token to pass as page_token to fetch the next page of results. Absent
+	// when there are no more results.
 	NextPageToken string `json:"next_page_token,omitempty"`
-
+	// Notification destinations in the current page.
 	Results []ListNotificationDestinationsResult `json:"results,omitempty"`
 
 	ForceSendFields []string `json:"-" url:"-"`
@@ -4014,13 +4347,22 @@ func (s ListNotificationDestinationsResponse) MarshalJSON() ([]byte, error) {
 	return marshal.Marshal(s)
 }
 
+// A reusable definition of where a workspace sends notifications, such as a
+// Slack channel, a set of email addresses, a PagerDuty service, a Microsoft
+// Teams channel or a generic webhook. Job notifications, SQL alerts and other
+// workspace features reference a destination by its id. Only workspace admins
+// can create, update and delete destinations; once created, a destination is
+// available to all users in the workspace. Secret values such as webhook URLs
+// and tokens are write-only: responses report whether each one is set, never
+// its value.
 type ListNotificationDestinationsResult struct {
-	// [Output-only] The type of the notification destination. The type can not
-	// be changed once set.
+	// [Output-only] The type of the notification destination, determined by
+	// which nested config was provided on creation. The type can not be changed
+	// once set.
 	DestinationType DestinationType `json:"destination_type,omitempty"`
 	// The display name for the notification destination.
 	DisplayName string `json:"display_name,omitempty"`
-	// UUID identifying notification destination.
+	// A UUID identifying the notification destination.
 	Id string `json:"id,omitempty"`
 
 	ForceSendFields []string `json:"-" url:"-"`
@@ -4234,24 +4576,35 @@ func (s LlmProxyPartnerPoweredWorkspace) MarshalJSON() ([]byte, error) {
 	return marshal.Marshal(s)
 }
 
+// Configures a Microsoft Teams destination. Notifications are posted to the
+// incoming webhook url, which is required. The app_id, auth_secret, channel_url
+// and tenant_id fields can optionally be set together to post through a
+// Microsoft Teams app.
 type MicrosoftTeamsConfig struct {
-	// [Input-Only] App ID for Microsoft Teams App.
+	// [Input-Only] Application (client) ID of the Microsoft Teams app, as a
+	// UUID. Optional; set it together with auth_secret, channel_url and
+	// tenant_id.
 	AppId string `json:"app_id,omitempty"`
 	// [Output-Only] Whether App ID is set.
 	AppIdSet bool `json:"app_id_set,omitempty"`
-	// [Input-Only] Secret for Microsoft Teams App authentication.
+	// [Input-Only] Client secret of the Microsoft Teams app. Optional; set it
+	// together with app_id, channel_url and tenant_id.
 	AuthSecret string `json:"auth_secret,omitempty"`
 	// [Output-Only] Whether secret is set.
 	AuthSecretSet bool `json:"auth_secret_set,omitempty"`
-	// [Input-Only] Channel URL for Microsoft Teams App.
+	// [Input-Only] URL of the Microsoft Teams channel that the app posts to.
+	// Optional; set it together with app_id, auth_secret and tenant_id.
 	ChannelUrl string `json:"channel_url,omitempty"`
 	// [Output-Only] Whether Channel URL is set.
 	ChannelUrlSet bool `json:"channel_url_set,omitempty"`
-	// [Input-Only] Tenant ID for Microsoft Teams App.
+	// [Input-Only] Microsoft Entra tenant ID of the Microsoft Teams app, as a
+	// UUID. Optional; set it together with app_id, auth_secret and channel_url.
 	TenantId string `json:"tenant_id,omitempty"`
 	// [Output-Only] Whether Tenant ID is set.
 	TenantIdSet bool `json:"tenant_id_set,omitempty"`
-	// [Input-Only] URL for Microsoft Teams webhook.
+	// [Input-Only] Microsoft Teams incoming webhook URL that notifications are
+	// posted to. Must be an HTTPS URL. The URL is required even when the app
+	// fields are set.
 	Url string `json:"url,omitempty"`
 	// [Output-Only] Whether URL is set.
 	UrlSet bool `json:"url_set,omitempty"`
@@ -4416,9 +4769,8 @@ func (s NccAzureServiceEndpointRule) MarshalJSON() ([]byte, error) {
 }
 
 type NccEgressConfig struct {
-	// The network connectivity rules that are applied by default without
-	// resource specific configurations. You can find the stable network
-	// information of your serverless compute resources here.
+	// Deprecated. This field is retained for compatibility with existing
+	// clients. Avoid using it in new integrations.
 	DefaultRules *NccEgressDefaultRules `json:"default_rules,omitempty"`
 	// The network connectivity rules that configured for each destinations.
 	// These rules override default rules.
@@ -4443,10 +4795,11 @@ func (s *NccEgressDefaultRules) UnmarshalJSON(b []byte) error {
 // Target rule controls the egress rules that are dedicated to specific
 // resources.
 type NccEgressTargetRules struct {
-	// AWS private endpoint rule controls the AWS private endpoint based egress
-	// rules.
+	// Deprecated. This field is not supported anymore and kept purely for
+	// interface stability.
 	AwsPrivateEndpointRules []CustomerFacingNetworkConnectivityConfigAwsPrivateEndpointRule `json:"aws_private_endpoint_rules,omitempty"`
-
+	// Deprecated. This field is not supported anymore and kept purely for
+	// interface stability.
 	AzurePrivateEndpointRules []NccAzurePrivateEndpointRule `json:"azure_private_endpoint_rules,omitempty"`
 }
 
@@ -4594,6 +4947,10 @@ type NetworkConnectivityConfiguration struct {
 	// Your Databricks account ID. You can find your account ID in your
 	// Databricks accounts console.
 	AccountId string `json:"account_id,omitempty"`
+	// The workspace to which charges for this network connectivity
+	// configuration are attributed. The workspace must be active and attached
+	// to this network connectivity configuration when set.
+	BillingWorkspaceId int64 `json:"billing_workspace_id,omitempty"`
 	// Time in epoch milliseconds when this object was created.
 	CreationTime int64 `json:"creation_time,omitempty"`
 	// The network connectivity rules that apply to network traffic from your
@@ -4634,17 +4991,26 @@ func (s *NetworkPolicyEgress) UnmarshalJSON(b []byte) error {
 	return marshal.Unmarshal(b, s)
 }
 
+// A reusable definition of where a workspace sends notifications, such as a
+// Slack channel, a set of email addresses, a PagerDuty service, a Microsoft
+// Teams channel or a generic webhook. Job notifications, SQL alerts and other
+// workspace features reference a destination by its id. Only workspace admins
+// can create, update and delete destinations; once created, a destination is
+// available to all users in the workspace. Secret values such as webhook URLs
+// and tokens are write-only: responses report whether each one is set, never
+// its value.
 type NotificationDestination struct {
 	// The configuration for the notification destination. Will be exactly one
-	// of the nested configs. Only returns for users with workspace admin
+	// of the nested configs. Only returned to users with workspace admin
 	// permissions.
 	Config *Config `json:"config,omitempty"`
-	// [Output-only] The type of the notification destination. The type can not
-	// be changed once set.
+	// [Output-only] The type of the notification destination, determined by
+	// which nested config was provided on creation. The type can not be changed
+	// once set.
 	DestinationType DestinationType `json:"destination_type,omitempty"`
 	// The display name for the notification destination.
 	DisplayName string `json:"display_name,omitempty"`
-	// UUID identifying notification destination.
+	// A UUID identifying the notification destination.
 	Id string `json:"id,omitempty"`
 
 	ForceSendFields []string `json:"-" url:"-"`
@@ -4658,8 +5024,11 @@ func (s NotificationDestination) MarshalJSON() ([]byte, error) {
 	return marshal.Marshal(s)
 }
 
+// Configures a PagerDuty destination. Notifications are sent as events to the
+// PagerDuty Events API v2.
 type PagerdutyConfig struct {
-	// [Input-Only] Integration key for PagerDuty.
+	// [Input-Only] Integration key from an Events API v2 integration on the
+	// PagerDuty service that receives the notifications.
 	IntegrationKey string `json:"integration_key,omitempty"`
 	// [Output-Only] Whether integration key is set.
 	IntegrationKeySet bool `json:"integration_key_set,omitempty"`
@@ -4780,13 +5149,28 @@ type PublicTokenInfo struct {
 	Comment string `json:"comment,omitempty"`
 	// Server time (in epoch milliseconds) when the token was created.
 	CreationTime int64 `json:"creation_time,omitempty"`
+	// Output only. Set only in the CreateToken response, where it echoes the
+	// request's `disable_autoscoping` so a declarative client reads back
+	// exactly what it sent. ListTokens leaves it unset and reports
+	// `autoscope_state` instead: a token created with scopes and
+	// `disable_autoscoping` true is `AUTOSCOPE_STATE_USER_SELECTED`, so a value
+	// derived from the state would contradict the input. To change it, use the
+	// `disable_autoscoping` request field of UpdateToken; it is not accepted in
+	// `update_mask`.
+	DisableAutoscoping bool `json:"disable_autoscoping,omitempty"`
+	// Output only. Scopes the server enforces for this token. Equal to `scopes`
+	// unless autoscoping has reduced the token's access, in which case `scopes`
+	// keeps what the user declared and this field holds the reduced set.
+	EffectiveScopes []string `json:"effective_scopes,omitempty"`
 	// Server time (in epoch milliseconds) when the token will expire, or -1 if
 	// not applicable.
 	ExpiryTime int64 `json:"expiry_time,omitempty"`
 	// Output only. Inferred API path scopes collected for this token when
 	// autoscope is enabled.
 	InferredScopes []string `json:"inferred_scopes,omitempty"`
-	// Scope of the token was created with, if applicable.
+	// Scopes the user declared for the token, if applicable. Empty when
+	// autoscoping reduced the token's access; `effective_scopes` holds the
+	// scopes the server enforces.
 	Scopes []string `json:"scopes,omitempty"`
 	// The ID of this token.
 	TokenId string `json:"token_id,omitempty"`
@@ -4824,7 +5208,15 @@ type RestrictWorkspaceAdminsMessage struct {
 	// When true, workspace admins cannot create governance tags. ALLOW_ALL
 	// status does not override this; they are independent.
 	DisableGovTagCreation bool `json:"disable_gov_tag_creation,omitempty"`
-
+	// Controls what workspace admins can do with service principal tokens and
+	// job identities. With ALLOW_ALL, workspace admins can create personal
+	// access tokens on behalf of any service principal in the workspace, change
+	// a job owner to any workspace user, and set a job's run_as identity to any
+	// workspace user or to a service principal they have the Service Principal
+	// User role on. With RESTRICT_TOKENS_AND_JOB_RUN_AS, they can only create
+	// tokens for service principals they have the Service Principal User role
+	// on, change a job owner to themselves, and set run_as to themselves or to
+	// a service principal they have that role on.
 	Status RestrictWorkspaceAdminsMessageStatus `json:"status"`
 
 	ForceSendFields []string `json:"-" url:"-"`
@@ -4913,16 +5305,99 @@ func (s *RevokeTokenRequest) UnmarshalJSON(b []byte) error {
 	return marshal.Unmarshal(b, s)
 }
 
+// Configures a ServiceNow destination. Notifications are posted as records to
+// the table at url through the ServiceNow Table API. Databricks authenticates
+// with an access token that it obtains from oauth_token_url using the OAuth 2.0
+// client credentials grant.
+type ServiceNowConfig struct {
+	// [Input-Only] OAuth 2.0 client ID of the ServiceNow OAuth application.
+	OauthClientId string `json:"oauth_client_id,omitempty"`
+	// [Output-Only] Whether OAuth client ID is set.
+	OauthClientIdSet bool `json:"oauth_client_id_set,omitempty"`
+	// [Input-Only] OAuth 2.0 client secret of the ServiceNow OAuth application.
+	OauthClientSecret string `json:"oauth_client_secret,omitempty"`
+	// [Output-Only] Whether OAuth client secret is set.
+	OauthClientSecretSet bool `json:"oauth_client_secret_set,omitempty"`
+	// [Input-Only] HTTPS token endpoint of the ServiceNow OAuth application.
+	// Must not contain credentials.
+	OauthTokenUrl string `json:"oauth_token_url,omitempty"`
+	// [Output-Only] Whether OAuth token URL is set.
+	OauthTokenUrlSet bool `json:"oauth_token_url_set,omitempty"`
+	// Scope of the table at url. Unset means application-scoped.
+	TableScope ServiceNowTableScope `json:"table_scope,omitempty"`
+	// [Input-Only] HTTPS Table API URL of the table that receives the records.
+	// Must not contain credentials.
+	Url string `json:"url,omitempty"`
+	// [Output-Only] Whether URL is set.
+	UrlSet bool `json:"url_set,omitempty"`
+
+	ForceSendFields []string `json:"-" url:"-"`
+}
+
+func (s *ServiceNowConfig) UnmarshalJSON(b []byte) error {
+	return marshal.Unmarshal(b, s)
+}
+
+func (s ServiceNowConfig) MarshalJSON() ([]byte, error) {
+	return marshal.Marshal(s)
+}
+
+// Scope of the ServiceNow table that a ServiceNow destination posts records to.
+type ServiceNowTableScope string
+
+const ServiceNowTableScopeServiceNowTableScopeApplication ServiceNowTableScope = `SERVICE_NOW_TABLE_SCOPE_APPLICATION`
+
+const ServiceNowTableScopeServiceNowTableScopeGlobal ServiceNowTableScope = `SERVICE_NOW_TABLE_SCOPE_GLOBAL`
+
+// String representation for [fmt.Print]
+func (f *ServiceNowTableScope) String() string {
+	return string(*f)
+}
+
+// Set raw string value and validate it against allowed values
+func (f *ServiceNowTableScope) Set(v string) error {
+	switch v {
+	case `SERVICE_NOW_TABLE_SCOPE_APPLICATION`, `SERVICE_NOW_TABLE_SCOPE_GLOBAL`:
+		*f = ServiceNowTableScope(v)
+		return nil
+	default:
+		return fmt.Errorf(`value "%s" is not one of "SERVICE_NOW_TABLE_SCOPE_APPLICATION", "SERVICE_NOW_TABLE_SCOPE_GLOBAL"`, v)
+	}
+}
+
+// Values returns all possible values for ServiceNowTableScope.
+//
+// There is no guarantee on the order of the values in the slice.
+func (f *ServiceNowTableScope) Values() []ServiceNowTableScope {
+	return []ServiceNowTableScope{
+		ServiceNowTableScopeServiceNowTableScopeApplication,
+		ServiceNowTableScopeServiceNowTableScopeGlobal,
+	}
+}
+
+// Type always returns ServiceNowTableScope to satisfy [pflag.Value] interface
+func (f *ServiceNowTableScope) Type() string {
+	return "ServiceNowTableScope"
+}
+
+// Configures a Slack destination. Notifications are posted to the incoming
+// webhook url, which is required. A bot oauth_token and channel_id can
+// optionally be set together to post to the channel through the Slack API.
 type SlackConfig struct {
-	// [Input-Only] Slack channel ID for notifications.
+	// [Input-Only] ID of the Slack channel that notifications are posted to
+	// through the Slack API. Optional; set it together with oauth_token.
 	ChannelId string `json:"channel_id,omitempty"`
 	// [Output-Only] Whether channel ID is set.
 	ChannelIdSet bool `json:"channel_id_set,omitempty"`
-	// [Input-Only] OAuth token for Slack authentication.
+	// [Input-Only] Slack bot OAuth token (xoxb-...). Optional; when set
+	// together with channel_id, notifications are posted to that channel
+	// through the Slack API.
 	OauthToken string `json:"oauth_token,omitempty"`
 	// [Output-Only] Whether OAuth token is set.
 	OauthTokenSet bool `json:"oauth_token_set,omitempty"`
-	// [Input-Only] URL for Slack destination.
+	// [Input-Only] Slack incoming webhook URL that notifications are posted to.
+	// Must be an HTTPS URL. The URL is required even when oauth_token and
+	// channel_id are set.
 	Url string `json:"url,omitempty"`
 	// [Output-Only] Whether URL is set.
 	UrlSet bool `json:"url_set,omitempty"`
@@ -5039,6 +5514,19 @@ type TokenInfo struct {
 	CreatedByUsername string `json:"created_by_username,omitempty"`
 	// Timestamp when the token was created.
 	CreationTime int64 `json:"creation_time,omitempty"`
+	// Output only. Set only in the CreateOnBehalfOfToken and UpdateToken
+	// responses, where it echoes the request's `disable_autoscoping` so a
+	// declarative client reads back exactly what it sent. GetToken, ListTokens
+	// and the account token report leave it unset and report `autoscope_state`
+	// instead: a token created with scopes and `disable_autoscoping` true is
+	// `AUTOSCOPE_STATE_USER_SELECTED`, so a value derived from the state would
+	// contradict the input. To change it, use the `disable_autoscoping` request
+	// field of UpdateToken; it is not accepted in `update_mask`.
+	DisableAutoscoping bool `json:"disable_autoscoping,omitempty"`
+	// Output only. Scopes the server enforces for this token. Equal to `scopes`
+	// unless autoscoping has reduced the token's access, in which case `scopes`
+	// keeps what the user declared and this field holds the reduced set.
+	EffectiveScopes []string `json:"effective_scopes,omitempty"`
 	// Timestamp when the token expires.
 	ExpiryTime int64 `json:"expiry_time,omitempty"`
 	// Output only. Inferred API path scopes collected for this token when
@@ -5049,7 +5537,9 @@ type TokenInfo struct {
 	LastUsedDay int64 `json:"last_used_day,omitempty"`
 	// User ID of the user that owns the token.
 	OwnerId int64 `json:"owner_id,omitempty"`
-	// Scope of the token was created with, if applicable.
+	// Scopes the user declared for the token, if applicable. Empty when
+	// autoscoping reduced the token's access; `effective_scopes` holds the
+	// scopes the server enforces.
 	Scopes []string `json:"scopes,omitempty"`
 	// ID of the token.
 	TokenId string `json:"token_id,omitempty"`
@@ -5755,6 +6245,19 @@ func (s *UpdateNccPrivateEndpointRuleRequest) UnmarshalJSON(b []byte) error {
 	return marshal.Unmarshal(b, s)
 }
 
+type UpdateNetworkConnectivityConfigRequest struct {
+	// The network connectivity configuration fields to update.
+	NetworkConnectivityConfig NetworkConnectivityConfiguration `json:"network_connectivity_config"`
+	// Your Network Connectivity Configuration ID.
+	NetworkConnectivityConfigId string `json:"-" url:"-"`
+	// Must contain at least one of `name` or `billing_workspace_id`.
+	UpdateMask fieldmask.FieldMask `json:"-" url:"update_mask"`
+}
+
+func (s *UpdateNetworkConnectivityConfigRequest) UnmarshalJSON(b []byte) error {
+	return marshal.Unmarshal(b, s)
+}
+
 type UpdateNetworkPolicyRequest struct {
 	// Updated network policy configuration details.
 	NetworkPolicy AccountNetworkPolicy `json:"network_policy"`
@@ -5772,7 +6275,7 @@ type UpdateNotificationDestinationRequest struct {
 	Config *Config `json:"config,omitempty"`
 	// The display name for the notification destination.
 	DisplayName string `json:"display_name,omitempty"`
-	// UUID identifying notification destination.
+	// A UUID identifying the notification destination.
 	Id string `json:"-" url:"-"`
 
 	ForceSendFields []string `json:"-" url:"-"`
@@ -5900,6 +6403,17 @@ func (s *UpdateSqlResultsDownloadRequest) UnmarshalJSON(b []byte) error {
 // For the list of supported token scopes, see
 // https://docs.databricks.com/api/workspace/api/scopes.
 type UpdateTokenManagementRequest struct {
+	// Whether to opt this token out of autoscoping. Requires the PAT
+	// autoscoping preview for the workspace; otherwise the request fails with
+	// `PERMISSION_DENIED`. This field is not part of `token` or `update_mask`.
+	// True stops autoscoping; if `scopes` is also updated, the token keeps
+	// those scopes. True without `scopes` is rejected for a token whose scopes
+	// autoscoping already reduced. False is accepted but can't turn autoscoping
+	// back on, so it is rejected for a token whose autoscoping is disabled
+	// unless `scopes` is also updated. Setting `scopes` disables autoscoping on
+	// its own.
+	DisableAutoscoping bool `json:"disable_autoscoping,omitempty"`
+
 	Token TokenInfo `json:"token"`
 	// ID of the token.
 	TokenId string `json:"-" url:"-"`
@@ -5918,15 +6432,32 @@ type UpdateTokenManagementRequest struct {
 	// wildcards, as it can lead to unintended results if the API changes in the
 	// future.
 	UpdateMask fieldmask.FieldMask `json:"update_mask"`
+
+	ForceSendFields []string `json:"-" url:"-"`
 }
 
 func (s *UpdateTokenManagementRequest) UnmarshalJSON(b []byte) error {
 	return marshal.Unmarshal(b, s)
 }
 
+func (s UpdateTokenManagementRequest) MarshalJSON() ([]byte, error) {
+	return marshal.Marshal(s)
+}
+
 // For the list of supported token scopes, see
 // https://docs.databricks.com/api/workspace/api/scopes.
 type UpdateTokenRequest struct {
+	// Whether to opt this token out of autoscoping. Requires the PAT
+	// autoscoping preview for the workspace; otherwise the request fails with
+	// `PERMISSION_DENIED`. This field is not part of `token` or `update_mask`.
+	// True stops autoscoping; if `scopes` is also updated, the token keeps
+	// those scopes. True without `scopes` is rejected for a token whose scopes
+	// autoscoping already reduced. False is accepted but can't turn autoscoping
+	// back on, so it is rejected for a token whose autoscoping is disabled
+	// unless `scopes` is also updated. Setting `scopes` disables autoscoping on
+	// its own.
+	DisableAutoscoping bool `json:"disable_autoscoping,omitempty"`
+
 	Token PublicTokenInfo `json:"token"`
 	// The SHA-256 hash of the token to be updated.
 	TokenId string `json:"-" url:"-"`
@@ -5945,10 +6476,16 @@ type UpdateTokenRequest struct {
 	// wildcards, as it can lead to unintended results if the API changes in the
 	// future.
 	UpdateMask fieldmask.FieldMask `json:"update_mask"`
+
+	ForceSendFields []string `json:"-" url:"-"`
 }
 
 func (s *UpdateTokenRequest) UnmarshalJSON(b []byte) error {
 	return marshal.Unmarshal(b, s)
+}
+
+func (s UpdateTokenRequest) MarshalJSON() ([]byte, error) {
+	return marshal.Marshal(s)
 }
 
 type UpdateTokenResponse struct {

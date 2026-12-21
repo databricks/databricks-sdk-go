@@ -1,6 +1,6 @@
 // Code generated from OpenAPI specs by Databricks SDK Generator. DO NOT EDIT.
 
-// These APIs allow you to manage Cluster Policies, Clusters, Command Execution, Global Init Scripts, Instance Pools, Instance Profiles, Libraries, Policy Compliance For Clusters, Policy Families, etc.
+// These APIs allow you to manage Cluster Policies, Clusters, Command Execution, Global Init Scripts, Instance Pools, Instance Profiles, Libraries, Policy Compliance For Clusters, Policy Families, Serverless Compute Service, etc.
 package compute
 
 import (
@@ -312,11 +312,13 @@ type ClustersInterface interface {
 	EventsAll(ctx context.Context, request GetEvents) ([]ClusterEvent, error)
 
 	// Retrieves the information for a cluster given its identifier. Clusters can be
-	// described while they are running, or up to 60 days after they are terminated.
+	// described while they are running, or up to 30 days after they are terminated.
+	// Pinned clusters can be described indefinitely.
 	Get(ctx context.Context, request GetClusterRequest) (*ClusterDetails, error)
 
 	// Retrieves the information for a cluster given its identifier. Clusters can be
-	// described while they are running, or up to 60 days after they are terminated.
+	// described while they are running, or up to 30 days after they are terminated.
+	// Pinned clusters can be described indefinitely.
 	GetByClusterId(ctx context.Context, clusterId string) (*ClusterDetails, error)
 
 	// Gets the permission levels that a user can have on an object.
@@ -820,7 +822,8 @@ func (a *ClustersAPI) EditAndWait(ctx context.Context, editCluster EditCluster, 
 }
 
 // Retrieves the information for a cluster given its identifier. Clusters can be
-// described while they are running, or up to 60 days after they are terminated.
+// described while they are running, or up to 30 days after they are terminated.
+// Pinned clusters can be described indefinitely.
 func (a *ClustersAPI) GetByClusterId(ctx context.Context, clusterId string) (*ClusterDetails, error) {
 	return a.clustersImpl.Get(ctx, GetClusterRequest{
 		ClusterId: clusterId,
@@ -1155,6 +1158,11 @@ type CommandExecutionInterface interface {
 	// Cancels a currently running command within an execution context.
 	//
 	// The command ID is obtained from a prior successful call to __execute__.
+	// Cancellation is asynchronous: this method returns once the request is
+	// accepted, and the command moves through the `Cancelling` status before
+	// reaching a terminal one. Poll __commandStatus__ to observe the outcome; a
+	// cancelled command ends in the `Finished` status with an `error` result that
+	// describes the cancellation.
 	Cancel(ctx context.Context, cancelCommand CancelCommand) (*WaitCommandStatusCommandExecutionCancelled[struct{}], error)
 
 	// Calls [CommandExecutionAPIInterface.Cancel] and waits to reach Cancelled state
@@ -1168,15 +1176,26 @@ type CommandExecutionInterface interface {
 	// Gets the status of and, if available, the results from a currently executing
 	// command.
 	//
-	// The command ID is obtained from a prior successful call to __execute__.
+	// The command ID is obtained from a prior successful call to __execute__. Poll
+	// this method until the status is one of the terminal values `Finished`,
+	// `Error` or `Cancelled`; the `results` field is populated only once the
+	// command has reached a terminal status.
 	CommandStatus(ctx context.Context, request CommandStatusRequest) (*CommandStatusResponse, error)
 
 	// Gets the status for an execution context.
+	//
+	// After __Create__, poll this method until the status is `Running` or `Error`.
+	// Requests for a context that has been deleted fail with an error instead of
+	// returning a status.
 	ContextStatus(ctx context.Context, request ContextStatusRequest) (*ContextStatusResponse, error)
 
 	// Creates an execution context for running cluster commands.
 	//
-	// If successful, this method returns the ID of the new execution context.
+	// If successful, this method returns the ID of the new execution context. The
+	// context may still be initializing when this method returns, so poll
+	// __contextStatus__ until the status is `Running` before running commands in
+	// it. This method and the other methods of this API require the CAN ATTACH TO
+	// permission on the cluster.
 	Create(ctx context.Context, createContext CreateContext) (*WaitContextStatusCommandExecutionRunning[Created], error)
 
 	// Calls [CommandExecutionAPIInterface.Create] and waits to reach Running state
@@ -1188,13 +1207,19 @@ type CommandExecutionInterface interface {
 	CreateAndWait(ctx context.Context, createContext CreateContext, options ...retries.Option[ContextStatusResponse]) (*ContextStatusResponse, error)
 
 	// Deletes an execution context.
+	//
+	// Delete contexts you no longer need, because a cluster can host only a limited
+	// number of execution contexts at a time. Deleting a context that no longer
+	// exists succeeds, so the call is safe to retry.
 	Destroy(ctx context.Context, request DestroyContext) error
 
 	// Runs a cluster command in the given execution context, using the provided
 	// language.
 	//
 	// If successful, it returns an ID for tracking the status of the command's
-	// execution.
+	// execution. This method returns as soon as the command is accepted, so poll
+	// __commandStatus__ with the returned ID to wait for the command to finish and
+	// to read its results.
 	Execute(ctx context.Context, command Command) (*WaitCommandStatusCommandExecutionFinishedOrError[Created], error)
 
 	// Calls [CommandExecutionAPIInterface.Execute] and waits to reach Finished or Error state
@@ -1399,6 +1424,11 @@ func (w *WaitCommandStatusCommandExecutionFinishedOrError[R]) GetWithTimeout(tim
 // Cancels a currently running command within an execution context.
 //
 // The command ID is obtained from a prior successful call to __execute__.
+// Cancellation is asynchronous: this method returns once the request is
+// accepted, and the command moves through the `Cancelling` status before
+// reaching a terminal one. Poll __commandStatus__ to observe the outcome; a
+// cancelled command ends in the `Finished` status with an `error` result that
+// describes the cancellation.
 func (a *CommandExecutionAPI) Cancel(ctx context.Context, cancelCommand CancelCommand) (*WaitCommandStatusCommandExecutionCancelled[struct{}], error) {
 	err := a.commandExecutionImpl.Cancel(ctx, cancelCommand)
 	if err != nil {
@@ -1446,7 +1476,11 @@ func (a *CommandExecutionAPI) CancelAndWait(ctx context.Context, cancelCommand C
 
 // Creates an execution context for running cluster commands.
 //
-// If successful, this method returns the ID of the new execution context.
+// If successful, this method returns the ID of the new execution context. The
+// context may still be initializing when this method returns, so poll
+// __contextStatus__ until the status is `Running` before running commands in
+// it. This method and the other methods of this API require the CAN ATTACH TO
+// permission on the cluster.
 func (a *CommandExecutionAPI) Create(ctx context.Context, createContext CreateContext) (*WaitContextStatusCommandExecutionRunning[Created], error) {
 	created, err := a.commandExecutionImpl.Create(ctx, createContext)
 	if err != nil {
@@ -1495,7 +1529,9 @@ func (a *CommandExecutionAPI) CreateAndWait(ctx context.Context, createContext C
 // language.
 //
 // If successful, it returns an ID for tracking the status of the command's
-// execution.
+// execution. This method returns as soon as the command is accepted, so poll
+// __commandStatus__ with the returned ID to wait for the command to finish and
+// to read its results.
 func (a *CommandExecutionAPI) Execute(ctx context.Context, command Command) (*WaitCommandStatusCommandExecutionFinishedOrError[Created], error) {
 	created, err := a.commandExecutionImpl.Execute(ctx, command)
 	if err != nil {
@@ -1543,7 +1579,8 @@ func (a *CommandExecutionAPI) ExecuteAndWait(ctx context.Context, command Comman
 
 type GlobalInitScriptsInterface interface {
 
-	// Creates a new global init script in this workspace.
+	// Creates a new global init script in this workspace. The number of global init
+	// scripts per workspace is limited.
 	Create(ctx context.Context, request GlobalInitScriptCreateRequest) (*CreateResponse, error)
 
 	// Deletes a global init script.
@@ -1699,7 +1736,12 @@ type InstancePoolsInterface interface {
 	// terminated asynchronously.
 	DeleteByInstancePoolId(ctx context.Context, instancePoolId string) error
 
-	// Modifies the configuration of an existing instance pool.
+	// Modifies the configuration of an existing instance pool. Settings that are
+	// fixed at creation, such as the node type, cannot be changed and the request
+	// fails if it attempts to change one. Omitted `min_idle_instances`,
+	// `max_capacity` and `idle_instance_autotermination_minutes` are reset to their
+	// defaults; omitted `custom_tags` keep their current value. On Azure, an
+	// omitted `azure_attributes.capacity_reservation_group` is removed.
 	Edit(ctx context.Context, request EditInstancePool) error
 
 	// Retrieve the information for an instance pool based on its identifier.
@@ -1956,14 +1998,20 @@ func (a *InstanceProfilesAPI) RemoveByInstanceProfileArn(ctx context.Context, in
 type LibrariesInterface interface {
 	librariesAPIUtilities
 
-	// Get the status of all libraries on all clusters. A status is returned for all
-	// libraries installed on this cluster via the API or the libraries UI.
+	// Get the status of all libraries on all clusters in the workspace. A status is
+	// returned for all libraries installed on each cluster via the API or the
+	// libraries UI. If the workspace has more library statuses than the response
+	// limit allows, the request fails; call the per-cluster status method for each
+	// cluster instead.
 	//
 	// This method is generated by Databricks SDK Code Generator.
 	AllClusterStatuses(ctx context.Context) listing.Iterator[ClusterLibraryStatuses]
 
-	// Get the status of all libraries on all clusters. A status is returned for all
-	// libraries installed on this cluster via the API or the libraries UI.
+	// Get the status of all libraries on all clusters in the workspace. A status is
+	// returned for all libraries installed on each cluster via the API or the
+	// libraries UI. If the workspace has more library statuses than the response
+	// limit allows, the request fails; call the per-cluster status method for each
+	// cluster instead.
 	//
 	// This method is generated by Databricks SDK Code Generator.
 	AllClusterStatusesAll(ctx context.Context) ([]ClusterLibraryStatuses, error)
@@ -1973,8 +2021,8 @@ type LibrariesInterface interface {
 	// order of returned libraries is as follows: 1. Libraries set to be installed
 	// on this cluster, in the order that the libraries were added to the cluster,
 	// are returned first. 2. Libraries that were previously requested to be
-	// installed on this cluster or, but are now marked for removal, in no
-	// particular order, are returned last.
+	// installed on this cluster but are now marked for removal, in no particular
+	// order, are returned last.
 	//
 	// This method is generated by Databricks SDK Code Generator.
 	ClusterStatus(ctx context.Context, request ClusterStatus) listing.Iterator[LibraryFullStatus]
@@ -1984,8 +2032,8 @@ type LibrariesInterface interface {
 	// order of returned libraries is as follows: 1. Libraries set to be installed
 	// on this cluster, in the order that the libraries were added to the cluster,
 	// are returned first. 2. Libraries that were previously requested to be
-	// installed on this cluster or, but are now marked for removal, in no
-	// particular order, are returned last.
+	// installed on this cluster but are now marked for removal, in no particular
+	// order, are returned last.
 	//
 	// This method is generated by Databricks SDK Code Generator.
 	ClusterStatusAll(ctx context.Context, request ClusterStatus) ([]LibraryFullStatus, error)
@@ -1995,8 +2043,8 @@ type LibrariesInterface interface {
 	// order of returned libraries is as follows: 1. Libraries set to be installed
 	// on this cluster, in the order that the libraries were added to the cluster,
 	// are returned first. 2. Libraries that were previously requested to be
-	// installed on this cluster or, but are now marked for removal, in no
-	// particular order, are returned last.
+	// installed on this cluster but are now marked for removal, in no particular
+	// order, are returned last.
 	ClusterStatusByClusterId(ctx context.Context, clusterId string) (*ClusterLibraryStatuses, error)
 
 	// Add libraries to install on a cluster. The installation is asynchronous; it
@@ -2042,8 +2090,8 @@ type LibrariesAPI struct {
 // order of returned libraries is as follows: 1. Libraries set to be installed
 // on this cluster, in the order that the libraries were added to the cluster,
 // are returned first. 2. Libraries that were previously requested to be
-// installed on this cluster or, but are now marked for removal, in no
-// particular order, are returned last.
+// installed on this cluster but are now marked for removal, in no particular
+// order, are returned last.
 func (a *LibrariesAPI) ClusterStatusByClusterId(ctx context.Context, clusterId string) (*ClusterLibraryStatuses, error) {
 	return a.librariesImpl.internalClusterStatus(ctx, ClusterStatus{
 		ClusterId: clusterId,
@@ -2175,4 +2223,61 @@ func (a *PolicyFamiliesAPI) GetByPolicyFamilyId(ctx context.Context, policyFamil
 	return a.policyFamiliesImpl.Get(ctx, GetPolicyFamilyRequest{
 		PolicyFamilyId: policyFamilyId,
 	})
+}
+
+type ServerlessComputeServiceInterface interface {
+
+	// Creates a custom compute policy in the workspace.
+	CreateComputePolicy(ctx context.Context, request CreateComputePolicyRequest) (*ComputePolicy, error)
+
+	// Deletes a custom compute policy in the workspace. Default
+	// (system-provisioned) policies cannot be deleted.
+	DeleteComputePolicy(ctx context.Context, request DeleteComputePolicyRequest) error
+
+	// Retrieves a compute policy by its ID.
+	GetComputePolicy(ctx context.Context, request GetComputePolicyRequest) (*ComputePolicy, error)
+
+	// Lists Interactive serverless computes that the caller can use or manage.
+	// Results are returned in an unspecified order.
+	//
+	// This method is generated by Databricks SDK Code Generator.
+	List(ctx context.Context, request ListServerlessComputesRequest) listing.Iterator[ServerlessCompute]
+
+	// Lists Interactive serverless computes that the caller can use or manage.
+	// Results are returned in an unspecified order.
+	//
+	// This method is generated by Databricks SDK Code Generator.
+	ListAll(ctx context.Context, request ListServerlessComputesRequest) ([]ServerlessCompute, error)
+
+	// Lists compute policies in the workspace. Results are returned in an
+	// unspecified order; callers should sort client-side if a specific order is
+	// needed.
+	//
+	// This method is generated by Databricks SDK Code Generator.
+	ListComputePolicies(ctx context.Context, request ListComputePoliciesRequest) listing.Iterator[ComputePolicy]
+
+	// Lists compute policies in the workspace. Results are returned in an
+	// unspecified order; callers should sort client-side if a specific order is
+	// needed.
+	//
+	// This method is generated by Databricks SDK Code Generator.
+	ListComputePoliciesAll(ctx context.Context, request ListComputePoliciesRequest) ([]ComputePolicy, error)
+
+	// Updates a custom compute policy in the workspace. The display_name and
+	// allowed_compute_products are mutable; use update_mask to control which fields
+	// change. Default (system-provisioned) policies cannot be updated.
+	UpdateComputePolicy(ctx context.Context, request UpdateComputePolicyRequest) (*ComputePolicy, error)
+}
+
+func NewServerlessComputeService(client *client.DatabricksClient) *ServerlessComputeServiceAPI {
+	return &ServerlessComputeServiceAPI{
+		serverlessComputeServiceImpl: serverlessComputeServiceImpl{
+			client: client,
+		},
+	}
+}
+
+// ServerlessCompute Service API.
+type ServerlessComputeServiceAPI struct {
+	serverlessComputeServiceImpl
 }
