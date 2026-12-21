@@ -203,6 +203,10 @@ type IncludeAssetSelector struct {
 	// Fully qualified name of a Unity Catalog schema whose tables the agent
 	// monitors, in the format `catalog.schema`. Supports up to 500 schema
 	// selectors per scope list.
+	//
+	// Newly added schemas must be accessible to the caller and have Data
+	// Quality Monitoring (DQM) enabled. This API does not enable DQM. Without
+	// DQM, ZeroOps cannot detect data quality issues in the schema.
 	Schema string `json:"schema,omitempty"`
 	// Selects assets carrying this tag. Supports up to 10 tag selectors per
 	// scope list.
@@ -582,7 +586,7 @@ type ZeroOpsAgent struct {
 	//
 	// The agent can monitor assets and query data only if the `run_as` identity
 	// can access them.
-	RunAs ExecutionIdentity `json:"run_as"`
+	RunAs *ExecutionIdentity `json:"run_as,omitempty"`
 	// Rules defining which assets the agent monitors. If the scope is omitted
 	// or its inclusion list is empty, the agent does not monitor any assets.
 	// When determining the scope, all "include" rules are applied first, and

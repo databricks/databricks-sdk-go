@@ -1,5 +1,28 @@
 # Version changelog
 
+## Release v0.214.0 (2026-12-21)
+
+### Bug Fixes
+* Redact the `X-Databricks-Azure-SP-Management-Token` and `X-Databricks-GCP-SA-Access-Token` headers in the request log that the SDK adds to the error for an unexpected response. Azure service principal and Google service account authentication set these headers, and the log printed their tokens in plain text.
+* Close the response body of the `/aad/auth` request that resolves the Azure tenant ID. Each Azure configuration without `azure_tenant_id` leaked one HTTP connection when it was resolved.
+
+### API Changes
+* Add [knowledge](https://pkg.go.dev/github.com/databricks/databricks-sdk-go/service/knowledge) package.
+* Add [w.Knowledge](https://pkg.go.dev/github.com/databricks/databricks-sdk-go/service/knowledge#KnowledgeAPI) workspace-level service.
+* Add `TargetQpsIncrease` and `TargetQpsRecommendation` fields for [aisearch.EndpointGuidance](https://pkg.go.dev/github.com/databricks/databricks-sdk-go/service/aisearch#EndpointGuidance).
+* Add `IncludeWarnings` and `IncludeTargetQpsRecommendation` fields for [aisearch.GetEndpointRequest](https://pkg.go.dev/github.com/databricks/databricks-sdk-go/service/aisearch#GetEndpointRequest).
+* Add `ScanIntegrityProtected`, `ScanSuppressedFindingsCount` and `ScanVulnerabilityDbUpdateTime` fields for [apps.AppDeployment](https://pkg.go.dev/github.com/databricks/databricks-sdk-go/service/apps#AppDeployment).
+* Add `Aliases`, `Category`, `CvssScore`, `CvssVector`, `FixedVersion`, `InstalledVersion`, `Purl` and `SuppressedInSource` fields for [apps.AppDeploymentScanFinding](https://pkg.go.dev/github.com/databricks/databricks-sdk-go/service/apps#AppDeploymentScanFinding).
+* Add `ServingEndpointIds` field for [dashboards.GetPublishedDashboardTokenInfoRequest](https://pkg.go.dev/github.com/databricks/databricks-sdk-go/service/dashboards#GetPublishedDashboardTokenInfoRequest).
+* Add `EffectiveEventRecoveryQueue`, `EffectiveHealthChecks`, `EventRecoveryQueue` and `HealthChecks` fields for [lakewatch.Datasource](https://pkg.go.dev/github.com/databricks/databricks-sdk-go/service/lakewatch#Datasource).
+* Add `ManagedClientApplication` field for [settings.CustomerFacingIngressNetworkPolicyPublicRequestOrigin](https://pkg.go.dev/github.com/databricks/databricks-sdk-go/service/settings#CustomerFacingIngressNetworkPolicyPublicRequestOrigin).
+* Add `UsePath` enum value for [catalog.Privilege](https://pkg.go.dev/github.com/databricks/databricks-sdk-go/service/catalog#Privilege).
+* Add `CostOptimized` enum value for [jobs.PerformanceTarget](https://pkg.go.dev/github.com/databricks/databricks-sdk-go/service/jobs#PerformanceTarget).
+* [Breaking] Change `State` field for [sharing.AssetGlobalDistributionStatus](https://pkg.go.dev/github.com/databricks/databricks-sdk-go/service/sharing#AssetGlobalDistributionStatus) to type [sharing.AssetGlobalDistributionStatusState](https://pkg.go.dev/github.com/databricks/databricks-sdk-go/service/sharing#AssetGlobalDistributionStatusState).
+* [Breaking] Change `State` field for [sharing.ProviderShareAssetGlobalDistributionStatus](https://pkg.go.dev/github.com/databricks/databricks-sdk-go/service/sharing#ProviderShareAssetGlobalDistributionStatus) to type [sharing.AssetGlobalDistributionStatusState](https://pkg.go.dev/github.com/databricks/databricks-sdk-go/service/sharing#AssetGlobalDistributionStatusState).
+* [Breaking] Change `RunAs` field for [zeroops.ZeroOpsAgent](https://pkg.go.dev/github.com/databricks/databricks-sdk-go/service/zeroops#ZeroOpsAgent) to no longer be required.
+* Change `RunAs` field for [zeroops.ZeroOpsAgent](https://pkg.go.dev/github.com/databricks/databricks-sdk-go/service/zeroops#ZeroOpsAgent) to no longer be required.
+
 ## Release v0.213.0 (2026-12-17)
 
 ### Bug Fixes
