@@ -5205,6 +5205,9 @@ func (s *ReplaceIpAccessList) UnmarshalJSON(b []byte) error {
 }
 
 type RestrictWorkspaceAdminsMessage struct {
+	// When true, workspace admins cannot create discovery domains. ALLOW_ALL
+	// status does not override this; they are independent.
+	DisableDomainCreation bool `json:"disable_domain_creation,omitempty"`
 	// When true, workspace admins cannot create governance tags. ALLOW_ALL
 	// status does not override this; they are independent.
 	DisableGovTagCreation bool `json:"disable_gov_tag_creation,omitempty"`

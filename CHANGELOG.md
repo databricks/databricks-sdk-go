@@ -1,5 +1,15 @@
 # Version changelog
 
+## Release v0.215.0 (2026-12-22)
+
+### API Changes
+* Add `ComputeType` and `EffectiveComputeType` fields for [apps.App](https://pkg.go.dev/github.com/databricks/databricks-sdk-go/service/apps#App).
+* Add `DetectDataChangesColumn` and `IncrementalRefreshDatetimeColumn` fields for [jobs.PowerBiTable](https://pkg.go.dev/github.com/databricks/databricks-sdk-go/service/jobs#PowerBiTable).
+* Add `IncrementalRefreshConfig` field for [jobs.PowerBiTask](https://pkg.go.dev/github.com/databricks/databricks-sdk-go/service/jobs#PowerBiTask).
+* Add `DisableDomainCreation` field for [settings.RestrictWorkspaceAdminsMessage](https://pkg.go.dev/github.com/databricks/databricks-sdk-go/service/settings#RestrictWorkspaceAdminsMessage).
+* Add `DisableDomainCreation` field for [settingsv2.RestrictWorkspaceAdminsMessage](https://pkg.go.dev/github.com/databricks/databricks-sdk-go/service/settingsv2#RestrictWorkspaceAdminsMessage).
+* [Breaking] Remove `Finalizing` enum value for [aifunctions.BatchStatus](https://pkg.go.dev/github.com/databricks/databricks-sdk-go/service/aifunctions#BatchStatus).
+
 ## Release v0.214.0 (2026-12-21)
 
 ### Bug Fixes
