@@ -45,8 +45,9 @@ type ComputeSpec struct {
 	// [compute sizes]: https://docs.databricks.com/en/compute/serverless/sandbox#compute-size
 	Cpu float64 `json:"cpu,omitempty"`
 	// Idle time after which the sandbox is automatically stopped. Unset or 0
-	// disables inactivity auto-stop. Negative values are rejected. Can be
-	// changed on an existing sandbox with UpdateSandbox.
+	// disables inactivity auto-stop. Otherwise the minimum is 30s; shorter and
+	// negative values are rejected. Can be changed on an existing sandbox with
+	// UpdateSandbox.
 	InactivityTimeout *duration.Duration `json:"inactivity_timeout,omitempty"`
 	// Memory in MiB, set at creation. See [compute sizes].
 	//
@@ -283,11 +284,12 @@ type ExecuteCommandSyncRequest struct {
 	// sandbox's default environment.
 	Envs map[string]string `json:"envs,omitempty"`
 	// Maximum execution duration. If omitted, the service default applies. The
-	// effective limit is bounded by the service maximum and the remaining API
-	// request budget minus response-processing headroom. Expiration returns
-	// TIMED_OUT and terminates the command. The execution limit is separate
-	// from transport deadlines and cleanup. Zero, negative or invalid durations
-	// are rejected with INVALID_ARGUMENT.
+	// whole request, including sandbox startup, is limited to 55 seconds.
+	// Larger values are not rejected. They are lowered automatically to fit the
+	// time left in that limit. Expiration returns TIMED_OUT and terminates the
+	// command. The execution limit is separate from transport deadlines and
+	// cleanup. Zero, negative or invalid durations are rejected with
+	// INVALID_ARGUMENT.
 	ExecutionTimeout *duration.Duration `json:"execution_timeout,omitempty"`
 	// Resource name of the sandbox to run the command in, in the form
 	// `sandboxes/{sandbox_id}`. Bound from the URL path.

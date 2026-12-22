@@ -40,6 +40,13 @@ type App struct {
 	ComputeSize ComputeSize `json:"compute_size,omitempty"`
 	// Status of the compute that runs the app.
 	ComputeStatus *ComputeStatus `json:"compute_status,omitempty"`
+	// The kind of compute the app asks for. LIQUID requires a space.
+	// PROVISIONED is available outside a space and is the default there.
+	// Omitting this field in a space creates a micro app. The kind of compute
+	// can't change after the app is created. This field returns the last value
+	// the client set and is omitted if the client never set it;
+	// effective_compute_type has the kind of compute the app runs on.
+	ComputeType AppComputeType `json:"compute_type,omitempty"`
 	// The creation time of the app. Formatted timestamp in ISO 8601.
 	CreateTime string `json:"create_time,omitempty"`
 	// The email of the user that created the app.
@@ -58,6 +65,9 @@ type App struct {
 	// ID of the budget policy in effect for the app, after Databricks applies
 	// any defaults.
 	EffectiveBudgetPolicyId string `json:"effective_budget_policy_id,omitempty"`
+	// The kind of compute the app runs on. Omitted for a micro app created
+	// without compute_type.
+	EffectiveComputeType AppComputeType `json:"effective_compute_type,omitempty"`
 	// Resources added to the app, plus the resources it inherits from its
 	// space. Empty for apps that are not in a space.
 	EffectiveResources []AppResource `json:"effective_resources,omitempty"`
@@ -184,6 +194,44 @@ func (s *AppAccessControlResponse) UnmarshalJSON(b []byte) error {
 
 func (s AppAccessControlResponse) MarshalJSON() ([]byte, error) {
 	return marshal.Marshal(s)
+}
+
+// The kind of compute an app runs on.
+type AppComputeType string
+
+const AppComputeTypeLiquid AppComputeType = `LIQUID`
+
+const AppComputeTypeProvisioned AppComputeType = `PROVISIONED`
+
+// String representation for [fmt.Print]
+func (f *AppComputeType) String() string {
+	return string(*f)
+}
+
+// Set raw string value and validate it against allowed values
+func (f *AppComputeType) Set(v string) error {
+	switch v {
+	case `LIQUID`, `PROVISIONED`:
+		*f = AppComputeType(v)
+		return nil
+	default:
+		return fmt.Errorf(`value "%s" is not one of "LIQUID", "PROVISIONED"`, v)
+	}
+}
+
+// Values returns all possible values for AppComputeType.
+//
+// There is no guarantee on the order of the values in the slice.
+func (f *AppComputeType) Values() []AppComputeType {
+	return []AppComputeType{
+		AppComputeTypeLiquid,
+		AppComputeTypeProvisioned,
+	}
+}
+
+// Type always returns AppComputeType to satisfy [pflag.Value] interface
+func (f *AppComputeType) Type() string {
+	return "AppComputeType"
 }
 
 // A deployment of an app's source code, taken from a workspace path or a Git
