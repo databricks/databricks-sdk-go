@@ -1061,12 +1061,26 @@ func (s CompletedJob) MarshalJSON() ([]byte, error) {
 }
 
 type Compute struct {
+	// ID of the GPU Pool to run on, `AUTO` to let AI Runtime pick an accessible
+	// pool for the accelerator type, or `ON_DEMAND` for on-demand capacity.
+	// Requires `hardware_accelerator`; a named pool must be accessible in the
+	// workspace and support that accelerator type. An invalid or inaccessible
+	// pool, or `AUTO` with no usable pool, fails the run rather than falling
+	// back to on-demand capacity. When omitted, the notebook's or workspace's
+	// GPU pool setting applies.
+	AcceleratorPoolId string `json:"accelerator_pool_id,omitempty"`
 	// Hardware accelerator configuration for Serverless GPU workloads.
 	HardwareAccelerator compute.HardwareAcceleratorType `json:"hardware_accelerator,omitempty"`
+
+	ForceSendFields []string `json:"-" url:"-"`
 }
 
 func (s *Compute) UnmarshalJSON(b []byte) error {
 	return marshal.Unmarshal(b, s)
+}
+
+func (s Compute) MarshalJSON() ([]byte, error) {
+	return marshal.Marshal(s)
 }
 
 type ComputeConfig struct {
