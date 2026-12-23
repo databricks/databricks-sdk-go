@@ -1,5 +1,13 @@
 # Version changelog
 
+## Release v0.216.0 (2026-12-23)
+
+### API Changes
+* Add `ExecutionMode` field for [dashboards.GenieCreateEvalRunRequest](https://pkg.go.dev/github.com/databricks/databricks-sdk-go/service/dashboards#GenieCreateEvalRunRequest).
+* Add `ConversationId`, `EvaluationNote` and `LlmJudgeReasoning` fields for [dashboards.GenieEvalResultDetails](https://pkg.go.dev/github.com/databricks/databricks-sdk-go/service/dashboards#GenieEvalResultDetails).
+* Add `ExecutionMode` field for [dashboards.GenieEvalRunResponse](https://pkg.go.dev/github.com/databricks/databricks-sdk-go/service/dashboards#GenieEvalRunResponse).
+* Add `AcceleratorPoolId` field for [jobs.Compute](https://pkg.go.dev/github.com/databricks/databricks-sdk-go/service/jobs#Compute).
+
 ## Release v0.215.0 (2026-12-22)
 
 ### API Changes
