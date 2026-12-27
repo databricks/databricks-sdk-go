@@ -10,7 +10,7 @@
 //
 // - [agentkit.AgentKitAPI]: APIs for managing agent memory and durable session state.
 //
-// - [aifunctions.AiFunctionsAPI]: Transform and enrich data with AI on Databricks.
+// - [aifunctions.AiFunctionsAPI]: Transform and enrich data with AI.
 //
 // - [catalog.AiGatewayAPI]: Govern AI workloads in Unity Catalog.
 //
@@ -166,6 +166,8 @@
 //
 // - [genieagents.GenieAgentsAPI]: Genie provides a no-code experience for business users, powered by AI/BI.
 //
+// - [geniemigrate.GenieMigrateAPI]: Use the Genie Migrate API to create and manage migration projects and the source files to convert.
+//
 // - [workspace.GitCredentialsAPI]: Registers personal access token for Databricks to do operations on behalf of the user.
 //
 // - [compute.GlobalInitScriptsAPI]: The Global Init Scripts API enables Workspace administrators to configure global initialization scripts for their workspace.
@@ -187,6 +189,8 @@
 // - [settings.AccountIpAccessListsAPI]: The Accounts IP Access List API enables account admins to configure IP access lists for access to the account console.
 //
 // - [jobs.JobsAPI]: The Jobs API allows you to create, edit, and delete jobs.
+//
+// - [knowledge.KnowledgeAPI]: Create and manage knowledge pages — business terms and concepts organized by domain and linked to tables, dashboards, notebooks, and other assets so users can discover trusted, governed definitions.
 //
 // - [knowledgeassistants.KnowledgeAssistantsAPI]: Manage legacy Knowledge Assistants and related resources.
 //
@@ -376,7 +380,7 @@
 //
 // - [vectorsearch.VectorSearchEndpointsAPI]: **Endpoint**: Represents the compute resources to host AI Search indexes.
 //
-// - [vectorsearch.VectorSearchIndexesAPI]: **Index**: An efficient representation of your embedding vectors that supports real-time and efficient approximate nearest neighbor (ANN) search queries.
+// - [vectorsearch.VectorSearchIndexesAPI]: **Index**: An efficient representation of your data that supports real-time vector (approximate nearest neighbor, ANN), full-text keyword, and hybrid search queries.
 //
 // - [catalog.VolumesAPI]: Volumes are a Unity Catalog (UC) capability for accessing, storing, governing, organizing, and processing files.
 //
@@ -394,6 +398,8 @@
 //
 // - [tags.WorkspaceEntityTagAssignmentsAPI]: Manage tag assignments on workspace-scoped objects.
 //
+// - [workspacefilesv2.WorkspaceFilesV2API]: Lists the objects in a workspace directory, one page at a time.
+//
 // - [iamv2.WorkspaceIamV2API]: These APIs are used to manage identities and the workspace access of these identities in Databricks.
 //
 // - [settings.WorkspaceNetworkConfigurationAPI]: These APIs allow configuration of network settings for Databricks workspaces by selecting which network policy to associate with the workspace.
@@ -401,6 +407,8 @@
 // - [settingsv2.WorkspaceSettingsV2API]: APIs to manage workspace level settings.
 //
 // - [provisioning.WorkspacesAPI]: These APIs manage workspaces for this account.
+//
+// - [zeroops.ZeroOpsAPI]: Manage Genie ZeroOps Agents.
 package service
 
 import (
@@ -424,9 +432,11 @@ import (
 	"github.com/databricks/databricks-sdk-go/service/environments"
 	"github.com/databricks/databricks-sdk-go/service/files"
 	"github.com/databricks/databricks-sdk-go/service/genieagents"
+	"github.com/databricks/databricks-sdk-go/service/geniemigrate"
 	"github.com/databricks/databricks-sdk-go/service/iam"
 	"github.com/databricks/databricks-sdk-go/service/iamv2"
 	"github.com/databricks/databricks-sdk-go/service/jobs"
+	"github.com/databricks/databricks-sdk-go/service/knowledge"
 	"github.com/databricks/databricks-sdk-go/service/knowledgeassistants"
 	"github.com/databricks/databricks-sdk-go/service/lakewatch"
 	"github.com/databricks/databricks-sdk-go/service/marketplace"
@@ -449,6 +459,8 @@ import (
 	"github.com/databricks/databricks-sdk-go/service/tags"
 	"github.com/databricks/databricks-sdk-go/service/vectorsearch"
 	"github.com/databricks/databricks-sdk-go/service/workspace"
+	"github.com/databricks/databricks-sdk-go/service/workspacefilesv2"
+	"github.com/databricks/databricks-sdk-go/service/zeroops"
 )
 
 // adding this trick for godoc to use it as relative import, so that we have
@@ -539,6 +551,7 @@ var (
 	_ *catalog.FunctionsAPI                               = nil
 	_ *dashboards.GenieAPI                                = nil
 	_ *genieagents.GenieAgentsAPI                         = nil
+	_ *geniemigrate.GenieMigrateAPI                       = nil
 	_ *workspace.GitCredentialsAPI                        = nil
 	_ *compute.GlobalInitScriptsAPI                       = nil
 	_ *catalog.GrantsAPI                                  = nil
@@ -550,6 +563,7 @@ var (
 	_ *settings.IpAccessListsAPI                          = nil
 	_ *settings.AccountIpAccessListsAPI                   = nil
 	_ *jobs.JobsAPI                                       = nil
+	_ *knowledge.KnowledgeAPI                             = nil
 	_ *knowledgeassistants.KnowledgeAssistantsAPI         = nil
 	_ *dashboards.LakeviewAPI                             = nil
 	_ *dashboards.LakeviewEmbeddedAPI                     = nil
@@ -653,8 +667,10 @@ var (
 	_ *catalog.WorkspaceBindingsAPI                       = nil
 	_ *settings.WorkspaceConfAPI                          = nil
 	_ *tags.WorkspaceEntityTagAssignmentsAPI              = nil
+	_ *workspacefilesv2.WorkspaceFilesV2API               = nil
 	_ *iamv2.WorkspaceIamV2API                            = nil
 	_ *settings.WorkspaceNetworkConfigurationAPI          = nil
 	_ *settingsv2.WorkspaceSettingsV2API                  = nil
 	_ *provisioning.WorkspacesAPI                         = nil
+	_ *zeroops.ZeroOpsAPI                                 = nil
 )

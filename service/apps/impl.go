@@ -7,12 +7,12 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http"
+	"slices"
 	"strings"
 
 	"github.com/databricks/databricks-sdk-go/client"
 	"github.com/databricks/databricks-sdk-go/listing"
 	"github.com/databricks/databricks-sdk-go/useragent"
-	"golang.org/x/exp/slices"
 )
 
 // unexported type that holds implementations of just Apps API methods
@@ -327,7 +327,8 @@ func (a *appsImpl) internalListAppDeploymentScanFindings(ctx context.Context, re
 	return &listAppDeploymentScanFindingsResponse, err
 }
 
-// Lists all app deployments for the app with the supplied name.
+// Lists all app deployments for the app with the supplied name. The history
+// holds only the app's most recent deployments.
 func (a *appsImpl) ListDeployments(ctx context.Context, request ListAppDeploymentsRequest) listing.Iterator[AppDeployment] {
 
 	getNextPage := func(ctx context.Context, req ListAppDeploymentsRequest) (*ListAppDeploymentsResponse, error) {
@@ -352,7 +353,8 @@ func (a *appsImpl) ListDeployments(ctx context.Context, request ListAppDeploymen
 	return iterator
 }
 
-// Lists all app deployments for the app with the supplied name.
+// Lists all app deployments for the app with the supplied name. The history
+// holds only the app's most recent deployments.
 func (a *appsImpl) ListDeploymentsAll(ctx context.Context, request ListAppDeploymentsRequest) ([]AppDeployment, error) {
 	iterator := a.ListDeployments(ctx, request)
 	return listing.ToSlice[AppDeployment](ctx, iterator)
@@ -415,6 +417,21 @@ func (a *appsImpl) internalListSpaces(ctx context.Context, request ListSpacesReq
 	}
 	err := a.client.Do(ctx, http.MethodGet, path, headers, queryParams, request, &listSpacesResponse)
 	return &listSpacesResponse, err
+}
+
+func (a *appsImpl) Rollback(ctx context.Context, request RollbackAppDeploymentRequest) (*AppDeployment, error) {
+	var appDeployment AppDeployment
+	path := fmt.Sprintf("/api/2.0/apps/%v/rollback", request.Name)
+	queryParams := make(map[string]any)
+	headers := make(map[string]string)
+	headers["Accept"] = "application/json"
+	headers["Content-Type"] = "application/json"
+	cfg := a.client.Config
+	if cfg.WorkspaceID != "" {
+		headers["X-Databricks-Workspace-Id"] = cfg.WorkspaceID
+	}
+	err := a.client.Do(ctx, http.MethodPost, path, headers, queryParams, request, &appDeployment)
+	return &appDeployment, err
 }
 
 func (a *appsImpl) SetPermissions(ctx context.Context, request AppPermissionsRequest) (*AppPermissions, error) {

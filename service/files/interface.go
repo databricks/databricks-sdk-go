@@ -142,7 +142,8 @@ type FilesService interface {
 	// directories of the new, empty directory (like the shell command `mkdir
 	// -p`). If called on an existing directory, returns a success response;
 	// this method is idempotent (it will succeed if the directory already
-	// exists).
+	// exists). If the path itself is an existing file, returns 409
+	// RESOURCE_CONFLICT.
 	CreateDirectory(ctx context.Context, request CreateDirectoryRequest) error
 
 	// Deletes a file. If the request is successful, there is no response body.

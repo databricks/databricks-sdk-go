@@ -33,11 +33,20 @@ type App struct {
 	// together with `compute_max_instances`.
 	ComputeMinInstances int `json:"compute_min_instances,omitempty"`
 	// Size of the compute instances the app runs on. Defaults to MEDIUM. Larger
-	// sizes provide more CPU and memory at a higher hourly cost. See
+	// sizes provide more CPU and memory at a higher hourly cost. Leave unset
+	// for an app in a space: apps in a space always run on space compute and
+	// reject any other size. See
 	// https://docs.databricks.com/aws/en/dev-tools/databricks-apps/compute-size.
 	ComputeSize ComputeSize `json:"compute_size,omitempty"`
 	// Status of the compute that runs the app.
 	ComputeStatus *ComputeStatus `json:"compute_status,omitempty"`
+	// The kind of compute the app asks for. LIQUID requires a space.
+	// PROVISIONED is available outside a space and is the default there.
+	// Omitting this field in a space creates a micro app. The kind of compute
+	// can't change after the app is created. This field returns the last value
+	// the client set and is omitted if the client never set it;
+	// effective_compute_type has the kind of compute the app runs on.
+	ComputeType AppComputeType `json:"compute_type,omitempty"`
 	// The creation time of the app. Formatted timestamp in ISO 8601.
 	CreateTime string `json:"create_time,omitempty"`
 	// The email of the user that created the app.
@@ -56,6 +65,9 @@ type App struct {
 	// ID of the budget policy in effect for the app, after Databricks applies
 	// any defaults.
 	EffectiveBudgetPolicyId string `json:"effective_budget_policy_id,omitempty"`
+	// The kind of compute the app runs on. Omitted for a micro app created
+	// without compute_type.
+	EffectiveComputeType AppComputeType `json:"effective_compute_type,omitempty"`
 	// Resources added to the app, plus the resources it inherits from its
 	// space. Empty for apps that are not in a space.
 	EffectiveResources []AppResource `json:"effective_resources,omitempty"`
@@ -184,28 +196,79 @@ func (s AppAccessControlResponse) MarshalJSON() ([]byte, error) {
 	return marshal.Marshal(s)
 }
 
+// The kind of compute an app runs on.
+type AppComputeType string
+
+const AppComputeTypeLiquid AppComputeType = `LIQUID`
+
+const AppComputeTypeProvisioned AppComputeType = `PROVISIONED`
+
+// String representation for [fmt.Print]
+func (f *AppComputeType) String() string {
+	return string(*f)
+}
+
+// Set raw string value and validate it against allowed values
+func (f *AppComputeType) Set(v string) error {
+	switch v {
+	case `LIQUID`, `PROVISIONED`:
+		*f = AppComputeType(v)
+		return nil
+	default:
+		return fmt.Errorf(`value "%s" is not one of "LIQUID", "PROVISIONED"`, v)
+	}
+}
+
+// Values returns all possible values for AppComputeType.
+//
+// There is no guarantee on the order of the values in the slice.
+func (f *AppComputeType) Values() []AppComputeType {
+	return []AppComputeType{
+		AppComputeTypeLiquid,
+		AppComputeTypeProvisioned,
+	}
+}
+
+// Type always returns AppComputeType to satisfy [pflag.Value] interface
+func (f *AppComputeType) Type() string {
+	return "AppComputeType"
+}
+
+// A deployment of an app's source code, taken from a workspace path or a Git
+// reference. When a deployment succeeds, it becomes the app's active
+// deployment. See
+// https://docs.databricks.com/aws/en/dev-tools/databricks-apps/deploy.
 type AppDeployment struct {
 	// The command with which to run the app. This will override the command
 	// specified in the app.yaml file.
 	Command []string `json:"command,omitempty"`
-	// The creation time of the deployment. Formatted timestamp in ISO 6801.
+	// The creation time of the deployment. Formatted timestamp in ISO 8601.
 	CreateTime string `json:"create_time,omitempty"`
-	// The email of the user creates the deployment.
+	// The email of the user that created the deployment.
 	Creator string `json:"creator,omitempty"`
 	// The deployment artifacts for an app.
 	DeploymentArtifacts *AppDeploymentArtifacts `json:"deployment_artifacts,omitempty"`
-	// The unique id of the deployment.
+	// The unique ID of the deployment. Databricks generates the ID when the
+	// deployment is created.
 	DeploymentId string `json:"deployment_id,omitempty"`
 	// The environment variables to set in the app runtime environment. This
 	// will override the environment variables specified in the app.yaml file.
+	// Responses return only the variable names, not their values.
 	EnvVars []EnvVar `json:"env_vars,omitempty"`
-	// Git repository to use as the source for the app deployment.
+	// Git repository to use as the source for the app deployment. The
+	// repository itself is configured on the app, so set only the branch, tag
+	// or commit here, and optionally `source_code_path`.
 	GitSource *GitSource `json:"git_source,omitempty"`
 	// Deploy-time health check for the app. Verifies the app is responding to
 	// HTTP requests before considering the deployment successful.
 	HealthCheck *AppHealthCheck `json:"health_check,omitempty"`
-	// The mode of which the deployment will manage the source code.
+	// The mode in which the deployment manages the source code. The mode
+	// defaults to `SNAPSHOT`, which is the only supported mode.
 	Mode AppDeploymentMode `json:"mode,omitempty"`
+	// Whether the scan ran where app code could not tamper with its results:
+	// false when the scan ran in the app's own environment (a classic app's
+	// pod), true in the secure sandbox.
+	ScanIntegrityProtected bool `json:"scan_integrity_protected,omitempty"`
 	// Whether `scan_omitted_findings_count` is a lower bound rather than an
 	// exact count, because the scanner itself stopped counting.
 	ScanOmittedCountIsLowerBound bool `json:"scan_omitted_count_is_lower_bound,omitempty"`
@@ -213,22 +276,33 @@ type AppDeployment struct {
 	// deployment hit the per-deployment findings cap. Non-zero means the listed
 	// findings are incomplete.
 	ScanOmittedFindingsCount int `json:"scan_omitted_findings_count,omitempty"`
-	// The security scan outcome for this deployment. UNSPECIFIED means no scan
-	// result has been recorded: the scan may still be in flight, or it ended
-	// without recording one, so don't wait indefinitely for it to change. The
-	// other values are terminal.
+	// The security scan outcome for this deployment. Unset means no scan result
+	// has been recorded: the scan may still be in flight, or it ended without
+	// recording one, so don't wait indefinitely for it to change. The other
+	// values are terminal.
 	ScanStatus AppDeploymentScanStatus `json:"scan_status,omitempty"`
+	// The total number of findings the scan found suppressed inline in the
+	// app's source code, counted before the per-deployment findings cap. It can
+	// exceed the number of listed findings with `suppressed_in_source` set.
+	// Unset when suppressed findings aren't reported for the workspace.
+	ScanSuppressedFindingsCount int `json:"scan_suppressed_findings_count,omitempty"`
+	// When the vulnerability database the dependency scan used was built. Unset
+	// when the scan did not use one.
+	ScanVulnerabilityDbUpdateTime *time.Time `json:"scan_vulnerability_db_update_time,omitempty"`
 	// The workspace file system path of the source code used to create the app
 	// deployment. This is different from
 	// `deployment_artifacts.source_code_path`, which is the path used by the
 	// deployed app. The former refers to the original source code location of
 	// the app in the workspace during deployment creation, whereas the latter
 	// provides a system generated stable snapshotted source code path used by
-	// the deployment.
+	// the deployment. Set either `source_code_path` or `git_source`, not both.
+	// If neither is set, the deployment reuses the source of the app's active
+	// deployment.
 	SourceCodePath string `json:"source_code_path,omitempty"`
-	// Status and status message of the deployment
+	// The current state of the deployment and a message that describes its
+	// progress or failure.
 	Status *AppDeploymentStatus `json:"status,omitempty"`
-	// The update time of the deployment. Formatted timestamp in ISO 6801.
+	// The update time of the deployment. Formatted timestamp in ISO 8601.
 	UpdateTime string `json:"update_time,omitempty"`
 
 	ForceSendFields []string `json:"-" url:"-"`
@@ -299,12 +373,31 @@ func (f *AppDeploymentMode) Type() string {
 // when a deployment's source code is scanned, and their triage `status` is
 // preserved across re-scans of the same deployment.
 type AppDeploymentScanFinding struct {
+	// Other IDs of the same vulnerability (for example, the GHSA for a CVE).
+	// Set only for dependency findings.
+	Aliases []string `json:"aliases,omitempty"`
+	// The category of the finding. Unset when the category is not recognized.
+	Category ScanFindingCategory `json:"category,omitempty"`
+	// The CVSS base score, from 0 to 10. Set only for dependency findings with
+	// a known score.
+	CvssScore float64 `json:"cvss_score,omitempty"`
+	// The CVSS base vector the score was computed from, for example
+	// `CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:H/A:H`. Set only for dependency
+	// findings.
+	CvssVector string `json:"cvss_vector,omitempty"`
 	// The app-relative path of the file the finding was reported in.
 	FilePath string `json:"file_path,omitempty"`
-	// The stable id of the finding (the last segment of `name`), derived from
-	// the rule, file, and line so the same issue keeps its triage status across
-	// re-scans.
+	// The stable ID of the finding (the last segment of `name`). Code and
+	// secret IDs are derived from the rule, file and line; dependency IDs use
+	// the rule, lockfile and full versioned package URL. A dependency version
+	// change creates a new finding and does not carry over triage.
 	FindingId string `json:"finding_id,omitempty"`
+	// The first version that fixes the vulnerability, when one is known. Set
+	// only for dependency findings.
+	FixedVersion string `json:"fixed_version,omitempty"`
+	// The version of the package the app locks. Set only for dependency
+	// findings.
+	InstalledVersion string `json:"installed_version,omitempty"`
 	// The line number the finding was reported at.
 	Line int `json:"line,omitempty"`
 	// A human-readable description of the finding.
@@ -312,15 +405,26 @@ type AppDeploymentScanFinding struct {
 	// The resource name of the finding, in the form
 	// `apps/{app}/deployments/{deployment}/scanFindings/{finding_id}`.
 	Name string `json:"name"`
+	// The package URL of the vulnerable package. Set only for dependency
+	// findings.
+	Purl string `json:"purl,omitempty"`
 	// The scanner rule that produced the finding.
 	RuleId string `json:"rule_id,omitempty"`
-	// The scanner that produced the finding.
+	// Deprecated: use `category`. Set to `SCAN_FINDING_SCANNER_TYPE_SEMGREP`
+	// only for code-analysis findings; unset for other categories.
 	ScannerType ScanFindingScannerType `json:"scanner_type,omitempty"`
-	// The severity reported by the scanner.
+	// The severity reported by the scanner. Unset when the scanner did not
+	// report a recognized severity.
 	Severity ScanFindingSeverity `json:"severity,omitempty"`
 	// The triage status of the finding. This is the only client-writable field;
 	// set it to resolve or ignore a finding.
 	Status ScanFindingStatus `json:"status,omitempty"`
+	// Whether the app's source code suppresses this finding inline, for example
+	// with a `# noscan` or `# nosemgrep` comment. When suppressed findings are
+	// reported for the workspace, they're listed with this set so that the
+	// suppression is visible, and their `status` can still be updated like any
+	// other finding. Otherwise they aren't listed.
+	SuppressedInSource bool `json:"suppressed_in_source,omitempty"`
 
 	ForceSendFields []string `json:"-" url:"-"`
 }
@@ -427,7 +531,8 @@ func (f *AppDeploymentState) Type() string {
 type AppDeploymentStatus struct {
 	// Message corresponding with the deployment state.
 	Message string `json:"message,omitempty"`
-	// State of the deployment.
+	// State of the deployment. A deployment starts in `IN_PROGRESS` and ends in
+	// `SUCCEEDED`, `FAILED` or `CANCELLED`.
 	State AppDeploymentState `json:"state,omitempty"`
 
 	ForceSendFields []string `json:"-" url:"-"`
@@ -1606,7 +1711,10 @@ func (f *AppResourceUcSecurableUcSecurableType) Type() string {
 
 // The thumbnail for an app.
 type AppThumbnail struct {
-	// The thumbnail image bytes.
+	// The thumbnail image file, such as a PNG or JPEG image. In JSON the bytes
+	// are base64-encoded. An update request must include a non-empty image. The
+	// service stores the image as a PNG of at most 320x180 pixels and crops an
+	// image that is not 16:9, so use a 16:9 image.
 	Thumbnail string `json:"thumbnail,omitempty"`
 
 	ForceSendFields []string `json:"-" url:"-"`
@@ -1792,7 +1900,10 @@ type AsyncUpdateAppRequest struct {
 	AppName string `json:"-" url:"-"`
 	// Comma-separated names of the `app` fields to update, such as
 	// `description` or `resources`. A field named in the mask but absent from
-	// `app` is cleared, except `compute_size`, which resets to `MEDIUM`.
+	// `app` is cleared, except `compute_size`, which resets to `MEDIUM`. Sent
+	// in the request body together with `app`. Name `custom_domains` explicitly
+	// to update it; a `*` mask excludes it. Apps in a space can update
+	// `description` and, when supported by the space, `resources`.
 	//
 	// The field mask must be a single string, with multiple fields separated by
 	// commas (no spaces). The field path is relative to the resource object,
@@ -2543,10 +2654,11 @@ func (s ListAppDeploymentScanFindingsResponse) MarshalJSON() ([]byte, error) {
 type ListAppDeploymentsRequest struct {
 	// The name of the app.
 	AppName string `json:"-" url:"-"`
-	// Upper bound for items returned.
+	// Upper bound for items returned. The default is 100 and the maximum is
+	// 1000.
 	PageSize int `json:"-" url:"page_size,omitempty"`
-	// Pagination token to go to the next page of apps. Requests first page if
-	// absent.
+	// Pagination token to go to the next page of deployments. Requests first
+	// page if absent.
 	PageToken string `json:"-" url:"page_token,omitempty"`
 
 	ForceSendFields []string `json:"-" url:"-"`
@@ -2561,9 +2673,9 @@ func (s ListAppDeploymentsRequest) MarshalJSON() ([]byte, error) {
 }
 
 type ListAppDeploymentsResponse struct {
-	// Deployment history of the app.
+	// Deployment history of the app, most recent deployment first.
 	AppDeployments []AppDeployment `json:"app_deployments,omitempty"`
-	// Pagination token to request the next page of apps.
+	// Pagination token to request the next page of deployments.
 	NextPageToken string `json:"next_page_token,omitempty"`
 
 	ForceSendFields []string `json:"-" url:"-"`
@@ -2580,8 +2692,8 @@ func (s ListAppDeploymentsResponse) MarshalJSON() ([]byte, error) {
 type ListAppsRequest struct {
 	// Upper bound for items returned.
 	PageSize int `json:"-" url:"page_size,omitempty"`
-	// Pagination token to go to the next page of apps. Requests first page if
-	// absent.
+	// Opaque token from a previous response. Omit it to request the first page.
+	// If a token is rejected, restart the listing without it.
 	PageToken string `json:"-" url:"page_token,omitempty"`
 	// Filter apps by app space name. When specified, only apps belonging to
 	// this space are returned.
@@ -2598,9 +2710,10 @@ func (s ListAppsRequest) MarshalJSON() ([]byte, error) {
 	return marshal.Marshal(s)
 }
 
+// A page of apps. ListApps does not return a total count.
 type ListAppsResponse struct {
 	Apps []App `json:"apps,omitempty"`
-	// Pagination token to request the next page of apps.
+	// Opaque token to request the next page of apps.
 	NextPageToken string `json:"next_page_token,omitempty"`
 
 	ForceSendFields []string `json:"-" url:"-"`
@@ -2713,6 +2826,58 @@ func (s *Operation) UnmarshalJSON(b []byte) error {
 
 func (s Operation) MarshalJSON() ([]byte, error) {
 	return marshal.Marshal(s)
+}
+
+type RollbackAppDeploymentRequest struct {
+	// The id of the succeeded deployment to roll back to.
+	DeploymentId string `json:"deployment_id"`
+	// The name of the app to roll back.
+	Name string `json:"-" url:"-"`
+}
+
+func (s *RollbackAppDeploymentRequest) UnmarshalJSON(b []byte) error {
+	return marshal.Unmarshal(b, s)
+}
+
+// The category of a scan finding.
+type ScanFindingCategory string
+
+const ScanFindingCategoryScanFindingCategoryCodeAnalysis ScanFindingCategory = `SCAN_FINDING_CATEGORY_CODE_ANALYSIS`
+
+const ScanFindingCategoryScanFindingCategoryDependencies ScanFindingCategory = `SCAN_FINDING_CATEGORY_DEPENDENCIES`
+
+const ScanFindingCategoryScanFindingCategorySecrets ScanFindingCategory = `SCAN_FINDING_CATEGORY_SECRETS`
+
+// String representation for [fmt.Print]
+func (f *ScanFindingCategory) String() string {
+	return string(*f)
+}
+
+// Set raw string value and validate it against allowed values
+func (f *ScanFindingCategory) Set(v string) error {
+	switch v {
+	case `SCAN_FINDING_CATEGORY_CODE_ANALYSIS`, `SCAN_FINDING_CATEGORY_DEPENDENCIES`, `SCAN_FINDING_CATEGORY_SECRETS`:
+		*f = ScanFindingCategory(v)
+		return nil
+	default:
+		return fmt.Errorf(`value "%s" is not one of "SCAN_FINDING_CATEGORY_CODE_ANALYSIS", "SCAN_FINDING_CATEGORY_DEPENDENCIES", "SCAN_FINDING_CATEGORY_SECRETS"`, v)
+	}
+}
+
+// Values returns all possible values for ScanFindingCategory.
+//
+// There is no guarantee on the order of the values in the slice.
+func (f *ScanFindingCategory) Values() []ScanFindingCategory {
+	return []ScanFindingCategory{
+		ScanFindingCategoryScanFindingCategoryCodeAnalysis,
+		ScanFindingCategoryScanFindingCategoryDependencies,
+		ScanFindingCategoryScanFindingCategorySecrets,
+	}
+}
+
+// Type always returns ScanFindingCategory to satisfy [pflag.Value] interface
+func (f *ScanFindingCategory) Type() string {
+	return "ScanFindingCategory"
 }
 
 // The scanner that produced a finding.
@@ -2832,13 +2997,17 @@ func (f *ScanFindingStatus) Type() string {
 	return "ScanFindingStatus"
 }
 
+// An app space groups Databricks apps and shares configuration across them.
+// Resources, user API scopes and the usage policy configured on a space apply
+// to every app in the space. See
+// https://docs.databricks.com/aws/en/dev-tools/databricks-apps/app-spaces.
 type Space struct {
 	// The group whose permissions users assume via Role Authorization for apps
 	// in this space. When set, user tokens assume the role of this group
 	// instead of doing regular obo token downscoping. Set only at space
 	// creation.
 	AssumeGroupId string `json:"assume_group_id,omitempty"`
-	// The creation time of the app space. Formatted timestamp in ISO 6801.
+	// The creation time of the app space. Formatted timestamp in ISO 8601.
 	CreateTime *time.Time `json:"create_time,omitempty"`
 	// The email of the user that created the app space.
 	Creator string `json:"creator,omitempty"`
@@ -2852,26 +3021,31 @@ type Space struct {
 	Id string `json:"id,omitempty"`
 	// The name of the app space. The name must contain only lowercase
 	// alphanumeric characters and hyphens. It must be unique within the
-	// workspace.
+	// workspace. It can't start or end with a hyphen, and it can't be changed
+	// after the space is created.
 	Name string `json:"name"`
 	// Resources for the app space. Resources configured at the space level are
 	// available to all apps in the space.
 	Resources []AppResource `json:"resources,omitempty"`
-	// The service principal client ID for the app space.
+	// OAuth client ID of the app space's service principal.
 	ServicePrincipalClientId string `json:"service_principal_client_id,omitempty"`
-	// The service principal ID for the app space.
+	// Numeric ID of the app space's service principal.
 	ServicePrincipalId int64 `json:"service_principal_id,omitempty"`
-	// The service principal name for the app space.
+	// Display name of the app space's service principal.
 	ServicePrincipalName string `json:"service_principal_name,omitempty"`
+	// The kind of app space. A default space is available to every workspace
+	// user and can't be updated or deleted.
+	SpaceType SpaceType `json:"space_type,omitempty"`
 	// The status of the app space.
 	Status *SpaceStatus `json:"status,omitempty"`
-	// The update time of the app space. Formatted timestamp in ISO 6801.
+	// The update time of the app space. Formatted timestamp in ISO 8601.
 	UpdateTime *time.Time `json:"update_time,omitempty"`
 	// The email of the user that last updated the app space.
 	Updater string `json:"updater,omitempty"`
 	// The usage policy ID for managing cost at the space level.
 	UsagePolicyId string `json:"usage_policy_id,omitempty"`
-	// OAuth scopes for apps in the space.
+	// API scopes that apps in the space can request for user authorization. See
+	// https://docs.databricks.com/aws/en/dev-tools/databricks-apps/auth.
 	UserApiScopes []string `json:"user_api_scopes,omitempty"`
 
 	ForceSendFields []string `json:"-" url:"-"`
@@ -2949,6 +3123,44 @@ func (f *SpaceStatusSpaceState) Values() []SpaceStatusSpaceState {
 // Type always returns SpaceStatusSpaceState to satisfy [pflag.Value] interface
 func (f *SpaceStatusSpaceState) Type() string {
 	return "SpaceStatusSpaceState"
+}
+
+// The kind of app space.
+type SpaceType string
+
+const SpaceTypeSpaceTypeDefault SpaceType = `SPACE_TYPE_DEFAULT`
+
+const SpaceTypeSpaceTypeStandard SpaceType = `SPACE_TYPE_STANDARD`
+
+// String representation for [fmt.Print]
+func (f *SpaceType) String() string {
+	return string(*f)
+}
+
+// Set raw string value and validate it against allowed values
+func (f *SpaceType) Set(v string) error {
+	switch v {
+	case `SPACE_TYPE_DEFAULT`, `SPACE_TYPE_STANDARD`:
+		*f = SpaceType(v)
+		return nil
+	default:
+		return fmt.Errorf(`value "%s" is not one of "SPACE_TYPE_DEFAULT", "SPACE_TYPE_STANDARD"`, v)
+	}
+}
+
+// Values returns all possible values for SpaceType.
+//
+// There is no guarantee on the order of the values in the slice.
+func (f *SpaceType) Values() []SpaceType {
+	return []SpaceType{
+		SpaceTypeSpaceTypeDefault,
+		SpaceTypeSpaceTypeStandard,
+	}
+}
+
+// Type always returns SpaceType to satisfy [pflag.Value] interface
+func (f *SpaceType) Type() string {
+	return "SpaceType"
 }
 
 // Tracks app space update information.
@@ -3133,21 +3345,14 @@ func (s *UpdateCustomTemplateRequest) UnmarshalJSON(b []byte) error {
 type UpdateSpaceRequest struct {
 	// The name of the app space. The name must contain only lowercase
 	// alphanumeric characters and hyphens. It must be unique within the
-	// workspace.
+	// workspace. It can't start or end with a hyphen, and it can't be changed
+	// after the space is created.
 	Name string `json:"-" url:"-"`
 
 	Space Space `json:"space"`
-	// The field mask must be a single string, with multiple fields separated by
-	// commas (no spaces). The field path is relative to the resource object,
-	// using a dot (`.`) to navigate sub-fields (e.g., `author.given_name`).
-	// Specification of elements in sequence or map fields is not allowed, as
-	// only the entire collection field can be specified. Field names must
-	// exactly match the resource field names.
-	//
-	// A field mask of `*` indicates full replacement. It’s recommended to
-	// always explicitly list the fields being updated and avoid using `*`
-	// wildcards, as it can lead to unintended results if the API changes in the
-	// future.
+	// Comma-separated names of the `space` fields to update, such as
+	// `description` or `resources`. A field named in the mask but absent from
+	// `space` is cleared. Sent as a query parameter, not in the `space` body.
 	UpdateMask fieldmask.FieldMask `json:"-" url:"update_mask"`
 }
 

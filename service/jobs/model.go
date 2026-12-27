@@ -362,6 +362,8 @@ const AiRuntimeTaskPriorityClassHigh AiRuntimeTaskPriorityClass = `HIGH`
 
 const AiRuntimeTaskPriorityClassNormal AiRuntimeTaskPriorityClass = `NORMAL`
 
+const AiRuntimeTaskPriorityClassPreemptable AiRuntimeTaskPriorityClass = `PREEMPTABLE`
+
 // String representation for [fmt.Print]
 func (f *AiRuntimeTaskPriorityClass) String() string {
 	return string(*f)
@@ -370,11 +372,11 @@ func (f *AiRuntimeTaskPriorityClass) String() string {
 // Set raw string value and validate it against allowed values
 func (f *AiRuntimeTaskPriorityClass) Set(v string) error {
 	switch v {
-	case `HIGH`, `NORMAL`:
+	case `HIGH`, `NORMAL`, `PREEMPTABLE`:
 		*f = AiRuntimeTaskPriorityClass(v)
 		return nil
 	default:
-		return fmt.Errorf(`value "%s" is not one of "HIGH", "NORMAL"`, v)
+		return fmt.Errorf(`value "%s" is not one of "HIGH", "NORMAL", "PREEMPTABLE"`, v)
 	}
 }
 
@@ -385,6 +387,7 @@ func (f *AiRuntimeTaskPriorityClass) Values() []AiRuntimeTaskPriorityClass {
 	return []AiRuntimeTaskPriorityClass{
 		AiRuntimeTaskPriorityClassHigh,
 		AiRuntimeTaskPriorityClassNormal,
+		AiRuntimeTaskPriorityClassPreemptable,
 	}
 }
 
@@ -600,7 +603,8 @@ type BaseRun struct {
 	CleanupDuration int64 `json:"cleanup_duration,omitempty"`
 	// The cluster used for this run. If the run is specified to use a new
 	// cluster, this field is set once the Jobs service has requested a cluster
-	// for the run.
+	// for the run. For serverless runs, cluster and Spark context identifiers
+	// are not returned; `cluster_instance` may be absent or empty.
 	ClusterInstance *ClusterInstance `json:"cluster_instance,omitempty"`
 	// A snapshot of the job’s cluster specification when this run was
 	// created.
@@ -615,8 +619,7 @@ type BaseRun struct {
 	// Description of the run
 	Description string `json:"description,omitempty"`
 	// The window the run aims to finish within, in hours, for a Cost-optimized
-	// serverless run. Required only when `performance_target` is
-	// `COST_OPTIMIZED`. Must be one of the supported values: `NO_FLEXIBILITY`,
+	// serverless run. Must be one of the supported values: `NO_FLEXIBILITY`,
 	// `4h`, `12h`, `24h`, `72h`. `NO_FLEXIBILITY` means the run uses the
 	// default cost-optimized performance level without additional cost-saving
 	// optimizations.
@@ -626,11 +629,10 @@ type BaseRun struct {
 	// request depending on whether the performance mode is supported by the job
 	// type.
 	//
-	// * `PERFORMANCE_OPTIMIZED`: Prioritizes fast startup and execution times
-	// through rapid scaling and optimized cluster performance. * `STANDARD`:
-	// Enables cost-efficient execution of serverless workloads. *
-	// `COST_OPTIMIZED`: Enables lower job costs by optimizing compute for your
-	// selected target duration time. Must provide a duration target.
+	// * `PERFORMANCE_OPTIMIZED`: Prioritizes fast compute startup and execution
+	// times. * `STANDARD`: Starts in a few minutes with standard execution
+	// times. * `COST_OPTIMIZED`: Prioritizes the lowest cost. Startup and
+	// execution times are longer and can vary.
 	EffectivePerformanceTarget PerformanceTarget `json:"effective_performance_target,omitempty"`
 	// The id of the usage policy used by this run for cost attribution
 	// purposes.
@@ -675,7 +677,8 @@ type BaseRun struct {
 	JobClusters []JobCluster `json:"job_clusters,omitempty"`
 	// The canonical identifier of the job that contains this run.
 	JobId int64 `json:"job_id,omitempty"`
-	// Job-level parameters used in the run
+	// Job-level parameters used in the run. Each entry carries the parameter's
+	// name, its default, and the value used in this run.
 	JobParameters []JobParameter `json:"job_parameters,omitempty"`
 	// ID of the job run that this run belongs to. For legacy and single-task
 	// job runs the field is populated with the job run ID. For task runs, the
@@ -725,7 +728,8 @@ type BaseRun struct {
 	StartTime int64 `json:"start_time,omitempty"`
 	// Deprecated. Please use the `status` field instead.
 	State *RunState `json:"state,omitempty"`
-
+	// The current status of the run. Use this field instead of the deprecated
+	// `state` field.
 	Status *RunStatus `json:"status,omitempty"`
 	// The list of tasks performed by the run. Each task has its own `run_id`
 	// which you can use to call `JobsGetOutput` to retrieve the run results. If
@@ -735,7 +739,8 @@ type BaseRun struct {
 	Tasks []RunTask `json:"tasks,omitempty"`
 
 	Trigger TriggerType `json:"trigger,omitempty"`
-
+	// Additional details about the trigger that fired the run. The fields that
+	// are populated depend on the value of `trigger`.
 	TriggerInfo *TriggerInfo `json:"trigger_info,omitempty"`
 	// ID of the deployment version that produced the job when this run was
 	// created. Identifies a specific snapshot of the deployment in the
@@ -773,7 +778,7 @@ func (s CancelAllRuns) MarshalJSON() ([]byte, error) {
 }
 
 type CancelRun struct {
-	// This field is required.
+	// The canonical identifier of the run to cancel.
 	RunId int64 `json:"run_id"`
 }
 
@@ -978,7 +983,8 @@ type ClusterInstance struct {
 	// The logs continue to be available after the run completes.
 	//
 	// The response won’t include this field if the identifier is not
-	// available yet.
+	// available yet. For serverless runs, the cluster identifier is not
+	// returned.
 	ClusterId string `json:"cluster_id,omitempty"`
 	// The canonical identifier for the Spark context used by a run. This field
 	// is filled in once the run begins execution. This value can be used to
@@ -987,7 +993,8 @@ type ClusterInstance struct {
 	// to be available after the run has completed.
 	//
 	// The response won’t include this field if the identifier is not
-	// available yet.
+	// available yet. For serverless runs, the Spark context identifier is not
+	// returned.
 	SparkContextId string `json:"spark_context_id,omitempty"`
 
 	ForceSendFields []string `json:"-" url:"-"`
@@ -1054,12 +1061,26 @@ func (s CompletedJob) MarshalJSON() ([]byte, error) {
 }
 
 type Compute struct {
+	// ID of the GPU Pool to run on, `AUTO` to let AI Runtime pick an accessible
+	// pool for the accelerator type, or `ON_DEMAND` for on-demand capacity.
+	// Requires `hardware_accelerator`; a named pool must be accessible in the
+	// workspace and support that accelerator type. An invalid or inaccessible
+	// pool, or `AUTO` with no usable pool, fails the run rather than falling
+	// back to on-demand capacity. When omitted, the notebook's or workspace's
+	// GPU pool setting applies.
+	AcceleratorPoolId string `json:"accelerator_pool_id,omitempty"`
 	// Hardware accelerator configuration for Serverless GPU workloads.
 	HardwareAccelerator compute.HardwareAcceleratorType `json:"hardware_accelerator,omitempty"`
+
+	ForceSendFields []string `json:"-" url:"-"`
 }
 
 func (s *Compute) UnmarshalJSON(b []byte) error {
 	return marshal.Unmarshal(b, s)
+}
+
+func (s Compute) MarshalJSON() ([]byte, error) {
+	return marshal.Marshal(s)
 }
 
 type ComputeConfig struct {
@@ -1089,6 +1110,12 @@ type ComputeSpec struct {
 	// For example, `GPU_8xH100` with `accelerator_count: 16` allocates 2 nodes
 	// (8 GPUs per node).
 	AcceleratorCount int `json:"accelerator_count"`
+	// ID of the GPU Pool to use for this deployment. The pool must be
+	// accessible in the workspace and support the requested accelerator type.
+	// An invalid or inaccessible pool is rejected and the workload will not
+	// fall back to on-demand capacity. When omitted, the workspace's default
+	// capacity selection applies.
+	AcceleratorPoolId string `json:"accelerator_pool_id,omitempty"`
 	// Hardware accelerator type (for example, `GPU_1xA10` or `GPU_8xH100`). The
 	// number of accelerators per node is encoded in the enum value —
 	// `GPU_8xH100` means 8 H100 GPUs per node.
@@ -1117,6 +1144,8 @@ const ComputeSpecAcceleratorTypeGpu1xA10 ComputeSpecAcceleratorType = `GPU_1xA10
 
 const ComputeSpecAcceleratorTypeGpu1xH100 ComputeSpecAcceleratorType = `GPU_1xH100`
 
+const ComputeSpecAcceleratorTypeGpu1xRtx6000 ComputeSpecAcceleratorType = `GPU_1xRTX6000`
+
 const ComputeSpecAcceleratorTypeGpu8xB300 ComputeSpecAcceleratorType = `GPU_8xB300`
 
 const ComputeSpecAcceleratorTypeGpu8xH100 ComputeSpecAcceleratorType = `GPU_8xH100`
@@ -1129,11 +1158,11 @@ func (f *ComputeSpecAcceleratorType) String() string {
 // Set raw string value and validate it against allowed values
 func (f *ComputeSpecAcceleratorType) Set(v string) error {
 	switch v {
-	case `GPU_1xA10`, `GPU_1xH100`, `GPU_8xB300`, `GPU_8xH100`:
+	case `GPU_1xA10`, `GPU_1xH100`, `GPU_1xRTX6000`, `GPU_8xB300`, `GPU_8xH100`:
 		*f = ComputeSpecAcceleratorType(v)
 		return nil
 	default:
-		return fmt.Errorf(`value "%s" is not one of "GPU_1xA10", "GPU_1xH100", "GPU_8xB300", "GPU_8xH100"`, v)
+		return fmt.Errorf(`value "%s" is not one of "GPU_1xA10", "GPU_1xH100", "GPU_1xRTX6000", "GPU_8xB300", "GPU_8xH100"`, v)
 	}
 }
 
@@ -1144,6 +1173,7 @@ func (f *ComputeSpecAcceleratorType) Values() []ComputeSpecAcceleratorType {
 	return []ComputeSpecAcceleratorType{
 		ComputeSpecAcceleratorTypeGpu1xA10,
 		ComputeSpecAcceleratorTypeGpu1xH100,
+		ComputeSpecAcceleratorTypeGpu1xRtx6000,
 		ComputeSpecAcceleratorTypeGpu8xB300,
 		ComputeSpecAcceleratorTypeGpu8xH100,
 	}
@@ -1348,8 +1378,7 @@ type CreateJob struct {
 	// characters in UTF-8 encoding.
 	Description string `json:"description,omitempty"`
 	// The window the run aims to finish within, in hours, for a Cost-optimized
-	// serverless run. Required only when `performance_target` is
-	// `COST_OPTIMIZED`. Must be one of the supported values: `NO_FLEXIBILITY`,
+	// serverless run. Must be one of the supported values: `NO_FLEXIBILITY`,
 	// `4h`, `12h`, `24h`, `72h`. `NO_FLEXIBILITY` means the run uses the
 	// default cost-optimized performance level without additional cost-saving
 	// optimizations.
@@ -1431,11 +1460,10 @@ type CreateJob struct {
 	// of compute performance or cost-efficiency for the run. The performance
 	// target does not apply to tasks that run on Serverless GPU compute.
 	//
-	// * `PERFORMANCE_OPTIMIZED`: Prioritizes fast startup and execution times
-	// through rapid scaling and optimized cluster performance. * `STANDARD`:
-	// Enables cost-efficient execution of serverless workloads. *
-	// `COST_OPTIMIZED`: Enables lower job costs by optimizing compute for your
-	// selected target duration time. Must provide a duration target.
+	// * `PERFORMANCE_OPTIMIZED`: Prioritizes fast compute startup and execution
+	// times. * `STANDARD`: Starts in a few minutes with standard execution
+	// times. * `COST_OPTIMIZED`: Prioritizes the lowest cost. Startup and
+	// execution times are longer and can vary.
 	PerformanceTarget PerformanceTarget `json:"performance_target,omitempty"`
 	// The queue settings of the job.
 	Queue *QueueSettings `json:"queue,omitempty"`
@@ -1470,8 +1498,7 @@ type CreateJob struct {
 	Trigger *TriggerSettings `json:"trigger,omitempty"`
 	// List of triggers attached to this job. A run starts when any active
 	// trigger evaluates to true. Cannot be set in the same request as the
-	// legacy `schedule`, `trigger`, or `continuous` fields. Gated behind the
-	// "Multiple Triggers" feature preview.
+	// legacy `schedule`, `trigger`, or `continuous` fields.
 	Triggers []TriggerConfiguration `json:"triggers,omitempty"`
 	// The id of the user specified usage policy to use for this job. If not
 	// specified, a default usage policy may be applied when creating or
@@ -2528,6 +2555,45 @@ func (s GitSource) MarshalJSON() ([]byte, error) {
 	return marshal.Marshal(s)
 }
 
+// Configuration for Power BI incremental refresh applied to all IMPORT mode
+// tables. When set, IMPORT tables with incremental_refresh_datetime_column will
+// use date-based partitioning for incremental imports instead of full
+// refreshes. The refresh windows and mode are shared across all tables; the
+// partition column is specified per-table on PowerBiTable.
+type IncrementalRefreshConfig struct {
+	// Granularity for the archive window. Default: MONTH
+	ArchiveWindowGranularity RefreshGranularity `json:"archive_window_granularity,omitempty"`
+	// Number of periods in the archive window (total data retained). Must be
+	// greater than the refresh window when using the same granularity. Default:
+	// 3 (with YEAR granularity = 3 years)
+	ArchiveWindowPeriods int `json:"archive_window_periods,omitempty"`
+	// If true, Power BI will check whether data has changed in each partition
+	// before reimporting. Partitions with unchanged data are skipped, reducing
+	// refresh cost further. Uses MAX(datetime_column) as the change detector.
+	DetectDataChanges bool `json:"detect_data_changes,omitempty"`
+	// The refresh policy mode. Hybrid adds a real-time DirectQuery partition
+	// for the most recent data; Import uses only batch-imported partitions.
+	// Default: HYBRID
+	Mode RefreshPolicyMode `json:"mode,omitempty"`
+	// If true, only refresh complete periods (e.g., skip today's partial data).
+	OnlyRefreshCompletePeriods bool `json:"only_refresh_complete_periods,omitempty"`
+	// Granularity for the refresh window. Default: DAY
+	RefreshWindowGranularity RefreshGranularity `json:"refresh_window_granularity,omitempty"`
+	// Number of periods in the rolling refresh window. Partitions within this
+	// window are re-imported on each refresh. Default: 1
+	RefreshWindowPeriods int `json:"refresh_window_periods,omitempty"`
+
+	ForceSendFields []string `json:"-" url:"-"`
+}
+
+func (s *IncrementalRefreshConfig) UnmarshalJSON(b []byte) error {
+	return marshal.Unmarshal(b, s)
+}
+
+func (s IncrementalRefreshConfig) MarshalJSON() ([]byte, error) {
+	return marshal.Marshal(s)
+}
+
 // Job was retrieved successfully.
 type Job struct {
 	// The time at which this job was created in epoch milliseconds
@@ -2732,23 +2798,31 @@ func (f *JobCompletionTriggerConfigurationIfStatus) Type() string {
 	return "JobCompletionTriggerConfigurationIfStatus"
 }
 
-// An upstream job to monitor.
+// An upstream job to monitor by ID.
 type JobCompletionTriggerConfigurationMonitoredJob struct {
 	// The ID of the upstream job.
-	JobId string `json:"job_id"`
+	JobId string `json:"job_id,omitempty"`
 	// The ID of the workspace containing the upstream job. This can differ from
 	// the caller's workspace and downstream services enforce correct
 	// entitlements and CAN_VIEW permissions for the user + job combination.
 	WorkspaceId string `json:"workspace_id"`
+
+	ForceSendFields []string `json:"-" url:"-"`
 }
 
 func (s *JobCompletionTriggerConfigurationMonitoredJob) UnmarshalJSON(b []byte) error {
 	return marshal.Unmarshal(b, s)
 }
 
+func (s JobCompletionTriggerConfigurationMonitoredJob) MarshalJSON() ([]byte, error) {
+	return marshal.Marshal(s)
+}
+
 // Contains the immutable set of upstream completions that triggered the run, in
 // configured jobs order
 type JobCompletionTriggerRunInfoDetails struct {
+	// The upstream job completions that fired the trigger, in the order in
+	// which the jobs are configured on the trigger.
 	CompletedJobs []CompletedJob `json:"completed_jobs,omitempty"`
 }
 
@@ -2775,7 +2849,9 @@ type JobCompletionTriggerStateMonitoredJobState struct {
 	// may become stale while the trigger is paused or evaluation cannot access
 	// the upstream job.
 	IsDeleted bool `json:"is_deleted,omitempty"`
-	// The ID of the upstream job.
+	// The ID of the upstream job. For a job monitored by name, the ID of the
+	// job that the name last resolved to. Omitted until the name resolves to a
+	// job.
 	JobId string `json:"job_id,omitempty"`
 	// The completion time of the latest matching upstream run observed by the
 	// trigger.
@@ -3125,8 +3201,11 @@ func (s JobPermission) MarshalJSON() ([]byte, error) {
 	return marshal.Marshal(s)
 }
 
-// Permission level
+// Permission level. `CAN_EDIT` is supported only for jobs stored in folders.
+// The Submit Run API does not support `CAN_EDIT`.
 type JobPermissionLevel string
+
+const JobPermissionLevelCanEdit JobPermissionLevel = `CAN_EDIT`
 
 const JobPermissionLevelCanManage JobPermissionLevel = `CAN_MANAGE`
 
@@ -3144,11 +3223,11 @@ func (f *JobPermissionLevel) String() string {
 // Set raw string value and validate it against allowed values
 func (f *JobPermissionLevel) Set(v string) error {
 	switch v {
-	case `CAN_MANAGE`, `CAN_MANAGE_RUN`, `CAN_VIEW`, `IS_OWNER`:
+	case `CAN_EDIT`, `CAN_MANAGE`, `CAN_MANAGE_RUN`, `CAN_VIEW`, `IS_OWNER`:
 		*f = JobPermissionLevel(v)
 		return nil
 	default:
-		return fmt.Errorf(`value "%s" is not one of "CAN_MANAGE", "CAN_MANAGE_RUN", "CAN_VIEW", "IS_OWNER"`, v)
+		return fmt.Errorf(`value "%s" is not one of "CAN_EDIT", "CAN_MANAGE", "CAN_MANAGE_RUN", "CAN_VIEW", "IS_OWNER"`, v)
 	}
 }
 
@@ -3157,6 +3236,7 @@ func (f *JobPermissionLevel) Set(v string) error {
 // There is no guarantee on the order of the values in the slice.
 func (f *JobPermissionLevel) Values() []JobPermissionLevel {
 	return []JobPermissionLevel{
+		JobPermissionLevelCanEdit,
 		JobPermissionLevelCanManage,
 		JobPermissionLevelCanManageRun,
 		JobPermissionLevelCanView,
@@ -3261,8 +3341,7 @@ type JobSettings struct {
 	// characters in UTF-8 encoding.
 	Description string `json:"description,omitempty"`
 	// The window the run aims to finish within, in hours, for a Cost-optimized
-	// serverless run. Required only when `performance_target` is
-	// `COST_OPTIMIZED`. Must be one of the supported values: `NO_FLEXIBILITY`,
+	// serverless run. Must be one of the supported values: `NO_FLEXIBILITY`,
 	// `4h`, `12h`, `24h`, `72h`. `NO_FLEXIBILITY` means the run uses the
 	// default cost-optimized performance level without additional cost-saving
 	// optimizations.
@@ -3344,11 +3423,10 @@ type JobSettings struct {
 	// of compute performance or cost-efficiency for the run. The performance
 	// target does not apply to tasks that run on Serverless GPU compute.
 	//
-	// * `PERFORMANCE_OPTIMIZED`: Prioritizes fast startup and execution times
-	// through rapid scaling and optimized cluster performance. * `STANDARD`:
-	// Enables cost-efficient execution of serverless workloads. *
-	// `COST_OPTIMIZED`: Enables lower job costs by optimizing compute for your
-	// selected target duration time. Must provide a duration target.
+	// * `PERFORMANCE_OPTIMIZED`: Prioritizes fast compute startup and execution
+	// times. * `STANDARD`: Starts in a few minutes with standard execution
+	// times. * `COST_OPTIMIZED`: Prioritizes the lowest cost. Startup and
+	// execution times are longer and can vary.
 	PerformanceTarget PerformanceTarget `json:"performance_target,omitempty"`
 	// The queue settings of the job.
 	Queue *QueueSettings `json:"queue,omitempty"`
@@ -3383,8 +3461,7 @@ type JobSettings struct {
 	Trigger *TriggerSettings `json:"trigger,omitempty"`
 	// List of triggers attached to this job. A run starts when any active
 	// trigger evaluates to true. Cannot be set in the same request as the
-	// legacy `schedule`, `trigger`, or `continuous` fields. Gated behind the
-	// "Multiple Triggers" feature preview.
+	// legacy `schedule`, `trigger`, or `continuous` fields.
 	Triggers []TriggerConfiguration `json:"triggers,omitempty"`
 	// The id of the user specified usage policy to use for this job. If not
 	// specified, a default usage policy may be applied when creating or
@@ -3734,8 +3811,8 @@ type ListRunsRequest struct {
 	// The job for which to list runs. If omitted, the Jobs service lists runs
 	// from all jobs.
 	JobId int64 `json:"-" url:"job_id,omitempty"`
-	// The number of runs to return. This value must be greater than 0 and less
-	// than 25. The default value is 20. If a request specifies a limit of 0,
+	// The number of runs to return. This value must be greater than 0 and at
+	// most 25. The default value is 20. If a request specifies a limit of 0,
 	// the service instead uses the maximum limit.
 	Limit int `json:"-" url:"limit,omitempty"`
 	// The offset of the first run to return, relative to the most recent run.
@@ -4063,6 +4140,8 @@ func (s *PerTriggerState) UnmarshalJSON(b []byte) error {
 // Cluster Manager (see cluster-common PerformanceTarget).
 type PerformanceTarget string
 
+const PerformanceTargetCostOptimized PerformanceTarget = `COST_OPTIMIZED`
+
 const PerformanceTargetPerformanceOptimized PerformanceTarget = `PERFORMANCE_OPTIMIZED`
 
 const PerformanceTargetStandard PerformanceTarget = `STANDARD`
@@ -4075,11 +4154,11 @@ func (f *PerformanceTarget) String() string {
 // Set raw string value and validate it against allowed values
 func (f *PerformanceTarget) Set(v string) error {
 	switch v {
-	case `PERFORMANCE_OPTIMIZED`, `STANDARD`:
+	case `COST_OPTIMIZED`, `PERFORMANCE_OPTIMIZED`, `STANDARD`:
 		*f = PerformanceTarget(v)
 		return nil
 	default:
-		return fmt.Errorf(`value "%s" is not one of "PERFORMANCE_OPTIMIZED", "STANDARD"`, v)
+		return fmt.Errorf(`value "%s" is not one of "COST_OPTIMIZED", "PERFORMANCE_OPTIMIZED", "STANDARD"`, v)
 	}
 }
 
@@ -4088,6 +4167,7 @@ func (f *PerformanceTarget) Set(v string) error {
 // There is no guarantee on the order of the values in the slice.
 func (f *PerformanceTarget) Values() []PerformanceTarget {
 	return []PerformanceTarget{
+		PerformanceTargetCostOptimized,
 		PerformanceTargetPerformanceOptimized,
 		PerformanceTargetStandard,
 	}
@@ -4249,6 +4329,21 @@ func (s PowerBiModel) MarshalJSON() ([]byte, error) {
 type PowerBiTable struct {
 	// The catalog name in Databricks
 	Catalog string `json:"catalog,omitempty"`
+	// The column used for Power BI's "detect data changes" polling expression
+	// on this table. When the task's
+	// IncrementalRefreshConfig.detect_data_changes is true, Power BI evaluates
+	// MAX(this_column) per partition and skips partitions whose value hasn't
+	// changed since the previous refresh. Falls back to
+	// incremental_refresh_datetime_column when unset, which is fine for the
+	// common case where the partition column is also a good change-detection
+	// signal. Set this explicitly when you want to partition on one column
+	// (e.g., event_date) but detect changes on another (e.g.,
+	// last_modified_at).
+	DetectDataChangesColumn string `json:"detect_data_changes_column,omitempty"`
+	// The datetime column used for incremental refresh partitioning on this
+	// table. e.g., "order_date", "updated_at" Only applicable when the task has
+	// incremental_refresh_config set and this table uses IMPORT storage mode.
+	IncrementalRefreshDatetimeColumn string `json:"incremental_refresh_datetime_column,omitempty"`
 	// The table name in Databricks
 	Name string `json:"name,omitempty"`
 	// The schema name in Databricks
@@ -4271,11 +4366,16 @@ type PowerBiTask struct {
 	// The resource name of the UC connection to authenticate from Databricks to
 	// Power BI
 	ConnectionResourceName string `json:"connection_resource_name,omitempty"`
+	// Incremental refresh policy applied to all IMPORT mode tables in the
+	// model. Windows and mode are shared; partition columns are set per-table
+	// on PowerBiTable.
+	IncrementalRefreshConfig *IncrementalRefreshConfig `json:"incremental_refresh_config,omitempty"`
 	// The semantic model to update
 	PowerBiModel *PowerBiModel `json:"power_bi_model,omitempty"`
 	// Whether the model should be refreshed after the update
 	RefreshAfterUpdate bool `json:"refresh_after_update,omitempty"`
-	// The tables to be exported to Power BI
+	// The tables to publish to the semantic model, or, for a data refresh, the
+	// tables to refresh.
 	Tables []PowerBiTable `json:"tables,omitempty"`
 	// The SQL warehouse ID to use as the Power BI data source
 	WarehouseId string `json:"warehouse_id,omitempty"`
@@ -4295,8 +4395,7 @@ type PythonOperatorTask struct {
 	// Fully qualified name of the main class or function. For example,
 	// `my_project.my_function` or `my_project.MyOperator`.
 	Main string `json:"main,omitempty"`
-	// An ordered list of task parameters. TODO(JOBS-30885): Add limits for
-	// parameters.
+	// An ordered list of task parameters.
 	Parameters []PythonOperatorTaskParameter `json:"parameters,omitempty"`
 
 	ForceSendFields []string `json:"-" url:"-"`
@@ -4442,28 +4541,113 @@ func (s *QueueSettings) UnmarshalJSON(b []byte) error {
 	return marshal.Unmarshal(b, s)
 }
 
+// Granularity for incremental refresh windows.
+type RefreshGranularity string
+
+const RefreshGranularityRefreshGranularityDay RefreshGranularity = `REFRESH_GRANULARITY_DAY`
+
+const RefreshGranularityRefreshGranularityMonth RefreshGranularity = `REFRESH_GRANULARITY_MONTH`
+
+const RefreshGranularityRefreshGranularityQuarter RefreshGranularity = `REFRESH_GRANULARITY_QUARTER`
+
+const RefreshGranularityRefreshGranularityYear RefreshGranularity = `REFRESH_GRANULARITY_YEAR`
+
+// String representation for [fmt.Print]
+func (f *RefreshGranularity) String() string {
+	return string(*f)
+}
+
+// Set raw string value and validate it against allowed values
+func (f *RefreshGranularity) Set(v string) error {
+	switch v {
+	case `REFRESH_GRANULARITY_DAY`, `REFRESH_GRANULARITY_MONTH`, `REFRESH_GRANULARITY_QUARTER`, `REFRESH_GRANULARITY_YEAR`:
+		*f = RefreshGranularity(v)
+		return nil
+	default:
+		return fmt.Errorf(`value "%s" is not one of "REFRESH_GRANULARITY_DAY", "REFRESH_GRANULARITY_MONTH", "REFRESH_GRANULARITY_QUARTER", "REFRESH_GRANULARITY_YEAR"`, v)
+	}
+}
+
+// Values returns all possible values for RefreshGranularity.
+//
+// There is no guarantee on the order of the values in the slice.
+func (f *RefreshGranularity) Values() []RefreshGranularity {
+	return []RefreshGranularity{
+		RefreshGranularityRefreshGranularityDay,
+		RefreshGranularityRefreshGranularityMonth,
+		RefreshGranularityRefreshGranularityQuarter,
+		RefreshGranularityRefreshGranularityYear,
+	}
+}
+
+// Type always returns RefreshGranularity to satisfy [pflag.Value] interface
+func (f *RefreshGranularity) Type() string {
+	return "RefreshGranularity"
+}
+
+// The refresh policy mode for incremental refresh.
+type RefreshPolicyMode string
+
+const RefreshPolicyModeRefreshPolicyModeHybrid RefreshPolicyMode = `REFRESH_POLICY_MODE_HYBRID`
+
+const RefreshPolicyModeRefreshPolicyModeImportOnly RefreshPolicyMode = `REFRESH_POLICY_MODE_IMPORT_ONLY`
+
+// String representation for [fmt.Print]
+func (f *RefreshPolicyMode) String() string {
+	return string(*f)
+}
+
+// Set raw string value and validate it against allowed values
+func (f *RefreshPolicyMode) Set(v string) error {
+	switch v {
+	case `REFRESH_POLICY_MODE_HYBRID`, `REFRESH_POLICY_MODE_IMPORT_ONLY`:
+		*f = RefreshPolicyMode(v)
+		return nil
+	default:
+		return fmt.Errorf(`value "%s" is not one of "REFRESH_POLICY_MODE_HYBRID", "REFRESH_POLICY_MODE_IMPORT_ONLY"`, v)
+	}
+}
+
+// Values returns all possible values for RefreshPolicyMode.
+//
+// There is no guarantee on the order of the values in the slice.
+func (f *RefreshPolicyMode) Values() []RefreshPolicyMode {
+	return []RefreshPolicyMode{
+		RefreshPolicyModeRefreshPolicyModeHybrid,
+		RefreshPolicyModeRefreshPolicyModeImportOnly,
+	}
+}
+
+// Type always returns RefreshPolicyMode to satisfy [pflag.Value] interface
+func (f *RefreshPolicyMode) Type() string {
+	return "RefreshPolicyMode"
+}
+
 type RepairHistoryItem struct {
 	// The actual performance target used by the serverless run during
 	// execution. This can differ from the client-set performance target on the
 	// request depending on whether the performance mode is supported by the job
 	// type.
 	//
-	// * `PERFORMANCE_OPTIMIZED`: Prioritizes fast startup and execution times
-	// through rapid scaling and optimized cluster performance. * `STANDARD`:
-	// Enables cost-efficient execution of serverless workloads. *
-	// `COST_OPTIMIZED`: Enables lower job costs by optimizing compute for your
-	// selected target duration time. Must provide a duration target.
+	// * `PERFORMANCE_OPTIMIZED`: Prioritizes fast compute startup and execution
+	// times. * `STANDARD`: Starts in a few minutes with standard execution
+	// times. * `COST_OPTIMIZED`: Prioritizes the lowest cost. Startup and
+	// execution times are longer and can vary.
 	EffectivePerformanceTarget PerformanceTarget `json:"effective_performance_target,omitempty"`
-	// The end time of the (repaired) run.
+	// The end time of this repair history item in epoch milliseconds
+	// (milliseconds since 1/1/1970 UTC).
 	EndTime int64 `json:"end_time,omitempty"`
 	// The ID of the repair. Only returned for the items that represent a repair
 	// in `repair_history`.
 	Id int64 `json:"id,omitempty"`
-	// The start time of the (repaired) run.
+	// The start time of this repair history item in epoch milliseconds
+	// (milliseconds since 1/1/1970 UTC).
 	StartTime int64 `json:"start_time,omitempty"`
 	// Deprecated. Please use the `status` field instead.
 	State *RunState `json:"state,omitempty"`
-
+	// The status of the run at the end of this repair history item, or its
+	// current status for the latest item. Use this field instead of the
+	// deprecated `state` field.
 	Status *RunStatus `json:"status,omitempty"`
 	// The run IDs of the task runs that ran as part of this repair history
 	// item.
@@ -4533,8 +4717,7 @@ type RepairRun struct {
 	// [job parameters]: https://docs.databricks.com/jobs/job-parameters.html#job-parameter-pushdown
 	DbtCommands []string `json:"dbt_commands,omitempty"`
 	// The window the run aims to finish within, in hours, for a Cost-optimized
-	// serverless run. Required only when `performance_target` is
-	// `COST_OPTIMIZED`. Must be one of the supported values: `NO_FLEXIBILITY`,
+	// serverless run. Must be one of the supported values: `NO_FLEXIBILITY`,
 	// `4h`, `12h`, `24h`, `72h`. `NO_FLEXIBILITY` means the run uses the
 	// default cost-optimized performance level without additional cost-saving
 	// optimizations.
@@ -4552,8 +4735,8 @@ type RepairRun struct {
 	//
 	// [job parameters]: https://docs.databricks.com/jobs/job-parameters.html#job-parameter-pushdown
 	JarParams []string `json:"jar_params,omitempty"`
-	// Job-level parameters used in the run. for example `"param":
-	// "overriding_val"`
+	// Job-level parameters used in the run, for example `"param":
+	// "overriding_val"`.
 	JobParameters map[string]string `json:"job_parameters,omitempty"`
 	// The ID of the latest repair. This parameter is not required when
 	// repairing a run for the first time, but must be provided on subsequent
@@ -4584,11 +4767,10 @@ type RepairRun struct {
 	// run. This field overrides the performance target defined on the job
 	// level.
 	//
-	// * `PERFORMANCE_OPTIMIZED`: Prioritizes fast startup and execution times
-	// through rapid scaling and optimized cluster performance. * `STANDARD`:
-	// Enables cost-efficient execution of serverless workloads. *
-	// `COST_OPTIMIZED`: Enables lower job costs by optimizing compute for your
-	// selected target duration time. Must provide a duration target.
+	// * `PERFORMANCE_OPTIMIZED`: Prioritizes fast compute startup and execution
+	// times. * `STANDARD`: Starts in a few minutes with standard execution
+	// times. * `COST_OPTIMIZED`: Prioritizes the lowest cost. Startup and
+	// execution times are longer and can vary.
 	PerformanceTarget PerformanceTarget `json:"performance_target,omitempty"`
 	// Controls whether the pipeline should perform a full refresh
 	PipelineParams *PipelineParams `json:"pipeline_params,omitempty"`
@@ -4621,7 +4803,8 @@ type RepairRun struct {
 	RerunDependentTasks bool `json:"rerun_dependent_tasks,omitempty"`
 	// The task keys of the task runs to repair.
 	RerunTasks []string `json:"rerun_tasks,omitempty"`
-	// The job run ID of the run to repair. The run must not be in progress.
+	// The job run ID of the run to repair. The run must be running or
+	// terminated; on a running run, only finished tasks can be repaired.
 	RunId int64 `json:"run_id"`
 	// A list of parameters for jobs with spark submit task, for example
 	// `"spark_submit_params": ["--class",
@@ -4696,8 +4879,11 @@ func (s *ResetJob) UnmarshalJSON(b []byte) error {
 }
 
 type ResolvedConditionTaskValues struct {
+	// The left operand of the condition with dynamic value references replaced
+	// by their concrete values.
 	Left string `json:"left,omitempty"`
-
+	// The right operand of the condition with dynamic value references replaced
+	// by their concrete values.
 	Right string `json:"right,omitempty"`
 
 	ForceSendFields []string `json:"-" url:"-"`
@@ -4712,6 +4898,8 @@ func (s ResolvedConditionTaskValues) MarshalJSON() ([]byte, error) {
 }
 
 type ResolvedDbtTaskValues struct {
+	// The dbt commands with dynamic value references replaced by their concrete
+	// values.
 	Commands []string `json:"commands,omitempty"`
 }
 
@@ -4720,6 +4908,8 @@ func (s *ResolvedDbtTaskValues) UnmarshalJSON(b []byte) error {
 }
 
 type ResolvedNotebookTaskValues struct {
+	// The notebook parameters with dynamic value references replaced by their
+	// concrete values.
 	BaseParameters map[string]string `json:"base_parameters,omitempty"`
 }
 
@@ -4728,6 +4918,8 @@ func (s *ResolvedNotebookTaskValues) UnmarshalJSON(b []byte) error {
 }
 
 type ResolvedParamPairValues struct {
+	// The query parameters with dynamic value references replaced by their
+	// concrete values.
 	Parameters map[string]string `json:"parameters,omitempty"`
 }
 
@@ -4746,8 +4938,11 @@ func (s *ResolvedPipelineTaskValues) UnmarshalJSON(b []byte) error {
 }
 
 type ResolvedPythonWheelTaskValues struct {
+	// The named parameters with dynamic value references replaced by their
+	// concrete values.
 	NamedParameters map[string]string `json:"named_parameters,omitempty"`
-
+	// The positional parameters with dynamic value references replaced by their
+	// concrete values.
 	Parameters []string `json:"parameters,omitempty"`
 }
 
@@ -4756,6 +4951,8 @@ func (s *ResolvedPythonWheelTaskValues) UnmarshalJSON(b []byte) error {
 }
 
 type ResolvedRunJobTaskValues struct {
+	// The job-level parameters passed to the triggered job with dynamic value
+	// references replaced by their concrete values.
 	JobParameters map[string]string `json:"job_parameters,omitempty"`
 
 	Parameters map[string]string `json:"parameters,omitempty"`
@@ -4766,6 +4963,8 @@ func (s *ResolvedRunJobTaskValues) UnmarshalJSON(b []byte) error {
 }
 
 type ResolvedStringParamsValues struct {
+	// The parameters passed to the main class with dynamic value references
+	// replaced by their concrete values.
 	Parameters []string `json:"parameters,omitempty"`
 }
 
@@ -4781,27 +4980,27 @@ type ResolvedValues struct {
 	// `{{tasks.<key>.values.<name>}}` references substituted to concrete values
 	// before submission to the training service.
 	AiRuntimeTask *ResolvedValuesAiRuntimeTaskResolvedValues `json:"ai_runtime_task,omitempty"`
-
+	// Resolved operands of a condition task.
 	ConditionTask *ResolvedConditionTaskValues `json:"condition_task,omitempty"`
-
+	// Resolved commands of a dbt task.
 	DbtTask *ResolvedDbtTaskValues `json:"dbt_task,omitempty"`
-
+	// Resolved parameters of a notebook task.
 	NotebookTask *ResolvedNotebookTaskValues `json:"notebook_task,omitempty"`
-
+	// Resolved parameters of a pipeline task.
 	PipelineTask *ResolvedPipelineTaskValues `json:"pipeline_task,omitempty"`
-
+	// Resolved parameters of a Python wheel task.
 	PythonWheelTask *ResolvedPythonWheelTaskValues `json:"python_wheel_task,omitempty"`
-
+	// Resolved parameters of a Run Job task.
 	RunJobTask *ResolvedRunJobTaskValues `json:"run_job_task,omitempty"`
 
 	SimulationTask *ResolvedParamPairValues `json:"simulation_task,omitempty"`
-
+	// Resolved parameters of a JAR task.
 	SparkJarTask *ResolvedStringParamsValues `json:"spark_jar_task,omitempty"`
-
+	// Resolved parameters of a Python script task.
 	SparkPythonTask *ResolvedStringParamsValues `json:"spark_python_task,omitempty"`
-
+	// Resolved parameters of a spark-submit task.
 	SparkSubmitTask *ResolvedStringParamsValues `json:"spark_submit_task,omitempty"`
-
+	// Resolved parameters of a SQL task.
 	SqlTask *ResolvedParamPairValues `json:"sql_task,omitempty"`
 }
 
@@ -4848,7 +5047,8 @@ type Run struct {
 	CleanupDuration int64 `json:"cleanup_duration,omitempty"`
 	// The cluster used for this run. If the run is specified to use a new
 	// cluster, this field is set once the Jobs service has requested a cluster
-	// for the run.
+	// for the run. For serverless runs, cluster and Spark context identifiers
+	// are not returned; `cluster_instance` may be absent or empty.
 	ClusterInstance *ClusterInstance `json:"cluster_instance,omitempty"`
 	// A snapshot of the job’s cluster specification when this run was
 	// created.
@@ -4863,8 +5063,7 @@ type Run struct {
 	// Description of the run
 	Description string `json:"description,omitempty"`
 	// The window the run aims to finish within, in hours, for a Cost-optimized
-	// serverless run. Required only when `performance_target` is
-	// `COST_OPTIMIZED`. Must be one of the supported values: `NO_FLEXIBILITY`,
+	// serverless run. Must be one of the supported values: `NO_FLEXIBILITY`,
 	// `4h`, `12h`, `24h`, `72h`. `NO_FLEXIBILITY` means the run uses the
 	// default cost-optimized performance level without additional cost-saving
 	// optimizations.
@@ -4874,11 +5073,10 @@ type Run struct {
 	// request depending on whether the performance mode is supported by the job
 	// type.
 	//
-	// * `PERFORMANCE_OPTIMIZED`: Prioritizes fast startup and execution times
-	// through rapid scaling and optimized cluster performance. * `STANDARD`:
-	// Enables cost-efficient execution of serverless workloads. *
-	// `COST_OPTIMIZED`: Enables lower job costs by optimizing compute for your
-	// selected target duration time. Must provide a duration target.
+	// * `PERFORMANCE_OPTIMIZED`: Prioritizes fast compute startup and execution
+	// times. * `STANDARD`: Starts in a few minutes with standard execution
+	// times. * `COST_OPTIMIZED`: Prioritizes the lowest cost. Startup and
+	// execution times are longer and can vary.
 	EffectivePerformanceTarget PerformanceTarget `json:"effective_performance_target,omitempty"`
 	// The id of the usage policy used by this run for cost attribution
 	// purposes.
@@ -4926,7 +5124,8 @@ type Run struct {
 	JobClusters []JobCluster `json:"job_clusters,omitempty"`
 	// The canonical identifier of the job that contains this run.
 	JobId int64 `json:"job_id,omitempty"`
-	// Job-level parameters used in the run
+	// Job-level parameters used in the run. Each entry carries the parameter's
+	// name, its default, and the value used in this run.
 	JobParameters []JobParameter `json:"job_parameters,omitempty"`
 	// ID of the job run that this run belongs to. For legacy and single-task
 	// job runs the field is populated with the job run ID. For task runs, the
@@ -4978,7 +5177,8 @@ type Run struct {
 	StartTime int64 `json:"start_time,omitempty"`
 	// Deprecated. Please use the `status` field instead.
 	State *RunState `json:"state,omitempty"`
-
+	// The current status of the run. Use this field instead of the deprecated
+	// `state` field.
 	Status *RunStatus `json:"status,omitempty"`
 	// The list of tasks performed by the run. Each task has its own `run_id`
 	// which you can use to call `JobsGetOutput` to retrieve the run results. If
@@ -4988,7 +5188,8 @@ type Run struct {
 	Tasks []RunTask `json:"tasks,omitempty"`
 
 	Trigger TriggerType `json:"trigger,omitempty"`
-
+	// Additional details about the trigger that fired the run. The fields that
+	// are populated depend on the value of `trigger`.
 	TriggerInfo *TriggerInfo `json:"trigger_info,omitempty"`
 	// ID of the deployment version that produced the job when this run was
 	// created. Identifies a specific snapshot of the deployment in the
@@ -5400,8 +5601,7 @@ type RunNow struct {
 	// [job parameters]: https://docs.databricks.com/jobs/job-parameters.html#job-parameter-pushdown
 	DbtCommands []string `json:"dbt_commands,omitempty"`
 	// The window the run aims to finish within, in hours, for a Cost-optimized
-	// serverless run. Required only when `performance_target` is
-	// `COST_OPTIMIZED`. Must be one of the supported values: `NO_FLEXIBILITY`,
+	// serverless run. Must be one of the supported values: `NO_FLEXIBILITY`,
 	// `4h`, `12h`, `24h`, `72h`. `NO_FLEXIBILITY` means the run uses the
 	// default cost-optimized performance level without additional cost-saving
 	// optimizations.
@@ -5469,11 +5669,10 @@ type RunNow struct {
 	// run. This field overrides the performance target defined on the job
 	// level.
 	//
-	// * `PERFORMANCE_OPTIMIZED`: Prioritizes fast startup and execution times
-	// through rapid scaling and optimized cluster performance. * `STANDARD`:
-	// Enables cost-efficient execution of serverless workloads. *
-	// `COST_OPTIMIZED`: Enables lower job costs by optimizing compute for your
-	// selected target duration time. Must provide a duration target.
+	// * `PERFORMANCE_OPTIMIZED`: Prioritizes fast compute startup and execution
+	// times. * `STANDARD`: Starts in a few minutes with standard execution
+	// times. * `COST_OPTIMIZED`: Prioritizes the lowest cost. Startup and
+	// execution times are longer and can vary.
 	PerformanceTarget PerformanceTarget `json:"performance_target,omitempty"`
 	// Controls whether the pipeline should perform a full refresh
 	PipelineParams *PipelineParams `json:"pipeline_params,omitempty"`
@@ -5886,7 +6085,8 @@ type RunTask struct {
 	CleanupDuration int64 `json:"cleanup_duration,omitempty"`
 	// The cluster used for this run. If the run is specified to use a new
 	// cluster, this field is set once the Jobs service has requested a cluster
-	// for the run.
+	// for the run. For serverless runs, cluster and Spark context identifiers
+	// are not returned; `cluster_instance` may be absent or empty.
 	ClusterInstance *ClusterInstance `json:"cluster_instance,omitempty"`
 	// Task level compute configuration.
 	Compute *Compute `json:"compute,omitempty"`
@@ -5900,7 +6100,8 @@ type RunTask struct {
 	// Task type for dbt cloud, deprecated in favor of the new name
 	// dbt_platform_task
 	DbtCloudTask *DbtCloudTask `json:"dbt_cloud_task,omitempty"`
-
+	// The task triggers a dbt platform job when the `dbt_platform_task` field
+	// is present.
 	DbtPlatformTask *DbtPlatformTask `json:"dbt_platform_task,omitempty"`
 	// The task runs one or more dbt commands when the `dbt_task` field is
 	// present. The dbt task requires both Databricks SQL and the ability to use
@@ -5923,11 +6124,10 @@ type RunTask struct {
 	// request depending on whether the performance mode is supported by the job
 	// type.
 	//
-	// * `PERFORMANCE_OPTIMIZED`: Prioritizes fast startup and execution times
-	// through rapid scaling and optimized cluster performance. * `STANDARD`:
-	// Enables cost-efficient execution of serverless workloads. *
-	// `COST_OPTIMIZED`: Enables lower job costs by optimizing compute for your
-	// selected target duration time. Must provide a duration target.
+	// * `PERFORMANCE_OPTIMIZED`: Prioritizes fast compute startup and execution
+	// times. * `STANDARD`: Starts in a few minutes with standard execution
+	// times. * `COST_OPTIMIZED`: Prioritizes the lowest cost. Startup and
+	// execution times are longer and can vary.
 	EffectivePerformanceTarget PerformanceTarget `json:"effective_performance_target,omitempty"`
 	// An optional set of email addresses notified when the task run begins or
 	// completes. The default behavior is to not send any emails.
@@ -6026,7 +6226,7 @@ type RunTask struct {
 	RunIf RunIf `json:"run_if,omitempty"`
 	// The task triggers another job when the `run_job_task` field is present.
 	RunJobTask *RunJobTask `json:"run_job_task,omitempty"`
-
+	// The URL to the detail page of the task run.
 	RunPageUrl string `json:"run_page_url,omitempty"`
 	// The time in milliseconds it took to set up the cluster. For runs that run
 	// on new clusters this is the cluster creation time, for runs that run on
@@ -6055,7 +6255,8 @@ type RunTask struct {
 	StartTime int64 `json:"start_time,omitempty"`
 	// Deprecated. Please use the `status` field instead.
 	State *RunState `json:"state,omitempty"`
-
+	// The current status of the task run. Use this field instead of the
+	// deprecated `state` field.
 	Status *RunStatus `json:"status,omitempty"`
 	// A unique name for the task. This field is used to refer to this task from
 	// other tasks. This field is required and must be unique within its parent
@@ -6345,6 +6546,10 @@ func (f *SqlAlertState) Type() string {
 }
 
 type SqlConditionConfiguration struct {
+	// A SQL file to evaluate as the trigger condition. The file is read at
+	// every evaluation, as the job's run-as identity, and must contain exactly
+	// one SQL statement. Exactly one of `sql_query_id` or `file` must be set.
+	File *SqlConditionFile `json:"file,omitempty"`
 	// The ID of the SQL query to evaluate as the trigger condition. Exactly one
 	// of `sql_query_id` or `file` must be set.
 	SqlQueryId string `json:"sql_query_id,omitempty"`
@@ -6368,6 +6573,24 @@ func (s *SqlConditionConfiguration) UnmarshalJSON(b []byte) error {
 
 func (s SqlConditionConfiguration) MarshalJSON() ([]byte, error) {
 	return marshal.Marshal(s)
+}
+
+// A SQL file used as a trigger condition.
+type SqlConditionFile struct {
+	// Absolute path of the SQL file in the workspace, for example
+	// `/Workspace/Users/someone@example.com/conditions/orders_ready.sql`. The
+	// path must start with `/Workspace/`.
+	Path string `json:"path"`
+	// Where the SQL file is stored. Only `WORKSPACE` is supported. When unset,
+	// `WORKSPACE` is used.
+	//
+	// * `WORKSPACE`: SQL file is located in the Databricks workspace. * `GIT`:
+	// Not supported for SQL conditions.
+	Source Source `json:"source,omitempty"`
+}
+
+func (s *SqlConditionFile) UnmarshalJSON(b []byte) error {
+	return marshal.Unmarshal(b, s)
 }
 
 // SQL condition evaluation details captured at the time the run was triggered
@@ -6869,8 +7092,7 @@ type SubmitRun struct {
 	// If not specified, the run will be not be attributed to any budget policy.
 	BudgetPolicyId string `json:"budget_policy_id,omitempty"`
 	// The window the run aims to finish within, in hours, for a Cost-optimized
-	// serverless run. Required only when `performance_target` is
-	// `COST_OPTIMIZED`. Must be one of the supported values: `NO_FLEXIBILITY`,
+	// serverless run. Must be one of the supported values: `NO_FLEXIBILITY`,
 	// `4h`, `12h`, `24h`, `72h`. `NO_FLEXIBILITY` means the run uses the
 	// default cost-optimized performance level without additional cost-saving
 	// optimizations.
@@ -6922,11 +7144,10 @@ type SubmitRun struct {
 	// performance target does not apply to tasks that run on Serverless GPU
 	// compute.
 	//
-	// * `PERFORMANCE_OPTIMIZED`: Prioritizes fast startup and execution times
-	// through rapid scaling and optimized cluster performance. * `STANDARD`:
-	// Enables cost-efficient execution of serverless workloads. *
-	// `COST_OPTIMIZED`: Enables lower job costs by optimizing compute for your
-	// selected target duration time. Must provide a duration target.
+	// * `PERFORMANCE_OPTIMIZED`: Prioritizes fast compute startup and execution
+	// times. * `STANDARD`: Starts in a few minutes with standard execution
+	// times. * `COST_OPTIMIZED`: Prioritizes the lowest cost. Startup and
+	// execution times are longer and can vary.
 	PerformanceTarget PerformanceTarget `json:"performance_target,omitempty"`
 	// The queue settings of the one-time run.
 	Queue *QueueSettings `json:"queue,omitempty"`
@@ -7002,7 +7223,8 @@ type SubmitTask struct {
 	// Task type for dbt cloud, deprecated in favor of the new name
 	// dbt_platform_task
 	DbtCloudTask *DbtCloudTask `json:"dbt_cloud_task,omitempty"`
-
+	// The task triggers a dbt platform job when the `dbt_platform_task` field
+	// is present.
 	DbtPlatformTask *DbtPlatformTask `json:"dbt_platform_task,omitempty"`
 	// The task runs one or more dbt commands when the `dbt_task` field is
 	// present. The dbt task requires both Databricks SQL and the ability to use
@@ -7422,7 +7644,8 @@ type Task struct {
 	// Task type for dbt cloud, deprecated in favor of the new name
 	// dbt_platform_task
 	DbtCloudTask *DbtCloudTask `json:"dbt_cloud_task,omitempty"`
-
+	// The task triggers a dbt platform job when the `dbt_platform_task` field
+	// is present.
 	DbtPlatformTask *DbtPlatformTask `json:"dbt_platform_task,omitempty"`
 	// The task runs one or more dbt commands when the `dbt_task` field is
 	// present. The dbt task requires both Databricks SQL and the ability to use
@@ -7987,6 +8210,8 @@ type TriggerConfiguration struct {
 	JobCompletion *JobCompletionTriggerConfiguration `json:"job_completion,omitempty"`
 	// Model trigger configuration.
 	Model *ModelTriggerConfiguration `json:"model,omitempty"`
+	// Overrides applied to runs started by this trigger.
+	Overrides *TriggerConfigurationOverrides `json:"overrides,omitempty"`
 	// Whether this trigger is paused. Defaults to UNPAUSED when unset; the
 	// server always returns an explicit value on read.
 	PauseStatus PauseStatus `json:"pause_status,omitempty"`
@@ -8002,6 +8227,18 @@ type TriggerConfiguration struct {
 }
 
 func (s *TriggerConfiguration) UnmarshalJSON(b []byte) error {
+	return marshal.Unmarshal(b, s)
+}
+
+// Settings that override job defaults for runs started by this trigger.
+type TriggerConfigurationOverrides struct {
+	// Job parameter values keyed by name. Keys must be defined on the job.
+	// Omitted parameters inherit their job defaults. Values support the dynamic
+	// value references available for this trigger type.
+	JobParameters map[string]string `json:"job_parameters,omitempty"`
+}
+
+func (s *TriggerConfigurationOverrides) UnmarshalJSON(b []byte) error {
 	return marshal.Unmarshal(b, s)
 }
 

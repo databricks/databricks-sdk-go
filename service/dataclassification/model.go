@@ -14,9 +14,10 @@ import (
 type AutoTaggingConfig struct {
 	// Whether auto-tagging is enabled or disabled for this classification tag.
 	AutoTaggingMode AutoTaggingConfigAutoTaggingMode `json:"auto_tagging_mode"`
-	// The Classification Tag. For built-in classes this is a system tag (e.g.,
-	// "class.name", "class.location"); for custom classes it is a user-defined
-	// governance tag key. The built-in tags are listed at
+	// The tag key that auto-tagging applies. A built-in class uses its system
+	// tag (e.g., "class.name", "class.location") unless its classifier sets
+	// another key; a custom class uses a governance tag key. The built-in tags
+	// are listed at
 	// https://docs.databricks.com/aws/en/data-governance/unity-catalog/data-classification-tags.
 	ClassificationTag string `json:"classification_tag"`
 }
@@ -142,6 +143,25 @@ func (s *GetCatalogConfigRequest) UnmarshalJSON(b []byte) error {
 	return marshal.Unmarshal(b, s)
 }
 
+// Request to rescan a catalog that has Data Classification enabled.
+type RescanCatalogRequest struct {
+	// Resource name of the catalog, in the format: catalogs/{catalog_name}.
+	Name string `json:"-" url:"-"`
+}
+
+func (s *RescanCatalogRequest) UnmarshalJSON(b []byte) error {
+	return marshal.Unmarshal(b, s)
+}
+
+// Response for RescanCatalog. Empty for now; a named message lets later
+// versions add fields.
+type RescanCatalogResponse struct {
+}
+
+func (s *RescanCatalogResponse) UnmarshalJSON(b []byte) error {
+	return marshal.Unmarshal(b, s)
+}
+
 type UpdateCatalogConfigRequest struct {
 	// The configuration to apply to the catalog. The name field in
 	// catalog_config identifies which resource to update.
@@ -149,7 +169,7 @@ type UpdateCatalogConfigRequest struct {
 	// Resource name in the format: catalogs/{catalog_name}/config.
 	Name string `json:"-" url:"-"`
 	// Comma-separated list of the fields of catalog_config to update, for
-	// example `included_schemas` or `auto_tag_configs`.
+	// example `included_schemas`, `auto_tag_configs`, or `mode`.
 	UpdateMask fieldmask.FieldMask `json:"-" url:"update_mask"`
 }
 

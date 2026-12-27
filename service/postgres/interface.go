@@ -44,7 +44,11 @@ type PostgresService interface {
 	// Create a CDF configuration that materializes the change data feed for all
 	// tables in a Postgres schema as open-format Delta tables in Unity Catalog.
 	// Once created, each table's change history is continuously written to its
-	// corresponding Lakehouse table.
+	// corresponding Lakehouse table. The creating identity, or the run-as
+	// service principal, needs USE CATALOG on the catalog and USE SCHEMA and
+	// CREATE TABLE on the schema. The returned operation is already done: it
+	// means the configuration was saved, not that the initial snapshot has
+	// finished. Track each table's progress with its CdfStatus.
 	CreateCdfConfig(ctx context.Context, request CreateCdfConfigRequest) (*Operation, error)
 
 	// Enable Data API for a database.
@@ -96,7 +100,8 @@ type PostgresService interface {
 	// Delete a CDF configuration and stop materializing the change data feed.
 	// When force=true, also drops the Delta tables in Unity Catalog. When
 	// force=false (default), the existing tables are preserved at their last
-	// state.
+	// state. Returns NOT_FOUND if the configuration does not exist. The
+	// returned operation is already done.
 	DeleteCdfConfig(ctx context.Context, request DeleteCdfConfigRequest) (*Operation, error)
 
 	// Disable Data API for a database.
@@ -132,7 +137,12 @@ type PostgresService interface {
 	// is deleted when no other synced table uses it.
 	DeleteSyncedTable(ctx context.Context, request DeleteSyncedTableRequest) (*Operation, error)
 
-	// Generate OAuth credentials for a Postgres database.
+	// Generates a short-lived OAuth token for connecting to a Postgres
+	// endpoint. Use the token as the password and the caller's Databricks
+	// identity as the user name. The identity must have a corresponding
+	// Postgres role. When the request sets no expiration, the token expires
+	// after one hour. For connection steps, see
+	// https://docs.databricks.com/aws/en/oltp/projects/authentication.
 	GenerateDatabaseCredential(ctx context.Context, request GenerateDatabaseCredentialRequest) (*DatabaseCredential, error)
 
 	// Gets a migration assessment run.
@@ -146,11 +156,14 @@ type PostgresService interface {
 	GetCatalog(ctx context.Context, request GetCatalogRequest) (*Catalog, error)
 
 	// Get a single Lakebase CDF configuration, including the source Postgres
-	// schema and target Unity Catalog schema.
+	// schema and target Unity Catalog schema. Returns NOT_FOUND if the
+	// configuration does not exist.
 	GetCdfConfig(ctx context.Context, request GetCdfConfigRequest) (*CdfConfig, error)
 
 	// Get the CDF status of a single table within a Lakebase CDF configuration,
 	// including its current state and the last committed position in the feed.
+	// Returns RESOURCE_DOES_NOT_EXIST if the table is not currently replicated
+	// under the configuration.
 	GetCdfStatus(ctx context.Context, request GetCdfStatusRequest) (*CdfStatus, error)
 
 	// Get Data API configuration for a database.
@@ -166,7 +179,12 @@ type PostgresService interface {
 	// Gets a migration.
 	GetMigration(ctx context.Context, request GetMigrationRequest) (*Migration, error)
 
-	// Retrieves the status of a long-running operation.
+	// Retrieves the status of a long-running operation. Methods that create,
+	// update or delete Postgres resources, such as projects, branches and
+	// endpoints, return an operation. Pass the full operation name that such a
+	// call returned. While the operation runs, done is false. When it finishes,
+	// done is true and either response holds the result of the method or error
+	// explains why the operation failed or was cancelled.
 	GetOperation(ctx context.Context, request GetOperationRequest) (*Operation, error)
 
 	// Retrieves information about the specified database project.
@@ -180,7 +198,9 @@ type PostgresService interface {
 	GetSnapshot(ctx context.Context, request GetSnapshotRequest) (*Snapshot, error)
 
 	// Retrieves the snapshot schedule for a branch. A branch with no configured
-	// schedule returns an empty schedule (not NOT_FOUND).
+	// schedule returns an empty schedule (not NOT_FOUND). Snapshots that the
+	// schedule takes are returned by List Snapshots along with the project's
+	// other snapshots.
 	GetSnapshotSchedule(ctx context.Context, request GetSnapshotScheduleRequest) (*SnapshotSchedule, error)
 
 	// Get a Synced Table.
@@ -277,6 +297,10 @@ type PostgresService interface {
 	UpdateRole(ctx context.Context, request UpdateRoleRequest) (*Operation, error)
 
 	// Sets the snapshot schedule for a branch. The `schedule` field is replaced
-	// wholesale; an empty schedule disables automatic snapshots.
+	// wholesale; an empty schedule disables automatic snapshots. The caller
+	// needs CAN_MANAGE permission on the project.
 	UpdateSnapshotSchedule(ctx context.Context, request UpdateSnapshotScheduleRequest) (*Operation, error)
+
+	// Update a Synced Table.
+	UpdateSyncedTable(ctx context.Context, request UpdateSyncedTableRequest) (*Operation, error)
 }

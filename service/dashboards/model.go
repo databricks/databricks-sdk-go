@@ -19,9 +19,14 @@ type AuthorizationDetails struct {
 	ResourceLegacyAclPath string `json:"resource_legacy_acl_path,omitempty"`
 	// The resource name to which the authorization rule applies. This field is
 	// specific to the `workspace_rule_set` constraint. Format:
-	// `workspaces/{workspace_id}` for a workspace-level rule, or
-	// `workspaces/{workspace_id}/dashboards/{dashboard_id}` for a rule on a
-	// dashboard.
+	// `workspaces/{workspace_id}` for a workspace-level rule,
+	// `workspaces/{workspace_id}/dashboards/{dashboard_id}` or
+	// `workspaces/{workspace_id}/dashboards/{tree_node_id}` for a rule on a
+	// dashboard, or
+	// `workspaces/{workspace_id}/inference-endpoints/{endpoint_id}` for a rule
+	// on a serving endpoint. The dashboard's access check uses the
+	// `{tree_node_id}` form. Pass the entries returned by
+	// `GetPublishedDashboardTokenInfo` rather than building them.
 	ResourceName string `json:"resource_name,omitempty"`
 	// The type of authorization downscoping policy. A `workspace_rule_set`
 	// policy defines access rules for a specific workspace resource.
@@ -477,10 +482,13 @@ func (s GenieCreateConversationMessageRequest) MarshalJSON() ([]byte, error) {
 }
 
 type GenieCreateEvalRunRequest struct {
-	// List of benchmark question IDs to evaluate. These questions must exist in
-	// the specified Genie space. If none are specified, then all benchmark
-	// questions are evaluated.
+	// IDs of the benchmark questions to evaluate. When empty, every benchmark
+	// question for the Agent is evaluated.
 	BenchmarkQuestionIds []string `json:"benchmark_question_ids,omitempty"`
+	// The mode Genie uses to answer the benchmark questions. The request is
+	// rejected if the requested execution mode is not available for the
+	// workspace.
+	ExecutionMode GenieEvalExecutionMode `json:"execution_mode,omitempty"`
 	// The ID associated with the Genie space where the evaluations will be
 	// executed.
 	SpaceId string `json:"-" url:"-"`
@@ -510,10 +518,12 @@ type GenieCreateSpaceRequest struct {
 	Description string `json:"description,omitempty"`
 	// Path of the workspace folder in which to create the space.
 	ParentPath string `json:"parent_path,omitempty"`
-	// Configuration of the new space as a JSON string. To copy an existing
-	// space, use the value that [Get Genie Space](:method:genie/getspace)
-	// returns when `include_serialized_space` is true. For the JSON format and
-	// its validation rules, see
+	// Configuration of the new space as a JSON string. The configuration must
+	// include at least one table, metric view, volume, MCP connection, or
+	// sub-agent data source. To copy an existing space, use the value that [Get
+	// Genie Space](:method:genie/getspace) returns when
+	// `include_serialized_space` is true. For the JSON format and its
+	// validation rules, see
 	// https://docs.databricks.com/aws/en/genie-agents/conversation-api.
 	SerializedSpace string `json:"serialized_space"`
 	// Display name of the new space. A default name is assigned when omitted.
@@ -597,14 +607,55 @@ func (f *GenieEvalAssessment) Type() string {
 	return "GenieEvalAssessment"
 }
 
+// The mode Genie uses to answer the benchmark questions in an evaluation run.
+type GenieEvalExecutionMode string
+
+const GenieEvalExecutionModeGenieEvalExecutionModeAgent GenieEvalExecutionMode = `GENIE_EVAL_EXECUTION_MODE_AGENT`
+
+const GenieEvalExecutionModeGenieEvalExecutionModeChat GenieEvalExecutionMode = `GENIE_EVAL_EXECUTION_MODE_CHAT`
+
+const GenieEvalExecutionModeGenieEvalExecutionModeFlash GenieEvalExecutionMode = `GENIE_EVAL_EXECUTION_MODE_FLASH`
+
+// String representation for [fmt.Print]
+func (f *GenieEvalExecutionMode) String() string {
+	return string(*f)
+}
+
+// Set raw string value and validate it against allowed values
+func (f *GenieEvalExecutionMode) Set(v string) error {
+	switch v {
+	case `GENIE_EVAL_EXECUTION_MODE_AGENT`, `GENIE_EVAL_EXECUTION_MODE_CHAT`, `GENIE_EVAL_EXECUTION_MODE_FLASH`:
+		*f = GenieEvalExecutionMode(v)
+		return nil
+	default:
+		return fmt.Errorf(`value "%s" is not one of "GENIE_EVAL_EXECUTION_MODE_AGENT", "GENIE_EVAL_EXECUTION_MODE_CHAT", "GENIE_EVAL_EXECUTION_MODE_FLASH"`, v)
+	}
+}
+
+// Values returns all possible values for GenieEvalExecutionMode.
+//
+// There is no guarantee on the order of the values in the slice.
+func (f *GenieEvalExecutionMode) Values() []GenieEvalExecutionMode {
+	return []GenieEvalExecutionMode{
+		GenieEvalExecutionModeGenieEvalExecutionModeAgent,
+		GenieEvalExecutionModeGenieEvalExecutionModeChat,
+		GenieEvalExecutionModeGenieEvalExecutionModeFlash,
+	}
+}
+
+// Type always returns GenieEvalExecutionMode to satisfy [pflag.Value] interface
+func (f *GenieEvalExecutionMode) Type() string {
+	return "GenieEvalExecutionMode"
+}
+
 type GenieEvalResponse struct {
-	// The content of this entry is the SQL statement when `response_type` is
-	// SQL, or Genie's text answer when it is TEXT.
+	// The SQL statement when `response_type` is SQL, or the text answer when it
+	// is TEXT.
 	Response string `json:"response,omitempty"`
 	// Whether this entry is a SQL statement or a text answer.
 	ResponseType GenieEvalResponseType `json:"response_type,omitempty"`
-	// Result of executing the SQL statement, only set when `response_type` is
-	// SQL. The value has the structure of a [Statement Execution API response].
+	// Result of running the SQL statement. Only set when `response_type` is
+	// SQL. Has the structure of a [Statement Execution API response].
 	//
 	// [Statement Execution API response]: https://docs.databricks.com/api/statement-execution/v1/get-statement-result
 	SqlExecutionResult *sql.StatementResponse `json:"sql_execution_result,omitempty"`
@@ -657,30 +708,27 @@ func (f *GenieEvalResponseType) Type() string {
 	return "GenieEvalResponseType"
 }
 
-// Shows summary information for an evaluation result. For detailed information
-// including SQL execution results, actual/expected responses, and assessment
-// scores, use GenieGetEvalResultDetails.
+// Summary of an evaluation result. Get the result details for its assessment
+// and responses.
 type GenieEvalResult struct {
-	// Benchmark SQL statement that defines the expected answer, as it was when
-	// the run started.
+	// The benchmark SQL when the run started. Empty when the benchmark has no
+	// SQL answer.
 	BenchmarkAnswer string `json:"benchmark_answer,omitempty"`
 	// The ID of the benchmark question that was evaluated.
 	BenchmarkQuestionId string `json:"benchmark_question_id"`
-	// ID of the user who started the evaluation run.
+	// ID of the user who started the run.
 	CreatedByUser int64 `json:"created_by_user,omitempty"`
-	// Text of the benchmark question as it was when the run started. Later
-	// edits to the question do not change it.
+	// The benchmark question's text when the run started.
 	Question string `json:"question,omitempty"`
 	// Unique identifier for this evaluation result.
 	ResultId string `json:"result_id"`
 	// The ID of the space the evaluation result belongs to.
 	SpaceId string `json:"space_id"`
-	// Current status of this result. NOT_STARTED and RUNNING mean the question
-	// has not finished. DONE means Genie answered and the response was
-	// assessed. EVALUATION_FAILED means Genie could not answer the question or
-	// the benchmark SQL could not run. EVALUATION_CANCELLED and
-	// EVALUATION_TIMEOUT mean the run was cancelled or its background job
-	// stopped before this question finished.
+	// Status of this result. NOT_STARTED and RUNNING mean the question has not
+	// finished. DONE means Genie answered and the response was assessed.
+	// EVALUATION_FAILED means Genie could not answer or the benchmark SQL could
+	// not run. EVALUATION_CANCELLED and EVALUATION_TIMEOUT mean the run was
+	// cancelled or its background job stopped before this question finished.
 	Status EvaluationStatusType `json:"status,omitempty"`
 
 	ForceSendFields []string `json:"-" url:"-"`
@@ -694,20 +742,19 @@ func (s GenieEvalResult) MarshalJSON() ([]byte, error) {
 	return marshal.Marshal(s)
 }
 
-// Shows detailed information for an evaluation result.
+// Details of an evaluation result.
 type GenieEvalResultDetails struct {
-	// Genie's response to the benchmark question. A SQL entry carries the
-	// generated statement and its execution result, and a TEXT entry carries
-	// Genie's text answer. The list is empty when Genie produced no response.
+	// Genie's response. In chat mode, it contains a SQL entry with the
+	// generated statement and its result and/or a TEXT entry with Genie's text
+	// answer. In Agent mode and Flash, it contains a TEXT entry with Genie's
+	// final answer, or the SQL entry when there is no text answer. It is empty
+	// when Genie produced no response.
 	ActualResponse []GenieEvalResponse `json:"actual_response,omitempty"`
-	// Outcome of comparing Genie's response with the benchmark. GOOD means the
-	// results matched, BAD means they differed, and NEEDS_REVIEW means the
-	// comparison was inconclusive and a person should review the result. The
-	// value is only meaningful once the result status is DONE.
+	// Assessment of Genie's response against the expected answer: GOOD, BAD, or
+	// NEEDS_REVIEW when a person should review it. Only meaningful once the
+	// status is DONE.
 	Assessment GenieEvalAssessment `json:"assessment,omitempty"`
-	// Reasons for the assessment score.
-	//
-	// Assessment reasons describe why a Genie response was scored as BAD.
+	// Reasons Genie's response may be incorrect.
 	//
 	// Deterministic values (compared against the ground truth result): -
 	// EMPTY_RESULT: Genie's generated SQL results were empty for this benchmark
@@ -759,16 +806,28 @@ type GenieEvalResultDetails struct {
 	AssessmentReasons []ScoreReason `json:"assessment_reasons,omitempty"`
 	// The ID of the benchmark question that was evaluated.
 	BenchmarkQuestionId string `json:"benchmark_question_id"`
-	// Current status of this evaluation result, not of the whole run. Once the
-	// status is DONE, the response and automatic assessment are complete. A
-	// user can still change the assessment manually.
+	// The conversation Genie answered the question in, for reading the full
+	// response: list its messages in chat mode, or its conversation items in
+	// Agent mode and Flash.
+	ConversationId string `json:"conversation_id,omitempty"`
+	// Status of this result, not of the whole run. Once DONE, the response and
+	// automatic assessment are complete. In chat mode, LLM judge reasons can
+	// still be added shortly after, and a user can change the assessment
+	// manually.
 	EvalRunStatus EvaluationStatusType `json:"eval_run_status,omitempty"`
-	// The expected answer from the benchmark question: one SQL entry with the
-	// benchmark SQL statement and its execution result.
+	// The benchmark's guidance for assessing a response, such as what a correct
+	// answer contains. Not set when the benchmark has no evaluation note.
+	EvaluationNote string `json:"evaluation_note,omitempty"`
+	// The benchmark's expected answer: one SQL entry with the benchmark SQL and
+	// its result. Empty when the benchmark has no SQL answer.
 	ExpectedResponse []GenieEvalResponse `json:"expected_response,omitempty"`
-	// Whether a user set the assessment manually after reviewing the result. A
-	// manual assessment replaces the automatic one and clears
-	// `assessment_reasons`.
+	// The LLM judge's explanation of its verdict. In Agent mode and Flash the
+	// verdict sets the assessment. In chat mode it is advisory and does not
+	// change the assessment, and it can be added shortly after the result is
+	// DONE. A manual assessment does not change it.
+	LlmJudgeReasoning string `json:"llm_judge_reasoning,omitempty"`
+	// Whether a user set the assessment manually. A manual assessment replaces
+	// the automatic one and clears `assessment_reasons`.
 	ManualAssessment bool `json:"manual_assessment,omitempty"`
 	// The unique identifier for the evaluation result.
 	ResultId string `json:"result_id"`
@@ -786,42 +845,38 @@ func (s GenieEvalResultDetails) MarshalJSON() ([]byte, error) {
 	return marshal.Marshal(s)
 }
 
-// A benchmark evaluation run. A run asks Genie each selected benchmark question
-// in a Genie space, compares every response with the benchmark SQL, and records
-// one evaluation result per question. Runs execute asynchronously; poll the run
-// until its status is terminal, then list its results. All evaluation run
-// methods require CAN EDIT permission on the space. The public benchmark API
-// currently evaluates chat-mode responses.
+// A benchmark evaluation run, which records one evaluation result per benchmark
+// question. Poll the run until its status is terminal, then list its results.
+// All evaluation run methods require CAN EDIT permission on the Agent.
 type GenieEvalRunResponse struct {
-	// Timestamp when the evaluation run was created (milliseconds since epoch).
+	// Timestamp when the run was created, in milliseconds since the epoch.
 	CreatedTimestamp int64 `json:"created_timestamp,omitempty"`
 	// The unique identifier for the evaluation run.
 	EvalRunId string `json:"eval_run_id"`
-	// Current status of the run, derived from the statuses of its results.
-	// Unless a result has timed out or the run has been cancelled, the run is
-	// RUNNING while any question has not finished. It is DONE once every
-	// question has finished, whether it was scored or failed.
-	// EVALUATION_CANCELLED means the run was cancelled before all questions
-	// finished, and EVALUATION_TIMEOUT means the background evaluation job
-	// stopped before they did. DONE, EVALUATION_CANCELLED and
-	// EVALUATION_TIMEOUT are terminal run statuses. NOT_STARTED and
-	// EVALUATION_FAILED appear only on individual results.
+	// Status of the run, derived from its results. The run is RUNNING while any
+	// question has not finished, and DONE once every question has finished,
+	// whether it was assessed or failed. EVALUATION_CANCELLED means the run was
+	// cancelled, and EVALUATION_TIMEOUT means its background job stopped,
+	// before every question finished. DONE, EVALUATION_CANCELLED and
+	// EVALUATION_TIMEOUT are terminal. NOT_STARTED and EVALUATION_FAILED appear
+	// only on results.
 	EvalRunStatus EvaluationStatusType `json:"eval_run_status,omitempty"`
-	// Timestamp when the evaluation run was last updated (milliseconds since
-	// epoch).
+	// The mode Genie used to answer the benchmark questions.
+	ExecutionMode GenieEvalExecutionMode `json:"execution_mode,omitempty"`
+	// Timestamp when the run was last updated, in milliseconds since the epoch.
 	LastUpdatedTimestamp int64 `json:"last_updated_timestamp,omitempty"`
 	// Number of questions whose result is assessed GOOD, including results
 	// assessed manually.
 	NumCorrect int64 `json:"num_correct,omitempty"`
-	// Number of questions that have finished, either scored (DONE) or failed
+	// Number of finished questions, whether assessed (DONE) or failed
 	// (EVALUATION_FAILED). Cancelled and timed-out questions are not counted.
 	NumDone int64 `json:"num_done,omitempty"`
-	// Number of finished questions whose result is assessed NEEDS_REVIEW and
-	// has not been reviewed manually yet.
+	// Number of finished questions assessed NEEDS_REVIEW and not yet reviewed
+	// manually.
 	NumNeedsReview int64 `json:"num_needs_review,omitempty"`
-	// Total number of questions in the evaluation run.
+	// Number of questions in the run.
 	NumQuestions int64 `json:"num_questions,omitempty"`
-	// User ID who initiated the evaluation run.
+	// ID of the user who started the run.
 	RunByUser int64 `json:"run_by_user,omitempty"`
 
 	ForceSendFields []string `json:"-" url:"-"`
@@ -1218,7 +1273,7 @@ func (s GenieListConversationsResponse) MarshalJSON() ([]byte, error) {
 type GenieListEvalResultsRequest struct {
 	// The unique identifier for the evaluation run.
 	EvalRunId string `json:"-" url:"-"`
-	// Maximum number of eval results to return per page.
+	// Maximum number of results to return per page.
 	PageSize int `json:"-" url:"page_size,omitempty"`
 	// Opaque token to retrieve the next page of results.
 	PageToken string `json:"-" url:"page_token,omitempty"`
@@ -1238,7 +1293,7 @@ func (s GenieListEvalResultsRequest) MarshalJSON() ([]byte, error) {
 }
 
 type GenieListEvalResultsResponse struct {
-	// List of evaluation results for the specified run.
+	// The run's evaluation results.
 	EvalResults []GenieEvalResult `json:"eval_results,omitempty"`
 	// The token to use for retrieving the next page of results.
 	NextPageToken string `json:"next_page_token,omitempty"`
@@ -1690,6 +1745,23 @@ type GetPublishedDashboardTokenInfoRequest struct {
 	// dashboard audit logs, so it should be unique per viewer and must not
 	// contain personally identifiable information.
 	ExternalViewerId string `json:"-" url:"external_viewer_id,omitempty"`
+	// IDs of the serving endpoints that the dashboard's datasets query, such as
+	// through `ai_query`. For each ID, the response's `authorization_details`
+	// include a grant that lets the minted token query that endpoint. Only
+	// dashboards published with individual data permissions need this field.
+	// Dashboards published with shared data permissions query endpoints with
+	// the publisher's credentials, so omit this field for those dashboards.
+	//
+	// Each ID is the 32-character `id` field returned by `GET
+	// /api/2.0/serving-endpoints/{name}`. Foundation Model API endpoints don't
+	// have an ID and don't need to be listed. Repeat the query parameter once
+	// per ID. Duplicate IDs count once, and at most 10 distinct IDs are
+	// allowed.
+	//
+	// The service principal that mints the token must have `CAN_QUERY` on every
+	// listed endpoint, or the OAuth token request fails. Set this field from
+	// your server's configuration, not from viewer input.
+	ServingEndpointIds []string `json:"-" url:"serving_endpoint_ids,omitempty"`
 
 	ForceSendFields []string `json:"-" url:"-"`
 }
@@ -1704,8 +1776,9 @@ func (s GetPublishedDashboardTokenInfoRequest) MarshalJSON() ([]byte, error) {
 
 type GetPublishedDashboardTokenInfoResponse struct {
 	// Authorization constraints that restrict the minted token to viewing the
-	// published dashboard. Pass them to the OAuth token endpoint serialized as
-	// a JSON array.
+	// published dashboard and querying the serving endpoints listed in
+	// `serving_endpoint_ids`. Pass them to the OAuth token endpoint serialized
+	// as a JSON array.
 	AuthorizationDetails []AuthorizationDetails `json:"authorization_details,omitempty"`
 	// Custom claim that carries `external_value` and `external_viewer_id` into
 	// the minted token. It is only present when at least one of those query
@@ -2385,10 +2458,19 @@ func (s *RevertDashboardResponse) UnmarshalJSON(b []byte) error {
 //
 // [Manage scheduled dashboard updates and subscriptions]: https://docs.databricks.com/dashboards/share/schedule-subscribe
 type Schedule struct {
+	// The configuration for the files attached to the dashboard snapshot
+	// notification. It controls the underlying data of dashboard widgets that
+	// are attached as data files and which pages are included in the attached
+	// PDF. If not specified, only the first dashboard page is included in the
+	// attached PDF, and no tabular data files are attached.
+	Attachment *ScheduleAttachment `json:"attachment,omitempty"`
 	// A timestamp indicating when the schedule was created.
 	CreateTime string `json:"create_time,omitempty"`
 	// The cron expression and time zone that define when the schedule runs.
 	CronSchedule CronSchedule `json:"cron_schedule"`
+	// Allows users to specify a custom subject line on the email sent to
+	// subscribers.
+	CustomSubject string `json:"custom_subject,omitempty"`
 	// UUID identifying the dashboard to which the schedule belongs.
 	DashboardId string `json:"dashboard_id,omitempty"`
 	// The name of the schedule, as shown in the dashboard's list of schedules.
@@ -2397,6 +2479,10 @@ type Schedule struct {
 	// on updates to ensure that the schedule has not been modified since the
 	// last read, and can be optionally provided on delete.
 	Etag string `json:"etag,omitempty"`
+	// Dashboard filter values applied during schedule execution. Each entry
+	// targets a filter widget by `page_id` and `widget_id`. The limit is
+	// server-configured.
+	Filters []ScheduleFilter `json:"filters,omitempty"`
 	// Whether the schedule is paused. A paused schedule keeps its configuration
 	// and subscribers, but the dashboard is not refreshed and no notifications
 	// are sent until the schedule is unpaused.
@@ -2418,6 +2504,203 @@ func (s *Schedule) UnmarshalJSON(b []byte) error {
 }
 
 func (s Schedule) MarshalJSON() ([]byte, error) {
+	return marshal.Marshal(s)
+}
+
+// The configuration for the files attached to the dashboard snapshot
+// notification sent to subscribers. `data_attachment` describes the underlying
+// data of dashboard widgets attached as data files, and `page_attachment`
+// describes which dashboard pages are included in the attached PDF.
+type ScheduleAttachment struct {
+	// The configuration for the underlying data of dashboard widgets attached
+	// as tabular data files. If not specified, no tabular data is attached.
+	DataAttachment *ScheduleAttachmentDataAttachment `json:"data_attachment,omitempty"`
+	// The selection of dashboard pages included in the attached PDF. If not
+	// specified, only the first page is included.
+	PageAttachment *ScheduleAttachmentPageAttachment `json:"page_attachment,omitempty"`
+}
+
+func (s *ScheduleAttachment) UnmarshalJSON(b []byte) error {
+	return marshal.Unmarshal(b, s)
+}
+
+// The configuration for the tabular data files attached to the dashboard
+// snapshot. `widgets` lists the widgets whose data is exported and
+// `file_format` is the output format.
+type ScheduleAttachmentDataAttachment struct {
+	// The file format of the exported tabular data files. Required: one of
+	// `FILE_FORMAT_CSV`, `FILE_FORMAT_TSV`, or `FILE_FORMAT_EXCEL`.
+	FileFormat ScheduleAttachmentDataAttachmentFileFormat `json:"file_format"`
+	// When true, the dashboard filter values applied when the schedule runs are
+	// included alongside the tabular data as an additional attached file.
+	IncludeAppliedFilters bool `json:"include_applied_filters,omitempty"`
+	// The widgets whose underlying data is exported. At least one widget must
+	// be referenced unless `include_applied_filters` is true. The number of
+	// widgets per schedule is limited to 5 by default, across all pages. This
+	// limit is configurable on the server. Requests that exceed the configured
+	// limit are rejected.
+	Widgets []ScheduleAttachmentDataAttachmentWidget `json:"widgets,omitempty"`
+
+	ForceSendFields []string `json:"-" url:"-"`
+}
+
+func (s *ScheduleAttachmentDataAttachment) UnmarshalJSON(b []byte) error {
+	return marshal.Unmarshal(b, s)
+}
+
+func (s ScheduleAttachmentDataAttachment) MarshalJSON() ([]byte, error) {
+	return marshal.Marshal(s)
+}
+
+// The output format of an exported tabular data file. Must be set to a value
+// other than `FILE_FORMAT_UNSPECIFIED`.
+type ScheduleAttachmentDataAttachmentFileFormat string
+
+const ScheduleAttachmentDataAttachmentFileFormatFileFormatCsv ScheduleAttachmentDataAttachmentFileFormat = `FILE_FORMAT_CSV`
+
+const ScheduleAttachmentDataAttachmentFileFormatFileFormatExcel ScheduleAttachmentDataAttachmentFileFormat = `FILE_FORMAT_EXCEL`
+
+const ScheduleAttachmentDataAttachmentFileFormatFileFormatTsv ScheduleAttachmentDataAttachmentFileFormat = `FILE_FORMAT_TSV`
+
+// String representation for [fmt.Print]
+func (f *ScheduleAttachmentDataAttachmentFileFormat) String() string {
+	return string(*f)
+}
+
+// Set raw string value and validate it against allowed values
+func (f *ScheduleAttachmentDataAttachmentFileFormat) Set(v string) error {
+	switch v {
+	case `FILE_FORMAT_CSV`, `FILE_FORMAT_EXCEL`, `FILE_FORMAT_TSV`:
+		*f = ScheduleAttachmentDataAttachmentFileFormat(v)
+		return nil
+	default:
+		return fmt.Errorf(`value "%s" is not one of "FILE_FORMAT_CSV", "FILE_FORMAT_EXCEL", "FILE_FORMAT_TSV"`, v)
+	}
+}
+
+// Values returns all possible values for ScheduleAttachmentDataAttachmentFileFormat.
+//
+// There is no guarantee on the order of the values in the slice.
+func (f *ScheduleAttachmentDataAttachmentFileFormat) Values() []ScheduleAttachmentDataAttachmentFileFormat {
+	return []ScheduleAttachmentDataAttachmentFileFormat{
+		ScheduleAttachmentDataAttachmentFileFormatFileFormatCsv,
+		ScheduleAttachmentDataAttachmentFileFormatFileFormatExcel,
+		ScheduleAttachmentDataAttachmentFileFormatFileFormatTsv,
+	}
+}
+
+// Type always returns ScheduleAttachmentDataAttachmentFileFormat to satisfy [pflag.Value] interface
+func (f *ScheduleAttachmentDataAttachmentFileFormat) Type() string {
+	return "ScheduleAttachmentDataAttachmentFileFormat"
+}
+
+// Identifies the dashboard widget whose data is attached.
+type ScheduleAttachmentDataAttachmentWidget struct {
+	// The URL identifier of the page containing the widget. This is the value
+	// of the `name` field of the corresponding entry under `pages` in the
+	// serialized dashboard definition.
+	PageId string `json:"page_id"`
+	// The URL identifier of the widget. This is the value of the `name` field
+	// of the corresponding widget under that page's `layout` in the serialized
+	// dashboard definition.
+	WidgetId string `json:"widget_id"`
+}
+
+func (s *ScheduleAttachmentDataAttachmentWidget) UnmarshalJSON(b []byte) error {
+	return marshal.Unmarshal(b, s)
+}
+
+// The selection of dashboard pages included in the attached PDF.
+// `page_selection` chooses between all pages, the first page only, or an
+// explicit subset listed in `page_ids`.
+type ScheduleAttachmentPageAttachment struct {
+	// The identifiers of the pages to include in the PDF. Required and
+	// non-empty when `page_selection` is `PAGE_SELECTION_SUBSET`, and must be
+	// empty otherwise. Each value is the identifier of a page in the
+	// dashboard's serialized definition returned by the Get dashboard API
+	// (`serialized_dashboard`): the value of the `name` field of an entry under
+	// `pages`. At most 15 IDs, the same limit as the dashboard UI. Create and
+	// Update reject a longer list, including one returned by Get for a schedule
+	// saved outside this API.
+	PageIds []string `json:"page_ids,omitempty"`
+	// How the attached pages are selected. When set to `PAGE_SELECTION_SUBSET`,
+	// the pages to include are listed in `page_ids`. If not set, only the first
+	// page is attached.
+	PageSelection ScheduleAttachmentPageAttachmentPageSelection `json:"page_selection,omitempty"`
+}
+
+func (s *ScheduleAttachmentPageAttachment) UnmarshalJSON(b []byte) error {
+	return marshal.Unmarshal(b, s)
+}
+
+// Determines which dashboard pages are attached to the notification.
+type ScheduleAttachmentPageAttachmentPageSelection string
+
+const ScheduleAttachmentPageAttachmentPageSelectionPageSelectionAll ScheduleAttachmentPageAttachmentPageSelection = `PAGE_SELECTION_ALL`
+
+const ScheduleAttachmentPageAttachmentPageSelectionPageSelectionSubset ScheduleAttachmentPageAttachmentPageSelection = `PAGE_SELECTION_SUBSET`
+
+// String representation for [fmt.Print]
+func (f *ScheduleAttachmentPageAttachmentPageSelection) String() string {
+	return string(*f)
+}
+
+// Set raw string value and validate it against allowed values
+func (f *ScheduleAttachmentPageAttachmentPageSelection) Set(v string) error {
+	switch v {
+	case `PAGE_SELECTION_ALL`, `PAGE_SELECTION_SUBSET`:
+		*f = ScheduleAttachmentPageAttachmentPageSelection(v)
+		return nil
+	default:
+		return fmt.Errorf(`value "%s" is not one of "PAGE_SELECTION_ALL", "PAGE_SELECTION_SUBSET"`, v)
+	}
+}
+
+// Values returns all possible values for ScheduleAttachmentPageAttachmentPageSelection.
+//
+// There is no guarantee on the order of the values in the slice.
+func (f *ScheduleAttachmentPageAttachmentPageSelection) Values() []ScheduleAttachmentPageAttachmentPageSelection {
+	return []ScheduleAttachmentPageAttachmentPageSelection{
+		ScheduleAttachmentPageAttachmentPageSelectionPageSelectionAll,
+		ScheduleAttachmentPageAttachmentPageSelectionPageSelectionSubset,
+	}
+}
+
+// Type always returns ScheduleAttachmentPageAttachmentPageSelection to satisfy [pflag.Value] interface
+func (f *ScheduleAttachmentPageAttachmentPageSelection) Type() string {
+	return "ScheduleAttachmentPageAttachmentPageSelection"
+}
+
+// A value applied to one filter widget on the dashboard when the schedule runs.
+type ScheduleFilter struct {
+	// When true, the filter excludes the given values instead of including
+	// them.
+	IsExclude bool `json:"is_exclude,omitempty"`
+	// The URL identifier of the page containing the filter widget. This is the
+	// value of the `name` field of the corresponding entry under `pages` in the
+	// serialized dashboard definition.
+	PageId string `json:"page_id"`
+	// The filter value. The format depends on the filter type: - For text and
+	// single-select filters, provide a single value (e.g. `"value"`). - For
+	// date and datetime filters, provide the value in ISO 8601 format (e.g.
+	// `"2000-01-01T00:00:00"`). - For multi-select filters, provide a JSON
+	// array of values (e.g. `"[\"value1\",\"value2\"]"`). - For range and date
+	// range filters, provide a JSON object with `start` and `end` (e.g.
+	// `"{\"start\":\"1\",\"end\":\"10\"}"`).
+	Value string `json:"value,omitempty"`
+	// The URL identifier of the filter widget. This is the value of the `name`
+	// field of the corresponding widget under that page's `layout` in the
+	// serialized dashboard definition.
+	WidgetId string `json:"widget_id"`
+
+	ForceSendFields []string `json:"-" url:"-"`
+}
+
+func (s *ScheduleFilter) UnmarshalJSON(b []byte) error {
+	return marshal.Unmarshal(b, s)
+}
+
+func (s ScheduleFilter) MarshalJSON() ([]byte, error) {
 	return marshal.Marshal(s)
 }
 

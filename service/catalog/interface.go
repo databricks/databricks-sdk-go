@@ -339,10 +339,10 @@ type AiGatewayService interface {
 	UpdateModelService(ctx context.Context, request UpdateModelServiceRequest) (*ModelService, error)
 
 	// Updates a skill. Only fields named in `update_mask` are changed;
-	// currently only `comment` is supported. The resource name is immutable.
+	// currently `comment` is supported. The resource name is immutable.
 	// Optionally supply an `etag` to make the update conditional on the skill
-	// not having changed since it was read. Bundle files, grants, tags, and
-	// ownership are unchanged.
+	// not having changed since it was read. Bundle files, grants, and tags are
+	// unchanged.
 	//
 	// To update the bundle, add, overwrite (`overwrite=true`), or delete files
 	// under `/Skills/{catalog}/{schema}/{skill}/` with the Files API, then call
@@ -363,9 +363,10 @@ type AiGatewayService interface {
 // Deprecated: Do not use this interface, it will be removed in a future version of the SDK.
 type ArtifactAllowlistsService interface {
 
-	// Get the artifact allowlist of a certain artifact type. The caller must be
-	// a metastore admin or have the **MANAGE ALLOWLIST** privilege on the
-	// metastore.
+	// Get the artifact allowlist of a certain artifact type. If no allowlist is
+	// set for the artifact type, the response contains no artifact matchers.
+	// The caller must be a metastore admin or have the **MANAGE ALLOWLIST**
+	// privilege on the metastore.
 	Get(ctx context.Context, request GetArtifactAllowlistRequest) (*ArtifactAllowlistInfo, error)
 
 	// Set the artifact allowlist of a certain artifact type. The whole artifact
@@ -868,7 +869,8 @@ type MetastoresService interface {
 	// assigned to the System User instead.
 	Create(ctx context.Context, request CreateMetastore) (*MetastoreInfo, error)
 
-	// Gets the metastore assignment for the workspace being accessed.
+	// Gets the metastore assignment for the workspace being accessed. The
+	// response contains the workspace ID and the ID of the assigned metastore.
 	Current(ctx context.Context) (*MetastoreAssignment, error)
 
 	// Deletes a metastore. The caller must be a metastore admin.
@@ -896,8 +898,9 @@ type MetastoresService interface {
 	// ID.
 	Summary(ctx context.Context) (*GetMetastoreSummaryResponse, error)
 
-	// Deletes a metastore assignment. The caller must be an account
-	// administrator.
+	// Deletes a metastore assignment, which unassigns the workspace from its
+	// metastore. The metastore itself is not deleted. The caller must be an
+	// account administrator.
 	Unassign(ctx context.Context, request UnassignRequest) error
 
 	// Restores a soft-deleted metastore identified by its ID. The caller must
@@ -913,9 +916,9 @@ type MetastoresService interface {
 
 	// Updates a metastore assignment. This operation can be used to update
 	// __metastore_id__ or __default_catalog_name__ for a specified Workspace,
-	// if the Workspace is already assigned a metastore. The caller must be an
-	// account admin to update __metastore_id__; otherwise, the caller can be a
-	// Workspace admin.
+	// if the Workspace is already assigned a metastore. Fields that you omit
+	// keep their current values. The caller must be an account admin to update
+	// __metastore_id__; otherwise, the caller can be a Workspace admin.
 	UpdateAssignment(ctx context.Context, request UpdateMetastoreAssignment) error
 }
 
@@ -1277,7 +1280,9 @@ type RegisteredModelsService interface {
 	// indication that the end of results has been reached.
 	List(ctx context.Context, request ListRegisteredModelsRequest) (*ListRegisteredModelsResponse, error)
 
-	// Set an alias on the specified registered model.
+	// Set an alias on the specified registered model. If the alias already
+	// exists, it is moved to the given model version, which must have the READY
+	// status.
 	//
 	// The caller must be a metastore admin or an owner of the registered model.
 	// For the latter case, the caller must also be the owner or have the
@@ -1306,7 +1311,7 @@ type RegisteredModelsService interface {
 //
 // Deprecated: Do not use this interface, it will be removed in a future version of the SDK.
 //
-// [Unity Catalog documentation]: https://docs.databricks.com/en/data-governance/unity-catalog/index.html#resource-quotas
+// [Unity Catalog documentation]: https://docs.databricks.com/aws/en/resources/manage-resource-quotas
 type ResourceQuotasService interface {
 
 	// The GetQuota API returns usage information for a single resource quota,
@@ -1370,6 +1375,13 @@ type RfaService interface {
 	// The supported securable types are: "metastore", "catalog", "schema",
 	// "table", "external_location", "connection", "credential", "function",
 	// "registered_model", and "volume".
+	//
+	// On a metastore that has a **url_configuration**, its URLs are shared by
+	// every workspace, while emails and webhooks are still saved per workspace.
+	// There, a URL destination replaces the configuration's **redirect_url**
+	// and clears its **dynamic_url**, so requests that used the **dynamic_url**
+	// go to the new URL. An update that has no URL destination and does not set
+	// **url_configuration** clears both URLs, in every workspace.
 	UpdateAccessRequestDestinations(ctx context.Context, request UpdateAccessRequestDestinationsRequest) (*AccessRequestDestinations, error)
 }
 
@@ -1447,32 +1459,49 @@ type SecretsUcService interface {
 
 	// Gets a secret by its three-level (fully qualified) name.
 	//
-	// You must be a metastore admin, the owner of the secret, or have the
-	// **MANAGE** privilege on the secret.
+	// You must be a metastore admin or the owner of the secret, or have the
+	// **MANAGE** privilege on the secret (together with **USE CATALOG** on its
+	// catalog and **USE SCHEMA** on its schema), on its schema (together with
+	// **USE CATALOG** on its catalog), or on its catalog. Alternatively, you
+	// can have the **READ_SECRET**, **WRITE_SECRET**, or **REFERENCE_SECRET**
+	// privilege on the secret, its schema, or its catalog, together with **USE
+	// CATALOG** on its catalog and **USE SCHEMA** on its schema.
 	//
-	// The secret value isn't returned by default. To retrieve it, you must also
-	// have the **READ_SECRET** privilege and set **include_value** to true in
-	// the request.
+	// The secret value isn't returned by default. To retrieve it, set
+	// **include_value** to true in the request; this requires ownership of the
+	// secret or the **READ_SECRET** privilege.
 	GetSecret(ctx context.Context, request GetSecretRequest) (*Secret, error)
 
-	// Lists secrets in Unity Catalog.
+	// Lists the secrets in a schema.
 	//
-	// You must be a metastore admin, the owner of the secret, or have the
-	// **MANAGE** privilege on the secret.
+	// With **USE CATALOG** on the catalog and **USE SCHEMA** on the schema, the
+	// response contains the secrets that you own or hold a privilege on.
+	// Metastore admins, principals with the **MANAGE** privilege on the
+	// catalog, and principals with the **MANAGE** privilege on the schema
+	// together with **USE CATALOG** on the catalog see every secret in the
+	// schema.
 	//
-	// Both **catalog_name** and **schema_name** must be specified together to
-	// filter secrets within a specific schema. Results are paginated; use the
-	// **page_token** field from the response to retrieve subsequent pages.
+	// Secrets are listed within a single schema, so both **catalog_name** and
+	// **schema_name** must be specified. Results are paginated; pass the
+	// **next_page_token** value from the response as **page_token** to retrieve
+	// the next page.
 	ListSecrets(ctx context.Context, request ListSecretsRequest) (*ListSecretsResponse, error)
 
 	// Updates an existing secret in Unity Catalog.
 	//
-	// You must be the owner of the secret or a metastore admin. If you are a
-	// metastore admin, only the **owner** field can be changed.
+	// To change **value**, you must be the owner of the secret, or have the
+	// **WRITE_SECRET** privilege on it together with **USE CATALOG** on its
+	// catalog and **USE SCHEMA** on its schema. To change **comment** or
+	// **expire_time**, you must be the owner or have the **MANAGE** privilege
+	// on the secret (together with **USE CATALOG** on its catalog and **USE
+	// SCHEMA** on its schema), on its schema (together with **USE CATALOG** on
+	// its catalog), or on its catalog. To change **owner**, you must be the
+	// owner, a metastore admin, or have the **MANAGE** privilege on the secret
+	// (together with **USE CATALOG** on its catalog and **USE SCHEMA** on its
+	// schema), on its schema (together with **USE CATALOG** on its catalog), or
+	// on its catalog. A metastore admin can change only the **owner** field.
 	//
 	// Use the **update_mask** field to specify which fields to update.
-	// Supported updatable fields include **value**, **comment**, **owner**, and
-	// **expire_time**.
 	UpdateSecret(ctx context.Context, request UpdateSecretRequest) (*Secret, error)
 }
 
@@ -1589,6 +1618,9 @@ type SystemSchemasService interface {
 type TableConstraintsService interface {
 
 	// Creates a new table constraint.
+	//
+	// A foreign key can only be created after the key that it references exists
+	// on the parent table. Constraints cannot be declared on views.
 	//
 	// For the table constraint creation to succeed, the user must satisfy both
 	// of these conditions: - the user must have the **USE_CATALOG** privilege
