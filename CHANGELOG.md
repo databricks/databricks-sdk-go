@@ -1,5 +1,20 @@
 # Version changelog
 
+## Release v0.217.0 (2026-12-29)
+
+### New Features and Improvements
+* Support Databricks CLI profiles with a group ID.
+
+### Bug Fixes
+* Return an error instead of panicking when the `/aad/auth` redirect that resolves the Azure tenant ID points to a URL without a path, such as `https://login.example.com` from a proxy or a misconfigured host.
+
+### Internal Changes
+* Cache struct field lookups when decoding JSON responses, which cuts allocations per decoded object.
+
+### API Changes
+* Add `Time` enum value for [sql.ColumnInfoTypeName](https://pkg.go.dev/github.com/databricks/databricks-sdk-go/service/sql#ColumnInfoTypeName).
+* Add `Time` enum value for [statementexecutionv2.ColumnTypeName](https://pkg.go.dev/github.com/databricks/databricks-sdk-go/service/statementexecutionv2#ColumnTypeName).
+
 ## Release v0.216.0 (2026-12-23)
 
 ### API Changes
