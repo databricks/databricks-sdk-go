@@ -22,9 +22,18 @@ type jsonReplacement struct {
 	value []byte
 }
 
+// jsonValueSize records the size of a validated JSON value without retaining a copy.
+type jsonValueSize int
+
+func (s *jsonValueSize) UnmarshalJSON(data []byte) error {
+	*s = jsonValueSize(len(data))
+	return nil
+}
+
 type int64Normalizer struct {
 	data         []byte
 	decoder      *json.Decoder
+	valueSize    jsonValueSize
 	replacements []jsonReplacement
 }
 
@@ -195,13 +204,13 @@ func (n *int64Normalizer) skipValue() error {
 	return err
 }
 
-func (n *int64Normalizer) decodeRawMessage() (json.RawMessage, int, int, error) {
-	var raw json.RawMessage
-	if err := n.decoder.Decode(&raw); err != nil {
+func (n *int64Normalizer) decodeRawMessage() ([]byte, int, int, error) {
+	if err := n.decoder.Decode(&n.valueSize); err != nil {
 		return nil, 0, 0, err
 	}
 	end := int(n.decoder.InputOffset())
-	return raw, end - len(raw), end, nil
+	start := end - int(n.valueSize)
+	return n.data[start:end], start, end, nil
 }
 
 func (n *int64Normalizer) nextValueByte() byte {
