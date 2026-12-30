@@ -1,5 +1,18 @@
 # Version changelog
 
+## Release v0.218.0 (2026-12-30)
+
+### Internal Changes
+* Reduce memory allocation when decoding JSON API responses.
+
+### API Changes
+* Add `BundleRootPath` field for [bundledeployments.GitInfo](https://pkg.go.dev/github.com/databricks/databricks-sdk-go/service/bundledeployments#GitInfo).
+* Add `RangeMode` field for [ml.BackfillFeaturesRequest](https://pkg.go.dev/github.com/databricks/databricks-sdk-go/service/ml#BackfillFeaturesRequest).
+* Add `View` field for [ml.GetMaterializationSetRequest](https://pkg.go.dev/github.com/databricks/databricks-sdk-go/service/ml#GetMaterializationSetRequest).
+* Add `View` field for [ml.GetMaterializedFeatureRequest](https://pkg.go.dev/github.com/databricks/databricks-sdk-go/service/ml#GetMaterializedFeatureRequest).
+* Add `ActiveOperation` and `Readiness` fields for [ml.MaterializationSet](https://pkg.go.dev/github.com/databricks/databricks-sdk-go/service/ml#MaterializationSet).
+* Add `Readiness` field for [ml.MaterializedFeature](https://pkg.go.dev/github.com/databricks/databricks-sdk-go/service/ml#MaterializedFeature).
+
 ## Release v0.217.0 (2026-12-29)
 
 ### New Features and Improvements

@@ -97,6 +97,24 @@ func TestUnmarshal_int64StringPreservesRawMessage(t *testing.T) {
 	}
 }
 
+func TestNormalizeInt64Strings_preservesSkippedValuesAndWhitespace(t *testing.T) {
+	type response struct {
+		Raw json.RawMessage `json:"raw"`
+		IDs []int64         `json:"ids"`
+	}
+	const input = ` { "raw" : [ {"id":"7"}, " \" }" ] ,
+		"unknown" : {"nested":[1, null, "8"]}, "ids" : [ 1, "2", null, "-3" ] } `
+	const want = ` { "raw" : [ {"id":"7"}, " \" }" ] ,
+		"unknown" : {"nested":[1, null, "8"]}, "ids" : [ 1, 2, null, -3 ] } `
+	got, err := normalizeInt64Strings([]byte(input), &response{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(got) != want {
+		t.Errorf("normalizeInt64Strings() = %q, want %q", got, want)
+	}
+}
+
 func TestUnmarshal_int64StringInAnonymousField(t *testing.T) {
 	type Embedded struct {
 		ID int64 `json:"id"`
